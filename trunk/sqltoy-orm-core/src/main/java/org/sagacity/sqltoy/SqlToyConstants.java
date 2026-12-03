@@ -254,6 +254,15 @@ public class SqlToyConstants {
 	public static Integer distributeIdCacheExpireDays;
 
 	/**
+	 * 分布式id(redis)计数key的统一命名空间,多应用/多数据库实例共用同一redis时隔离同名表的计数器。
+	 * 注意:命名空间只改变redis计数key(最终形态 SQLTOY_GL_ID:&lt;namespace&gt;:tableName[:signature];
+	 * SQLTOY_GL_ID为各Redis实现自带的固定框架标签,命名空间是其内的第二段,不被替代),不进入返回的ID值;
+	 * 同一逻辑库/表的所有实例必须使用相同命名空间,不同命名空间的计数器独立、可能生成相同ID值。
+	 * 存放归一化后的形态("ns:",自动补尾部":"),由initialize阶段经normalizeDistributeIdKeyNamespace加工一次,运行期直读
+	 */
+	public static String distributeIdKeyNamespace;
+
+	/**
 	 * 默认查询超时时长(秒)
 	 */
 	public static Integer defaultStatementTimeout;
@@ -672,5 +681,33 @@ public class SqlToyConstants {
 		} else {
 			return DateUtil.addDay(DateUtil.getNowTime(), distributeIdCacheExpireDays);
 		}
+	}
+
+	/**
+	 * 归一化分布式id计数key的命名空间:剔除所有空白字符,去掉用户误带的尾部":"后统一补一个。
+	 * 空白、纯冒号等归一化后为空的配置视为未配置(返回"",不认领JVM级首占权)。
+	 * 仅在配置生效时(doInitialize,同defaultLocale的convertLocale口径)调用一次,运行期getDistributeIdKeyNamespace零加工直读
+	 *
+	 * @param keyNamespace 用户配置的原始命名空间
+	 * @return 形如"ns:"的命名空间,空白/纯冒号输入返回""
+	 */
+	public static String normalizeDistributeIdKeyNamespace(String keyNamespace) {
+		if (keyNamespace == null) {
+			return "";
+		}
+		String namespace = keyNamespace.replaceAll("\\s", "");
+		while (namespace.endsWith(":")) {
+			namespace = namespace.substring(0, namespace.length() - 1);
+		}
+		return namespace.isEmpty() ? "" : namespace.concat(":");
+	}
+
+	/**
+	 * 获取分布式id计数key的命名空间(归一化后的形态,未配置返回"")
+	 *
+	 * @return 形如"ns:"的命名空间,未配置返回""
+	 */
+	public static String getDistributeIdKeyNamespace() {
+		return (distributeIdKeyNamespace == null) ? "" : distributeIdKeyNamespace;
 	}
 }

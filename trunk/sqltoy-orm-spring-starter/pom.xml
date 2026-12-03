@@ -4,15 +4,17 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>6.0.14</version>
+	<version>6.0.15</version>
 	<name>sagacity-sqltoy-spring-starter</name>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
 	<description>sqltoy springboot starter</description>
 	<url>https://github.com/sagframe/sagacity-sqltoy</url>
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<spring-boot.version>4.1.3</spring-boot.version>
-		<mongo.version>5.14.0</mongo.version>
+		<spring-boot.version>4.2.0</spring-boot.version>
+		<!-- 测试:与Spring Boot BOM中的spring-data-redis版本保持一致 -->
+		<spring-data-keyvalue.version>4.2.0</spring-data-keyvalue.version>
+		<mongo.version>5.15.0</mongo.version>
 		<caffeine.version>3.3.1</caffeine.version>
 		<byte-buddy.version>1.18.17</byte-buddy.version>
 	</properties>
@@ -144,6 +146,25 @@
 		<dependency>
 			<groupId>org.junit.jupiter</groupId>
 			<artifactId>junit-jupiter-engine</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- 测试:纯Java嵌入式Redis(jedis-mock)与Lettuce客户端,验证分布式id计数key的命名空间前缀 -->
+		<dependency>
+			<groupId>io.lettuce</groupId>
+			<artifactId>lettuce-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.github.fppt</groupId>
+			<artifactId>jedis-mock</artifactId>
+			<version>1.1.21</version>
+			<scope>test</scope>
+		</dependency>
+		<!-- spring-data-redis 在本模块以 provided+排除传递依赖引入,测试时补回RedisTemplate初始化所需的keyvalue -->
+		<dependency>
+			<groupId>org.springframework.data</groupId>
+			<artifactId>spring-data-keyvalue</artifactId>
+			<version>${spring-data-keyvalue.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

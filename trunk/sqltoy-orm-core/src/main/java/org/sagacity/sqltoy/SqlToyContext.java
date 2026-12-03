@@ -450,6 +450,12 @@ public class SqlToyContext {
 	private Boolean autoDDL = false;
 
 	/**
+	 * 忽略实体上配置的schema(含tableName形如"schema.table"的隐含schema),切库部署时统一依赖连接默认schema;
+	 * 解析实体时生效,建表存在性检查、外键排序同步自动回退连接当前schema
+	 */
+	private Boolean ignoreEntitySchema = false;
+
+	/**
 	 * ddl大小写
 	 */
 	private String ddlLowerOrUpper;
@@ -483,6 +489,13 @@ public class SqlToyContext {
 	 * 一般指基于分布式redis缓存产生唯一有规则的id(如日期+流水),key(一般是日期格式)保留的天数 一般一天一条记录,周期长了之后redis中记录较多
 	 */
 	private Integer distributeIdCacheExpireDays;
+
+	/**
+	 * 分布式id(redis)计数key的统一命名空间(非空时自动补":"分隔),多应用/多数据库实例共用同一redis时隔离同名表的计数器。
+	 * 该配置是JVM级静态配置,首个成功初始化的SqlToyContext生效;同一逻辑库/表的所有实例必须配置相同命名空间,
+	 * 不同命名空间的计数器独立(返回的ID值可能相同,命名空间不进入ID值)。
+	 */
+	private String distributeIdKeyNamespace;
 
 	/**
 	 * 默认查询超时时长(秒)
@@ -605,6 +618,15 @@ public class SqlToyContext {
 		// 设置分布式id缓存时效天数
 		if (distributeIdCacheExpireDays != null && claimStaticStateOwned("distributeIdCacheExpireDays", true)) {
 			SqlToyConstants.distributeIdCacheExpireDays = distributeIdCacheExpireDays;
+		}
+		// 设置分布式id计数key的命名空间(归一化成"ns:"形态后落静态字段,运行期直读)
+		// 先归一化再判断:纯冒号/纯空白配置归一化后为空,等价于未配置,不得认领JVM级首占权
+		// (否则会挡住同JVM后续真正配置命名空间的上下文)
+		String normalizedDistributeIdKeyNamespace = SqlToyConstants
+				.normalizeDistributeIdKeyNamespace(distributeIdKeyNamespace);
+		if (!normalizedDistributeIdKeyNamespace.isEmpty()
+				&& claimStaticStateOwned("distributeIdKeyNamespace", true)) {
+			SqlToyConstants.distributeIdKeyNamespace = normalizedDistributeIdKeyNamespace;
 		}
 		// 设置默认区域(影响日期、数字格式化解析的区域符号)
 		if (StringUtil.isNotBlank(defaultLocale) && claimStaticStateOwned("defaultLocale", true)) {
@@ -1615,6 +1637,14 @@ public class SqlToyContext {
 		this.autoDDL = autoDDL;
 	}
 
+	public Boolean getIgnoreEntitySchema() {
+		return ignoreEntitySchema;
+	}
+
+	public void setIgnoreEntitySchema(Boolean ignoreEntitySchema) {
+		this.ignoreEntitySchema = ignoreEntitySchema;
+	}
+
 	/**
 	 * @param dialectMap the dialectMap to set
 	 */
@@ -1707,6 +1737,14 @@ public class SqlToyContext {
 
 	public void setDistributeIdCacheExpireDays(Integer distributeIdCacheExpireDays) {
 		this.distributeIdCacheExpireDays = distributeIdCacheExpireDays;
+	}
+
+	public String getDistributeIdKeyNamespace() {
+		return distributeIdKeyNamespace;
+	}
+
+	public void setDistributeIdKeyNamespace(String distributeIdKeyNamespace) {
+		this.distributeIdKeyNamespace = distributeIdKeyNamespace;
 	}
 
 	public DynamicFecthCacheManager getDynamicFecthCacheManager() {

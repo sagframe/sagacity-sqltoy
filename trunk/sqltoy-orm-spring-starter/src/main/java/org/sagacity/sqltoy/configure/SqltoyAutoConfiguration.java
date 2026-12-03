@@ -155,6 +155,8 @@ public class SqltoyAutoConfiguration {
 		// 是否自动创建或更新表
 		sqlToyContext.setAutoDDL(properties.getAutoDDL());
 		sqlToyContext.setDdlLowerOrUpper(properties.getDdlLowerOrUpper());
+		// 是否忽略实体上配置的schema(切库部署统一依赖连接默认schema)
+		sqlToyContext.setIgnoreEntitySchema(properties.getIgnoreEntitySchema());
 		// 开放设置默认单页记录数量
 		sqlToyContext.setDefaultPageSize(properties.getDefaultPageSize());
 		sqlToyContext.setDefaultPageOffset(properties.isDefaultPageOffset());
@@ -163,6 +165,8 @@ public class SqltoyAutoConfiguration {
 		sqlToyContext.setLocalDateTimeFormat(properties.getLocalDateTimeFormat());
 		sqlToyContext.setLocalTimeFormat(properties.getLocalTimeFormat());
 		sqlToyContext.setDistributeIdCacheExpireDays(properties.getDistributeIdCacheExpireDays());
+		// 分布式id计数key的统一命名空间(多应用/多库共用redis时隔离同名表计数器)
+		sqlToyContext.setDistributeIdKeyNamespace(properties.getDistributeIdKeyNamespace());
 		sqlToyContext.setBackslashEscaping(properties.getBackslashEscaping());
 		// 默认区域设置,影响日期、数字格式化解析(为null则使用JVM默认区域)
 		sqlToyContext.setDefaultLocale(properties.getDefaultLocale());

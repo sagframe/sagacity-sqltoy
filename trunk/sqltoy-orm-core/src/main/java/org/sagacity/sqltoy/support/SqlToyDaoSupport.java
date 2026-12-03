@@ -1640,8 +1640,9 @@ public class SqlToyDaoSupport {
 			throw new IllegalArgumentException(
 					"signature must not be blank, please specify the correct business signature!");
 		}
-		return getDistributeIdGenerator().generateId(signature, increment,
-				SqlToyConstants.getDistributeIdCacheExpireDate());
+		// 与IdUtil.getId同口径:计数key统一前置命名空间,避免多应用/多库共用redis时同名signature互相串号
+		return getDistributeIdGenerator().generateId(SqlToyConstants.getDistributeIdKeyNamespace().concat(signature),
+				increment, SqlToyConstants.getDistributeIdCacheExpireDate());
 	}
 
 	/**

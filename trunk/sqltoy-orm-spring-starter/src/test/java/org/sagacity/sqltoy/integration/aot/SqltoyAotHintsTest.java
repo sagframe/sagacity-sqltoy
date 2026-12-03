@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.springframework.aot.generate.GeneratedClasses;
 import org.springframework.aot.generate.GeneratedFiles;
+import org.springframework.aot.generate.GeneratedResources;
 import org.springframework.aot.generate.GenerationContext;
 import org.springframework.aot.generate.InMemoryGeneratedFiles;
 import org.springframework.aot.hint.RuntimeHints;
@@ -176,6 +177,13 @@ public class SqltoyAotHintsTest {
 
 		@Override
 		public GeneratedClasses getGeneratedClasses() {
+			throw new UnsupportedOperationException("not used by sqltoy aot contribution");
+		}
+
+		// update 2026-11-29 适配Boot4.2(Spring7.1):GenerationContext新增抽象方法getGeneratedResources,
+		// sqltoy贡献applyTo只消费getRuntimeHints/getGeneratedFiles,与getGeneratedClasses同风格抛不支持
+		@Override
+		public GeneratedResources getGeneratedResources() {
 			throw new UnsupportedOperationException("not used by sqltoy aot contribution");
 		}
 
