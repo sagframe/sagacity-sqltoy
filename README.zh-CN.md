@@ -1,7 +1,7 @@
 [English](README.md) | 简体中文
 
 <p align="center">
-    <img src="https://img.shields.io/badge/SqlToy-6.0.14-blue" alt="version">
+    <img src="https://img.shields.io/badge/SqlToy-6.0.15-blue" alt="version">
     <a target="_blank" href="LICENSE"><img src="https://img.shields.io/:license-Apache%202.0-blue.svg"></a>
     <a target="_blank" href="https://github.com/sagframe/sagacity-sqltoy"><img src="https://img.shields.io/github/stars/sagframe/sagacity-sqltoy.svg?style=social"/></a>
     <a target="_blank" href="https://gitee.com/sagacity/sagacity-sqltoy"><img src="https://gitee.com/sagacity/sagacity-sqltoy/badge/star.svg?theme=white" /></a>
@@ -35,7 +35,7 @@ SqlToy 是 JPA 式对象操作与 SQL 优先查询的融合体，是简单业务
 
 QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) ｜ [GitHub](https://github.com/sagframe/sagacity-sqltoy) ｜ [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
 
-## 📦 最新版本 6.0.14
+## 📦 最新版本 6.0.15
 
 ```xml
 <dependency>
@@ -44,13 +44,16 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 	<!-- solon 适配版本 <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
 	<!-- 传统spring项目 <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- 单纯sqltoy <artifactId>sagacity-sqltoy</artifactId> -->
-	<!-- jdk8 对应的版本号为：5.6.100.jre8（core 与 6.0.14 全量同步，同样支持 quickvo-maven-plugin 插件） -->
-	<version>6.0.14</version>
+	<!-- jdk8 对应的版本号为：5.6.100.jre8（随 6.0.x 线全量同步，同样支持 quickvo-maven-plugin 插件） -->
+	<version>6.0.15</version>
 </dependency>
 ```
 
 > [!NOTE]
 > 从 5.6.x 升级到 6.0.x 的变更点（`parallQuery→parallelQuery` 更名、连接反调 `DBProfile` 签名、包结构调整等）请参阅[《6.0 升级指南》](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0)。
+
+> [!TIP]
+> **6.0.15 新特性**：[`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/introduction/db_migration) 切库部署忽略实体上配置的 schema，统一走连接默认 schema（多租户按连接切 schema 同样适用）；[`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/primarykey/distribute_id_namespace) 为分布式 ID 计数 key 增加命名空间，多应用/多库共用 Redis 时隔离同名表计数器。默认关闭/空，升级零动作。
 
 ## ✨ 功能特性
 
@@ -59,8 +62,8 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 | 对象操作 | JPA 风格 CRUD、lambda 条件查询/更新/删除（单表与多表 join 统一入口）、弹性更新、updateFetch / updateSaveFetch、级联、查询层次封装、树形表路由 |
 | SQL 查询 | 动态 SQL（`#[]` + filters）、缓存翻译（含超大规模 FIFO 动态缓存）、四层分页优化（count 优化 / 缓存 / 快速 / 并行）、并行查询、存储过程、流式查询 |
 | 数据分析 | 行转列 / 列转行、分组汇总、同比环比、树形排序汇总、分组拼接、日期数字格式化 |
-| 跨数据库 | 25 种方言（含 SAP HANA、瀚高 HighGo）、函数自动替换、虚表宏 @virtualTable()、多方言 sqlId、多库适配验证 |
-| 企业级 | 分库分表、多租户、数据权限与越权校验、脱敏加解密、数据版本控制、SQL 拦截、慢 SQL 处理 |
+| 跨数据库 | 25 种方言（含 SAP HANA、瀚高 HighGo）、函数自动替换、虚表宏 @virtualTable()、多方言 sqlId、多库适配验证、切库部署 schema 忽略（ignore-entity-schema） |
+| 企业级 | 分库分表、多租户、数据权限与越权校验、脱敏加解密、数据版本控制、SQL 拦截、慢 SQL 处理、分布式 ID 计数命名空间（多应用共用 Redis 隔离） |
 | NoSQL | Elasticsearch（sql / json 双模式）、MongoDB（查询 / 聚合 + 缓存翻译） |
 | 工程化 | quickvo 代码生成、autoDDL 自动建表、debug 热加载、GraalVM AOT、Spring Boot / Spring / Solon / 纯 Java |
 

@@ -1,7 +1,7 @@
 English | [简体中文](README.zh-CN.md)
 
 <p align="center">
-    <img src="https://img.shields.io/badge/SqlToy-6.0.14-blue" alt="version">
+    <img src="https://img.shields.io/badge/SqlToy-6.0.15-blue" alt="version">
     <a target="_blank" href="LICENSE"><img src="https://img.shields.io/:license-Apache%202.0-blue.svg"></a>
     <a target="_blank" href="https://github.com/sagframe/sagacity-sqltoy"><img src="https://img.shields.io/github/stars/sagframe/sagacity-sqltoy.svg?style=social"/></a>
     <a target="_blank" href="https://gitee.com/sagacity/sagacity-sqltoy"><img src="https://gitee.com/sagacity/sagacity-sqltoy/badge/star.svg?theme=white" /></a>
@@ -35,7 +35,7 @@ SqlToy is a fusion of JPA-style object CRUD and SQL-first querying — the disti
 
 QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | [GitHub](https://github.com/sagframe/sagacity-sqltoy) | [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
 
-## 📦 Latest Version 6.0.14
+## 📦 Latest Version 6.0.15
 
 ```xml
 <dependency>
@@ -44,13 +44,16 @@ QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | 
 	<!-- solon adapter version <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
 	<!-- traditional Spring project <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- plain sqltoy only <artifactId>sagacity-sqltoy</artifactId> -->
-	<!-- for jdk8 the corresponding version is: 5.6.100.jre8 (core fully synced with 6.0.14, also works with the quickvo-maven-plugin) -->
-	<version>6.0.14</version>
+	<!-- for jdk8 the corresponding version is: 5.6.100.jre8 (kept in sync with the 6.0.x line; also works with the quickvo-maven-plugin) -->
+	<version>6.0.15</version>
 </dependency>
 ```
 
 > [!NOTE]
 > For the changes when upgrading from 5.6.x to 6.0.x (the `parallQuery→parallelQuery` rename, the changed `DBProfile` signature of the connection callback, package structure adjustments, etc.), see the [6.0 Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0).
+
+> [!TIP]
+> **New in 6.0.15**: [`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/en/introduction/db_migration) — ignore entity-configured schema for cross-database deployments and multi-tenant per-connection schema switching; [`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/en/primarykey/distribute_id_namespace) — namespace the distributed-ID counter keys to isolate same-named tables when apps/databases share one Redis. Off/empty by default; zero upgrade actions.
 
 ## ✨ Features
 
@@ -59,8 +62,8 @@ QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | 
 | Object operations | JPA-style CRUD, lambda condition query/update/delete (one builder for single-table and joins), elastic update, updateFetch / updateSaveFetch, cascades, query hierarchy packaging, tree-table routing |
 | SQL query | Dynamic SQL (`#[]` + filters), Cache Translate (incl. extra-large FIFO dynamic cache), four-layer optimized pagination (count optimization / cached / fast / parallel), parallel query, stored procedures, streaming query |
 | Data analysis | Row-to-column / column-to-row pivot, grouped totals, year-over-year / period-over-period comparison, tree-sorted aggregation, group concatenation, date and number formatting |
-| Cross-database | 25 dialects (incl. SAP HANA, HighGo), automatic function replacement, virtual-table macro @virtualTable(), multi-dialect sqlId, multi-database adaptation verification |
-| Enterprise-grade | Database & table sharding, multi-tenancy, data permission and privilege-escalation validation, data masking with encryption/decryption, data version control, SQL interception, slow SQL handling |
+| Cross-database | 25 dialects (incl. SAP HANA, HighGo), automatic function replacement, virtual-table macro @virtualTable(), multi-dialect sqlId, multi-database adaptation verification, entity-schema ignoring for database switching |
+| Enterprise-grade | Database & table sharding, multi-tenancy, data permission and privilege-escalation validation, data masking with encryption/decryption, data version control, SQL interception, slow SQL handling, distributed-ID key namespace (shared-Redis isolation) |
 | NoSQL | Elasticsearch (sql / json dual mode), MongoDB (query / aggregation + Cache Translate) |
 | Engineering | quickvo code generation, autoDDL automatic table creation, debug hot reload, GraalVM AOT, Spring Boot / Spring / Solon / plain Java |
 
