@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.sagacity.sqltoy.callback.TreeIdAndPidGet;
 import org.sagacity.sqltoy.config.model.SummaryColMeta;
 import org.sagacity.sqltoy.config.model.SummaryGroupMeta;
+import org.sagacity.sqltoy.exception.DataAccessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1466,8 +1467,9 @@ public class CollectionUtil {
 					result[i] = Short.valueOf(values[i]);
 				} else if ("java.lang.class".equals(type) || "class".equals(type)) {
 					try {
-						result[i] = Class.forName(values[i]);
-					} catch (ClassNotFoundException e) {
+						// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+						result[i] = BeanUtil.loadClass(values[i], null);
+					} catch (DataAccessException e) {
 					}
 				}
 			}

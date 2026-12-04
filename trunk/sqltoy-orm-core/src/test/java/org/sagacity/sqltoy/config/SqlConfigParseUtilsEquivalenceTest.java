@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
@@ -215,16 +216,32 @@ public class SqlConfigParseUtilsEquivalenceTest {
 	}
 
 	/**
-	 * 词边界与控制字符的定向用例:Java正则的\b把下划线、CJK、重音字母都当单词字符
+	 * 词边界定向用例:逐字符探测按Unicode判词字符,执行清理的\b正则按ASCII口径(Java未开启
+	 * UNICODE_CHARACTER_CLASS时\w为[a-zA-Z_0-9]),二者在CJK/重音字母紧邻and/or时有意不一致——
+	 * 探测更宽,故这类串被判为"无悬挂连接符"而跳过清理。
+	 * <p>
+	 * 这是保留既有行为的刻意选择:探测只是清理的快速前置门,把它放宽到ASCII口径会让清理覆盖到更多文本
+	 * (包括字符串字面量里的"(and中)"),对既有用户属数据改写风险。本用例固化该边界,
+	 * 避免以后"顺手对齐"而悄悄改变全体用户的SQL改写范围。
 	 */
 	@Test
-	public void danglingDetectorUnicodeAndUnderscoreBoundaries() throws Exception {
-		String[] cases = { "(and_x)", "(and1x)", "(and中)", "(and-x)", "(or_1)", "x and_)", "(AND_x)",
-				"(and\u00e9x)", "(\tand\n)", "(  or  )", "(or)", "x(and)y" };
-		for (String sql : cases) {
-			boolean expected = DANGLING.matcher(sql).find();
-			boolean actual = (Boolean) hasDanglingConnector.invoke(null, sql);
-			assertEquals(expected, actual, "边界探测不一致:" + sql);
+	public void danglingDetectorWordBoundaryDivergenceIsCharacterized() throws Exception {
+		// ASCII 边界:探测与正则一致
+		String[] agree = { "(and_x)", "(and1x)", "(and-x)", "(or_1)", "x and_)", "(AND_x)", "(\tand\n)", "(  or  )",
+				"(or)", "x(and)y" };
+		for (String sql : agree) {
+			assertEquals(DANGLING.matcher(sql).find(), (Boolean) hasDanglingConnector.invoke(null, sql),
+					"ASCII 边界应一致:" + sql);
+		}
+		// CJK/重音字母紧邻:ASCII正则认为有词边界,Unicode探测认为在词内 → 跳过清理,保持既有行为
+		String[] diverge = { "(and中)", "(and\u00e9x)" };
+		for (String sql : diverge) {
+			assertTrue(DANGLING.matcher(sql).find(), "ASCII 正则应命中:" + sql);
+			assertFalse((Boolean) hasDanglingConnector.invoke(null, sql), "Unicode 探测应判为词内字符:" + sql);
+			assertEquals(sql, cleanDanglingConnectorInParens.invoke(null, sql), "既有行为:不改写:" + sql);
+			// 字符串字面量内的同样文本也不应被改写(放宽探测会破坏用户数据)
+			String literal = "select * from t where name = '" + sql + "'";
+			assertEquals(literal, cleanDanglingConnectorInParens.invoke(null, literal), "字符串字面量不应被改写:" + literal);
 		}
 	}
 

@@ -1037,7 +1037,8 @@ public class EntityManager {
 			}
 			// 自定义(不依赖spring模式),用法在quickvo中配置例如:com.xxxx..CustomIdGenerator
 			try {
-				IdGenerator idGeneratorBean = (IdGenerator) Class.forName(generator).getDeclaredConstructor()
+				// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+				IdGenerator idGeneratorBean = (IdGenerator) BeanUtil.loadClass(generator, null).getDeclaredConstructor()
 						.newInstance();
 				idGeneratorBean.initialize(sqlToyContext);
 				IdGeneratorsInstance.put(idGenerator, idGeneratorBean);
@@ -1049,9 +1050,7 @@ public class EntityManager {
 	}
 
 	/**
-	 * @description AOT 构建期收集实体 @Id 上运行期可能经 Class.forName 实例化的主键生成器类名: 内置
-	 *              strategy/default 别名展开为实现类,带包名的 generator/strategy 归一旧包路径;
-	 * @bean(name) 由框架 bean 容器保障,不返回
+	 * @description 收集实体(含父类链)上 @Id/@BusinessId 指向的主键生成器实现类全名,供各框架 native/AOT 登记
 	 * @param entityClass 实体类
 	 * @return 主键生成器实现类全名集合
 	 */
@@ -1060,16 +1059,19 @@ public class EntityManager {
 		if (entityClass == null) {
 			return classNames;
 		}
-		for (Field field : entityClass.getDeclaredFields()) {
-			Id id = field.getAnnotation(Id.class);
-			if (id != null) {
-				addIdGeneratorClassName(classNames, id.generator());
-				addIdGeneratorClassName(classNames, id.strategy());
-			}
-			// @BusinessId 与 @Id 使用同一 processIdGenerator 路径,自定义类同样需要 AOT 注册
-			BusinessId businessId = field.getAnnotation(BusinessId.class);
-			if (businessId != null) {
-				addIdGeneratorClassName(classNames, businessId.generator());
+		// 与运行期 parseAllFields 同口径:沿父类链收集,漏登记才是问题
+		for (Class<?> classType = entityClass; classType != null && !classType.equals(Object.class); classType = classType
+				.getSuperclass()) {
+			for (Field field : classType.getDeclaredFields()) {
+				Id id = field.getAnnotation(Id.class);
+				if (id != null) {
+					addIdGeneratorClassName(classNames, id.generator());
+					addIdGeneratorClassName(classNames, id.strategy());
+				}
+				BusinessId businessId = field.getAnnotation(BusinessId.class);
+				if (businessId != null) {
+					addIdGeneratorClassName(classNames, businessId.generator());
+				}
 			}
 		}
 		return classNames;

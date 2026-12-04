@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
+import org.sagacity.sqltoy.utils.BeanUtil;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 import org.sagacity.sqltoy.utils.StringUtil;
@@ -56,6 +57,17 @@ public class FunctionUtils {
 			funPackage.concat("FromUnixTime"), funPackage.concat("Week"),
 			// update 2026-10-11 mod取模(18环境仅sqlserver无mod函数,转%运算符)
 			funPackage.concat("Mod") };
+
+	/**
+	 * 内置函数实现类的简单类名(小写):旧包路径归一仅对内置函数生效,应用自定义函数类原样保留
+	 */
+	private final static Set<String> BUILT_IN_FUNCTION_NAMES = new HashSet<String>();
+
+	static {
+		for (String function : functions) {
+			BUILT_IN_FUNCTION_NAMES.add(function.substring(function.lastIndexOf(".") + 1).toLowerCase(Locale.ROOT));
+		}
+	}
 
 	private final static Map<String, String> functionNames = new HashMap<String, String>() {
 		{
@@ -412,7 +424,8 @@ public class FunctionUtils {
 		List<IFunction> converts = new ArrayList<IFunction>();
 		try {
 			for (String functionName : resolveFunctionClassNames(functionAry)) {
-				converts.add((IFunction) (Class.forName(functionName).getDeclaredConstructor().newInstance()));
+				// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+				converts.add((IFunction) (BeanUtil.loadClass(functionName, null).getDeclaredConstructor().newInstance()));
 			}
 		} catch (Exception e) {
 			logger.error("setFunctionConverts method execution failed", e);
@@ -464,9 +477,11 @@ public class FunctionUtils {
 		String className;
 		for (int i = 0, n = realConverts.size(); i < n; i++) {
 			String functionName = realConverts.get(i).trim();
-			// sql函数包名变更,修正调整后的包路径,保持兼容
-			if (functionName.startsWith("org.sagacity.sqltoy")) {
-				functionName = funPackage.concat(functionName.substring(functionName.lastIndexOf(".") + 1));
+			// 旧包路径归一仅对内置函数类名生效:自定义函数类(即使位于 org.sagacity.sqltoy 命名空间下)原样保留,否则整份配置会静默失效
+			String simpleName = functionName.substring(functionName.lastIndexOf(".") + 1);
+			if (functionName.startsWith("org.sagacity.sqltoy") && !functionName.startsWith(funPackage)
+					&& BUILT_IN_FUNCTION_NAMES.contains(simpleName.toLowerCase(Locale.ROOT))) {
+				functionName = funPackage.concat(simpleName);
 			} // trim、nvl等简写模式
 			else if (!functionName.contains(".") && functionNames.containsKey(functionName.toLowerCase(Locale.ROOT))) {
 				functionName = funPackage.concat(functionNames.get(functionName.toLowerCase(Locale.ROOT)));

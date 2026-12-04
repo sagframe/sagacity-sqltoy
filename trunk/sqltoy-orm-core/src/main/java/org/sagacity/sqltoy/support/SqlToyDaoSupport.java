@@ -168,8 +168,9 @@ public class SqlToyDaoSupport {
 			synchronized (this) {
 				if (distributeIdGenerator == null) {
 					try {
-						distributeIdGenerator = (DistributeIdGenerator) Class
-								.forName(sqlToyContext.getDistributeIdGeneratorClass()).getDeclaredConstructor()
+						// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+						distributeIdGenerator = (DistributeIdGenerator) BeanUtil
+								.loadClass(sqlToyContext.getDistributeIdGeneratorClass(), null).getDeclaredConstructor()
 								.newInstance();
 						distributeIdGenerator.initialize(sqlToyContext.getAppContext());
 					} catch (Exception e) {

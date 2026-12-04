@@ -917,9 +917,7 @@ public class SqlConfigParseUtils {
 		return c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\f' || c == '\r';
 	}
 
-	// update 2026-11-11
-	// 与Java正则\b口径一致:Java的\b按Character.isLetterOrDigit(Unicode)判定词字符
-	// (与\w的ASCII口径不同),故CJK/重音字母均视为词内字符,等价性由SqlConfigParseUtilsEquivalenceTest锁定
+	// 词字符按Unicode判定,比清理正则的\b(ASCII)更宽:探测更宽只会少清理,不放宽以免扩大SQL文本改写范围
 	private static boolean isWordChar(char c) {
 		return Character.isLetterOrDigit(c) || c == '_';
 	}

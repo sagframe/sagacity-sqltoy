@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.json;
 import java.util.List;
 import java.util.Map;
 
+import org.sagacity.sqltoy.utils.BeanUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -64,7 +65,8 @@ public final class JsonProviders {
 		String className = resolveClassName(providerClass);
 		JsonProvider provider;
 		try {
-			provider = (JsonProvider) Class.forName(className).getDeclaredConstructor().newInstance();
+			// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+			provider = (JsonProvider) BeanUtil.loadClass(className, null).getDeclaredConstructor().newInstance();
 		} catch (Throwable e) {
 			throw new IllegalStateException("spring.sqltoy.jsonProvider [" + providerClass
 					+ "] can not be instantiated: use a built-in alias (fastjson2 / jackson3 / jackson2) or the full"

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.JdbcTypes;
 import org.sagacity.sqltoy.plugins.json.JsonProviders;
@@ -230,8 +231,9 @@ public class JSONTypeUtil {
 		// 9. 加载目标类
 		Class<?> classType;
 		try {
-			classType = Class.forName(javaTypeName);
-		} catch (ClassNotFoundException e) {
+			// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+			classType = BeanUtil.loadClass(javaTypeName, null);
+		} catch (DataAccessException e) {
 			logger.warn("could not load type: {}, it will be handled by the framework", javaTypeName);
 			return null;
 		}

@@ -678,8 +678,9 @@ public class SqlToyContext {
 		scriptLoader.initialize(this.debug, delayCheckSeconds, scriptCheckIntervalSeconds, breakWhenSqlRepeat);
 		// update 2021-1-23 初始化翻译器,增加caffeine缓存支持
 		if (translateCacheManager == null && "caffeine".equalsIgnoreCase(this.cacheType)) {
-			translateManager.initialize(this, (TranslateCacheManager) Class.forName(translateCaffeineManagerClass)
-					.getDeclaredConstructor().newInstance(), delayCheckSeconds);
+			translateManager.initialize(this, (TranslateCacheManager) BeanUtil
+					.loadClass(translateCaffeineManagerClass, null).getDeclaredConstructor().newInstance(),
+					delayCheckSeconds);
 		} else {
 			translateManager.initialize(this, translateCacheManager, delayCheckSeconds);
 		}
@@ -751,7 +752,8 @@ public class SqlToyContext {
 			if (appContext.containsBean(beanName)) {
 				beanDefine = appContext.getBean(beanName);
 			} else if (beanName.indexOf(".") > 0) {
-				beanDefine = appContext.getBean(Class.forName(beanName));
+				// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+				beanDefine = appContext.getBean(BeanUtil.loadClass(beanName, null));
 			} else {
 				return null;
 			}
