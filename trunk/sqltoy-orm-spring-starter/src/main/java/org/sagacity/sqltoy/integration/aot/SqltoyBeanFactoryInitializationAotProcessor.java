@@ -1,16 +1,27 @@
 package org.sagacity.sqltoy.integration.aot;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import org.sagacity.sqltoy.config.EntityManager;
 import org.sagacity.sqltoy.config.EntityScanner;
+import org.sagacity.sqltoy.config.annotation.OneToMany;
+import org.sagacity.sqltoy.config.annotation.OneToOne;
 import org.sagacity.sqltoy.configure.SqlToyContextProperties;
+import org.sagacity.sqltoy.configure.SqltoyAutoConfiguration;
 import org.sagacity.sqltoy.plugins.EntityResultSetProxy;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.utils.StringUtil;
@@ -26,6 +37,9 @@ import org.springframework.beans.factory.aot.BeanFactoryInitializationAotProcess
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.core.io.support.ResourcePatternResolver;
 
 /**
  * Spring AOT 处理器：构建期注册 sqltoy 运行所需的反射与资源 hints，保障 GraalVM Native Image 下 ORM 可用
@@ -59,7 +73,7 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	 * ResultUtils.extObjectPgType反射getType,PGobject不能跨驱动setObject故每驱动一个同构类):
 	 * postgresql及stardb等PG系兜底/opengauss与mogdb/vastbase/gaussdb/kingbase(KBobject小写o);
 	 * mssql-jdbc的Geometry(parse/serialize/deserialize/STAsText句柄)与13.x的Vector;
-	 * oracle的OracleTypes类型常量。
+	 * oracle的OracleTypes类型常量与SDO几何四元组构造类4个(ArrayDescriptor/ARRAY/StructDescriptor/STRUCT)。
 	 * 无需注册:oracle.sql.TIMESTAMP(BeanUtil直接强转调用timestampValue/dateValue)、
 	 * oracle与mssql的vector/json对象(按类名识别后走toString)、JTS(静态引用可达)、
 	 * postgis-jdbc的PGgeometry(JtsGeometryCodec全程instanceof/toString无反射)
@@ -67,18 +81,29 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	private static final String[] EXT_TYPE_DRIVER_CLASSES = { "org.postgresql.util.PGobject",
 			"org.opengauss.util.PGobject", "cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
 			"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
-			"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes" };
+			"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes",
+			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO 几何四元组,
+			// 漏登记则 native 下 available=false 静默回退 setString,报 ORA-00932 类型不匹配
+			"oracle.sql.ArrayDescriptor", "oracle.sql.ARRAY", "oracle.sql.StructDescriptor", "oracle.sql.STRUCT" };
 
 	@Override
 	public BeanFactoryInitializationAotContribution processAheadOfTime(ConfigurableListableBeanFactory beanFactory) {
 		return (context, code) -> {
 			RuntimeHints hints = context.getRuntimeHints();
 			SqlToyContextProperties properties = bindProperties(beanFactory);
-			registerEntities(hints, properties);
+			Set<String> entityNames = registerEntities(hints, properties);
+			// native 运行期类路径扫描失效:把构建期发现的实体类名写入资源,运行期按名加载(已登记反射),
+			// 桥接方式与 Quarkus 扩展的构建期实体清单一致
+			if (!entityNames.isEmpty()) {
+				context.getGeneratedFiles().addResourceFile(SqlToyContextProperties.NATIVE_ENTITY_CLASSES_RESOURCE,
+						String.join("\n", entityNames));
+				hints.resources().registerPattern(SqlToyContextProperties.NATIVE_ENTITY_CLASSES_RESOURCE);
+			}
 			registerNativeReflectionClasses(hints, properties);
 			registerNativeReflectionPackages(hints, properties);
 			registerNativeEntityProxies(hints, context.getGeneratedFiles(), properties);
 			registerConfiguredResources(hints.resources(), properties);
+			bakeNativeResourceLists(hints, context.getGeneratedFiles(), properties, beanFactory);
 			registerExtensionClasses(hints, properties);
 			registerIntegrationClasses(hints, properties);
 			registerJsonProvider(hints, properties);
@@ -101,7 +126,7 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	 * 实体反射 hints:与 EntityManager.initialize 的扫描语义一致;实体为即用即加载， native 场景需配置
 	 * spring.sqltoy.packagesToScan(或 annotatedClasses)供构建期扫描
 	 */
-	private void registerEntities(RuntimeHints hints, SqlToyContextProperties properties) {
+	private Set<String> registerEntities(RuntimeHints hints, SqlToyContextProperties properties) {
 		Set<Class<?>> entities = new LinkedHashSet<>();
 		if (properties.getPackagesToScan() != null) {
 			for (String pkg : properties.getPackagesToScan()) {
@@ -135,12 +160,81 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 		}
 		for (Class<?> entityClass : entities) {
 			hints.reflection().registerType(entityClass, MemberCategory.values());
+			// 父类链与级联属性类型同样经反射读写,native 需逐类登记(否则继承字段静默丢失、级联加载失败)
+			registerEntityHierarchy(hints, entityClass);
 			// update 2026-10-20 @Id(generator/strategy) 为运行期 Class.forName 实例化,
 			// 自定义生成器类(如 com.x.CustomIdGenerator)不注册则 native 启动/首次写入失败
 			for (String generatorClass : EntityManager.getIdGeneratorClassNames(entityClass)) {
 				registerClassByName(hints, generatorClass);
 			}
 		}
+		Set<String> names = new LinkedHashSet<>();
+		for (Class<?> entityClass : entities) {
+			names.add(entityClass.getName());
+		}
+		return names;
+	}
+
+	/**
+	 * 登记实体的父类链与 @OneToOne/@OneToMany 级联属性类型(与 Quarkus deployment 实体收集同口径):
+	 * sqltoy 解析实体沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记则继承字段静默丢失
+	 */
+	private void registerEntityHierarchy(RuntimeHints hints, Class<?> entityClass) {
+		Class<?> superClass = entityClass.getSuperclass();
+		while (superClass != null && superClass != Object.class) {
+			hints.reflection().registerType(superClass, MemberCategory.values());
+			superClass = superClass.getSuperclass();
+		}
+		collectCascadeTypes(hints, entityClass, new HashSet<>());
+	}
+
+	private void collectCascadeTypes(RuntimeHints hints, Class<?> clazz, Set<Class<?>> visited) {
+		Class<?> current = clazz;
+		while (current != null && current != Object.class) {
+			for (Field field : current.getDeclaredFields()) {
+				if (!field.isAnnotationPresent(OneToOne.class) && !field.isAnnotationPresent(OneToMany.class)) {
+					continue;
+				}
+				Class<?> target = cascadeTargetType(field);
+				if (target != null && visited.add(target)) {
+					hints.reflection().registerType(target, MemberCategory.values());
+					Class<?> targetSuper = target.getSuperclass();
+					while (targetSuper != null && targetSuper != Object.class) {
+						hints.reflection().registerType(targetSuper, MemberCategory.values());
+						targetSuper = targetSuper.getSuperclass();
+					}
+					// 级联子表实体可能不在构建期扫描集内,其 @Id 自定义生成器同样运行期按名实例化,漏登记则 native 首次写入失败
+					for (String generatorClass : EntityManager.getIdGeneratorClassNames(target)) {
+						registerClassByName(hints, generatorClass);
+					}
+					collectCascadeTypes(hints, target, visited);
+				}
+			}
+			current = current.getSuperclass();
+		}
+	}
+
+	/**
+	 * 级联属性目标类型:集合取元素泛型,普通类型取自身;java 标准库类型不作为级联目标
+	 */
+	private Class<?> cascadeTargetType(Field field) {
+		Class<?> type = field.getType();
+		if (Collection.class.isAssignableFrom(type)) {
+			Type generic = field.getGenericType();
+			if (!(generic instanceof ParameterizedType parameterized)) {
+				return null;
+			}
+			Type[] args = parameterized.getActualTypeArguments();
+			if (args.length != 1 || !(args[0] instanceof Class<?> element)) {
+				return null;
+			}
+			type = element;
+		}
+		String name = type.getName();
+		if (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jakarta.")) {
+			return null;
+		}
+		return type;
 	}
 
 	/**
@@ -225,12 +319,125 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	}
 
 	/**
+	 * 构建期把 sql 与翻译配置展开成具体 classpath 资源名清单并烤成资源:native 运行期直接读清单,
+	 * 不再依赖 Spring resolver 枚举目录。GraalVM 各版本给运行期的 resource: URL 形态不同
+	 * (CE 25.0.5.1 为 resource:/N!/path 且百分号编码、Oracle 25.0.4 为 resource:/path),
+	 * Spring 的 jar 根判定在前者下会漏掉依赖 jar 中的 sql 资源;构建期在 JVM 上枚举可绕开该差异
+	 */
+	private void bakeNativeResourceLists(RuntimeHints hints, GeneratedFiles files, SqlToyContextProperties properties,
+			ConfigurableListableBeanFactory beanFactory) {
+		ClassLoader classLoader = beanFactory.getBeanClassLoader();
+		PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver(classLoader);
+		List<String> sqlNames = new ArrayList<>();
+		if (StringUtil.isNotBlank(properties.getSqlResourcesDir())) {
+			for (String dir : properties.getSqlResourcesDir().split(DIR_SPLIT_REGEX)) {
+				sqlNames.addAll(expandToClasspathNames(resolver, classLoader, dir, ".sql.xml"));
+			}
+		}
+		List<String> translateNames = new ArrayList<>();
+		if (StringUtil.isNotBlank(properties.getTranslateConfig())) {
+			for (String item : properties.getTranslateConfig().split(DIR_SPLIT_REGEX)) {
+				translateNames.addAll(expandToClasspathNames(resolver, classLoader, item, ".xml"));
+			}
+		}
+		if (!sqlNames.isEmpty()) {
+			files.addResourceFile(SqlToyContextProperties.NATIVE_SQL_RESOURCES_RESOURCE, String.join("\n", sqlNames));
+			hints.resources().registerPattern(SqlToyContextProperties.NATIVE_SQL_RESOURCES_RESOURCE);
+		}
+		if (!translateNames.isEmpty()) {
+			files.addResourceFile(SqlToyContextProperties.NATIVE_TRANSLATE_RESOURCES_RESOURCE,
+					String.join("\n", translateNames));
+			hints.resources().registerPattern(SqlToyContextProperties.NATIVE_TRANSLATE_RESOURCES_RESOURCE);
+		}
+	}
+
+	/**
+	 * 构建期展开单个配置路径为 classpath 相对资源名(native 镜像内资源名是 classpath 相对名,不是绝对文件路径):
+	 * 具体文件直接用配置名;jar 资源取 entry 名;classes 目录资源对该目录的 file 形态根做 relativize
+	 */
+	private List<String> expandToClasspathNames(PathMatchingResourcePatternResolver resolver, ClassLoader classLoader,
+			String dir, String literalSuffix) {
+		List<String> names = new ArrayList<>();
+		String trimmed = dir.trim();
+		if (trimmed.isEmpty()) {
+			return names;
+		}
+		String relative = SqltoyAutoConfiguration.stripClasspathPrefix(trimmed);
+		String location = trimmed.replaceFirst("classpath:", ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX);
+		boolean concrete = relative.toLowerCase(Locale.ROOT).endsWith(literalSuffix);
+		try {
+			if (concrete && relative.indexOf('*') < 0) {
+				int found = resolver.getResources(location).length;
+				for (int i = 0; i < found; i++) {
+					names.add(relative);
+				}
+				return names;
+			}
+			// 通配前缀(第一个 * 之前的部分)既是枚举根,也是还原相对名时的前缀
+			int star = relative.indexOf('*');
+			String prefix = star < 0 ? relative : relative.substring(0, star);
+			while (prefix.endsWith("/")) {
+				prefix = prefix.substring(0, prefix.length() - 1);
+			}
+			String base = prefix.endsWith("/") ? prefix : prefix + "/";
+			// 保留用户配置的完整 pattern:通配符之后的路径段不能丢,否则 xxx/*/deep 被放大成 xxx/**,
+			// 会载入未配置的 sql、可能触发 sqlId 重复。补后缀规则与运行期 scanResources 一致,
+			// xxx/** 同样递归匹配子目录,不得退化成只匹配一层
+			String pattern = relative;
+			if (!pattern.toLowerCase(Locale.ROOT).endsWith(literalSuffix)) {
+				if (pattern.endsWith("/**/")) {
+					pattern = pattern + "*" + literalSuffix;
+				} else {
+					pattern = pattern + (pattern.endsWith("/") ? "**/" : "/**/") + "*" + literalSuffix;
+				}
+			}
+			List<File> fileRoots = new ArrayList<>();
+			for (Resource root : resolver
+					.getResources(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX + base)) {
+				if ("file".equals(root.getURL().getProtocol())) {
+					fileRoots.add(new File(root.getURL().toURI()));
+				}
+			}
+			for (Resource resource : resolver
+					.getResources(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX + pattern)) {
+				URL url = resource.getURL();
+				if ("jar".equals(url.getProtocol())) {
+					names.add(SqltoyAutoConfiguration.jarEntryName(url.getFile(), classLoader));
+					continue;
+				}
+				File file = new File(url.toURI());
+				String filePath = file.getAbsolutePath();
+				String name = null;
+				for (File root : fileRoots) {
+					String rootPath = root.getAbsolutePath();
+					if (!rootPath.endsWith(File.separator)) {
+						rootPath = rootPath + File.separator;
+					}
+					if (filePath.startsWith(rootPath)) {
+						name = base + filePath.substring(rootPath.length()).replace('\\', '/');
+						break;
+					}
+				}
+				if (name == null) {
+					logger.warn("sqltoy: resource [{}] is not under a classpath directory, skipped for native", file);
+				} else {
+					names.add(name);
+				}
+			}
+		} catch (Exception e) {
+			logger.warn("sqltoy: expand resources for native failed, dir=" + trimmed, e);
+		}
+		return names;
+	}
+
+	/**
 	 * 按配置动态注册 classpath 资源 pattern:sql 文件目录、显式 sql 文件列表、缓存翻译配置、字段加解密密钥
 	 */
 	private void registerConfiguredResources(ResourceHints resources, SqlToyContextProperties properties) {
 		if (StringUtil.isNotBlank(properties.getSqlResourcesDir())) {
 			for (String dir : properties.getSqlResourcesDir().split(DIR_SPLIT_REGEX)) {
-				registerClasspathResource(resources, dir, true);
+				// 与 core SqlResourceScanner 同口径:以 .sql.xml 结尾的是单文件,补 /** 会漏登记该文件
+				registerClasspathResource(resources, dir, !dir.trim().toLowerCase(Locale.ROOT).endsWith(".sql.xml"));
 			}
 		}
 		if (properties.getSqlResources() != null) {
@@ -244,8 +451,22 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 				registerClasspathResource(resources, item, !item.trim().endsWith(".xml"));
 			}
 		}
-		registerClasspathResource(resources, properties.getSecurePrivateKey(), false);
-		registerClasspathResource(resources, properties.getSecurePublicKey(), false);
+		// 密钥有内联文本与 classpath: 路径两种形态,运行期 FieldsRSASecureProvider 以 classpath: 前缀判别;
+		// 内联文本不是资源路径,当 pattern 登记会污染清单,含正则元字符(如 base64 的 +)时还会断构建
+		registerKeyResource(resources, properties.getSecurePrivateKey());
+		registerKeyResource(resources, properties.getSecurePublicKey());
+	}
+
+	/**
+	 * 密钥仅在 classpath: 前缀形态下才是资源路径(与 FieldsRSASecureProvider 判别口径一致),内联文本跳过
+	 */
+	private void registerKeyResource(ResourceHints resources, String key) {
+		if (StringUtil.isBlank(key)) {
+			return;
+		}
+		if (key.trim().toLowerCase(Locale.ROOT).startsWith("classpath:")) {
+			registerClasspathResource(resources, key, false);
+		}
 	}
 
 	/**
@@ -257,9 +478,14 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 			return;
 		}
 		String trimmed = path.trim();
-		if (trimmed.startsWith("classpath*:")) {
+		// update 2026-12-06 前缀剥离与运行期同口径:core 对 classpath:/classpath*: 大小写不敏感
+		// (SqlResourceScanner/TranslateConfigParse/FieldsRSASecureProvider 均 toLowerCase 后判别),
+		// 任意大小写的前缀都按 classpath: 剥离,避免 CLASSPATH:foo 连前缀整串落成 pattern、
+		// 真实资源反而在镜像内缺失;资源名本体保持原样
+		String lower = trimmed.toLowerCase(Locale.ROOT);
+		if (lower.startsWith("classpath*:")) {
 			trimmed = trimmed.substring("classpath*:".length());
-		} else if (trimmed.startsWith("classpath:")) {
+		} else if (lower.startsWith("classpath:")) {
 			trimmed = trimmed.substring("classpath:".length());
 		} else if (trimmed.startsWith("file:") || trimmed.startsWith("/") || trimmed.startsWith("\\")
 				|| (trimmed.length() > 1 && trimmed.charAt(1) == ':')) {
@@ -275,7 +501,24 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 		if (directory && !trimmed.contains("*")) {
 			trimmed = (trimmed.endsWith("/") ? trimmed : trimmed + "/") + "**";
 		}
-		resources.registerPattern(trimmed);
+		resources.registerPattern(escapeResourceGlob(trimmed));
+	}
+
+	/**
+	 * 资源名里的 ? [ ] { } 是 Graal 的 glob 元字符,未转义会被判非法模式致 native 构建失败
+	 * (invalid glob patterns),须加 \ 转义;* 是配置里有意的通配(目录 /** 与 Ant 形态),保留不转义。
+	 * 转义只作用于镜像登记,运行期加载用的是未转义的真实资源名。与 Quarkus 部署模块同口径
+	 */
+	private static String escapeResourceGlob(String pattern) {
+		StringBuilder glob = new StringBuilder(pattern.length() + 8);
+		for (int i = 0; i < pattern.length(); i++) {
+			char c = pattern.charAt(i);
+			if (c == '?' || c == '[' || c == ']' || c == '{' || c == '}') {
+				glob.append('\\');
+			}
+			glob.append(c);
+		}
+		return glob.toString();
 	}
 
 	/**

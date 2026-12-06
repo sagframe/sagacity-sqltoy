@@ -95,10 +95,46 @@
 		</summary>
 		<!-- 拼接某列,mysql中等同于group_concat\oracle 中的WMSYS.WM_CONCAT功能 -->
 		<link id-columns="" columns="" result-type="ARRAY" />
-		<!-- 行转列 (跟unpivot互斥) -->
+		<!-- 行转列 (通常与 unpivot 二选一，框架允许同时配置并按顺序执行) -->
 		<pivot category-columns="" group-columns="" start-column=""	end-column="" default-value="0" />
 		<!-- 列转行 -->
 		<unpivot columns-to-rows="1:xxx,2:xxxx" new-columns-labels="" />
 		<tree-sort id-column="" pid-column="" sum-columns="" level-order-column="" order-way="asc" />
 	</sql>
+
+	<!-- mql：MongoDB 查询样例；aggregate=false 时 value 写 find 条件 -->
+	<mql id="show_case_mql" collection="orders" fields="{orderId:1,status:1,amount:1,mobile:1}"
+		aggregate="false" blank-to-null="true">
+		<remarks>按状态查询订单（Mongo find）</remarks>
+		<filters>
+			<blank params="*" />
+			<eq params="status" value="-1" />
+		</filters>
+		<!-- mongo 无 as 别名时，用 original-columns 声明原列与翻译列对应 -->
+		<translate cache="dictCache" cache-type="STATUS" columns="statusName"
+			original-columns="status" cache-indexs="1" />
+		<secure-mask columns="mobile" type="tel" />
+		<value>
+		<![CDATA[
+		{status:":status"#[, amount:{$gte::minAmount}]}
+		]]>
+		</value>
+	</mql>
+
+	<!-- eql：Elasticsearch 查询样例；value 以 select 开头即按 SQL 处理，否则按原生 DSL -->
+	<eql id="show_case_eql" index="app-log-*" fields="*" blank-to-null="true">
+		<remarks>按日志级别检索（Elastic SQL）</remarks>
+		<filters>
+			<blank params="*" />
+		</filters>
+		<translate cache="dictCache" cache-type="LOG_LEVEL" columns="levelName"
+			original-columns="level" cache-indexs="1" />
+		<value>
+		<![CDATA[
+		select * from "app-log-*"
+		where #[level=:level]
+		  #[and host=:host]
+		]]>
+		</value>
+	</eql>
 </sqltoy>

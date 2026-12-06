@@ -16,6 +16,7 @@ import java.io.PrintWriter;
 import java.io.RandomAccessFile;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.net.URLConnection;
 import java.net.URLDecoder;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +34,7 @@ import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.sagacity.sqltoy.config.SqlResourceScanner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -250,7 +252,9 @@ public class FileUtil {
 					URL url;
 					while (urls.hasMoreElements()) {
 						url = urls.nextElement();
-						result = new FileInputStream(url.getFile());
+						// 按 URL 开流:getFile() 是百分号编码且可能带 query 的 URL 路径,不是文件系统路径,
+						// 含空格/中文/[]/# 的名喂 FileInputStream 必然失败,jar 与嵌套 jar 的 URL 更不是文件路径
+						result = openUrlStream(url);
 						if (result != null) {
 							break;
 						}
@@ -264,6 +268,19 @@ public class FileUtil {
 			logger.error("getFileInputStream method execution failed", fn);
 		}
 		return null;
+	}
+
+	/**
+	 * 按 URL 开流,缓存策略与 SqlXMLConfigParse.openUrlStream 一致:嵌套 jar(Spring Boot)的 JarFile
+	 * 由加载器缓存共享,禁用缓存会让流关闭时连带关闭共享 JarFile、后续读取报 zip file closed;
+	 * 普通 jar 禁用缓存安全释放句柄(Windows 热部署/临时目录清理不锁定 jar)
+	 */
+	private static InputStream openUrlStream(URL url) throws IOException {
+		URLConnection connection = url.openConnection();
+		if (!SqlResourceScanner.isNestedJarUrl(url)) {
+			connection.setUseCaches(false);
+		}
+		return connection.getInputStream();
 	}
 
 	/**
@@ -301,7 +318,8 @@ public class FileUtil {
 				URL url;
 				while (urls.hasMoreElements()) {
 					url = urls.nextElement();
-					result = new FileInputStream(url.getFile());
+					// 同 getFileInputStream:按 URL 开流,getFile() 不是文件系统路径
+					result = openUrlStream(url);
 					if (result != null) {
 						break;
 					}

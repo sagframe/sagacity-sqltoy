@@ -182,12 +182,12 @@ public class EntityResultSetProxy<T> {
 			// native 镜像中 AOT 已把预生成类写入 classpath,这里只加载,不再定义新类
 			proxyCls = Class.forName(proxyName, true, clazz.getClassLoader());
 		} catch (ClassNotFoundException e) {
-				if (IS_NATIVE) {
-					throw new IllegalStateException("EntityResultSetProxy for [" + clazz.getName()
-							+ "] is not pre-generated in the native image; add the entity class to "
-							+ "spring.sqltoy.native-entity-proxies / solon.sqltoy.native-entity-proxies / "
-							+ "quarkus.sqltoy.native-entity-proxies", e);
-				}
+			if (IS_NATIVE) {
+				throw new IllegalStateException("EntityResultSetProxy for [" + clazz.getName()
+						+ "] is not pre-generated in the native image; add the entity class to "
+						+ "spring.sqltoy.native-entity-proxies / solon.sqltoy.native-entity-proxies / "
+						+ "quarkus.sqltoy.native-entity-proxies", e);
+			}
 			// JVM: 保留原有动态生成能力
 			proxyCls = PROXY_CLASS_CACHE.findOrInsert(clazz.getClassLoader(), proxyName, () -> {
 				try {

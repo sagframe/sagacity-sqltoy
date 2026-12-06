@@ -1,13 +1,22 @@
 package org.sagacity.sqltoy.solon.integration.aot;
 
 import java.lang.invoke.SerializedLambda;
+import java.lang.reflect.Field;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.noear.solon.aot.RuntimeNativeMetadata;
@@ -18,6 +27,8 @@ import org.noear.solon.extend.impl.RuntimeServiceExt;
 import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.config.EntityManager;
 import org.sagacity.sqltoy.config.EntityScanner;
+import org.sagacity.sqltoy.config.annotation.OneToMany;
+import org.sagacity.sqltoy.config.annotation.OneToOne;
 import org.sagacity.sqltoy.config.model.ColsChainRelativeModel;
 import org.sagacity.sqltoy.config.model.ReverseModel;
 import org.sagacity.sqltoy.config.model.RowsChainRelativeModel;
@@ -61,12 +72,15 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 	 * 扩展类型(json/jsonb/vector/geometry等)经反射访问的驱动专属类,仅在对应驱动位于classpath时注册,
 	 * 清单与spring侧SqltoyBeanFactoryInitializationAotProcessor.EXT_TYPE_DRIVER_CLASSES一致:
 	 * PG系PGobject同构类5个(postgresql及stardb等兜底/opengauss与mogdb/vastbase/gaussdb/kingbase
-	 * KBobject)、 mssql-jdbc的Geometry与13.x Vector、oracle的OracleTypes
+	 * KBobject)、 mssql-jdbc的Geometry与13.x Vector、oracle的OracleTypes与SDO几何构造类4个
 	 */
 	private static final String[] EXT_TYPE_DRIVER_CLASSES = { "org.postgresql.util.PGobject",
 			"org.opengauss.util.PGobject", "cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
 			"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
-			"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes" };
+			"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes",
+			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO 几何四元组,
+			// 漏登记则 native 下 available=false 静默回退 setString,报 ORA-00932 类型不匹配
+			"oracle.sql.ArrayDescriptor", "oracle.sql.ARRAY", "oracle.sql.StructDescriptor", "oracle.sql.STRUCT" };
 
 	@Override
 	public void register(AppContext context, RuntimeNativeMetadata metadata) {
@@ -89,15 +103,21 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 		metadata.registerSerialization(org.sagacity.sqltoy.lambda.toolkit.SerializedLambda.class);
 		// sqltoy entity集合
 		context.getBeanAsync(SqlToyContext.class, bean -> {
+			List<String> entityNames = new ArrayList<>();
 			bean.getEntityManager().getAllEntities().entrySet().forEach(entry -> {
 				Class<?> entityClass = entry.getValue().getEntityClass();
+				entityNames.add(entityClass.getName());
 				metadata.registerReflection(entityClass, MemberCategory.values());
+				// 父类链与级联属性类型同样经反射读写,native 需逐类登记(否则继承字段静默丢失、级联加载失败)
+				registerEntityHierarchy(metadata, entityClass);
 				// update 2026-10-20 @Id(generator/strategy) 运行期 Class.forName 实例化,
 				// 自定义生成器类不注册则 native 启动/首次写入失败
 				for (String generatorClass : EntityManager.getIdGeneratorClassNames(entityClass)) {
 					registerClassByName(metadata, generatorClass);
 				}
 			});
+			// native 运行期类路径扫描失效:写入构建期实体类名清单供运行期按名加载(与 Quarkus/Spring 桥接同口径)
+			writeNativeEntityClasses(metadata, entityNames);
 		});
 		// 按实际配置动态注册资源pattern与扩展类反射
 		context.getBeanAsync(SqlToyContextProperties.class, properties -> {
@@ -117,7 +137,8 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 	private void registerConfiguredResources(RuntimeNativeMetadata metadata, SqlToyContextProperties properties) {
 		if (StringUtil.isNotBlank(properties.getSqlResourcesDir())) {
 			for (String dir : properties.getSqlResourcesDir().split(DIR_SPLIT_REGEX)) {
-				registerClasspathResource(metadata, dir, true);
+				// 与 core SqlResourceScanner 同口径:以 .sql.xml 结尾的是单文件,补通配会漏登记该文件
+				registerClasspathResource(metadata, dir, !dir.trim().toLowerCase(Locale.ROOT).endsWith(".sql.xml"));
 			}
 		}
 		if (properties.getSqlResources() != null) {
@@ -131,8 +152,22 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 				registerClasspathResource(metadata, item, !item.trim().endsWith(".xml"));
 			}
 		}
-		registerClasspathResource(metadata, properties.getSecurePrivateKey(), false);
-		registerClasspathResource(metadata, properties.getSecurePublicKey(), false);
+		// 密钥有内联文本与 classpath: 路径两种形态,运行期 FieldsRSASecureProvider 以 classpath: 前缀判别;
+		// 内联文本不是资源路径,当 pattern 登记会污染清单,含正则元字符(如 base64 的 +)时还会断构建
+		registerKeyResource(metadata, properties.getSecurePrivateKey());
+		registerKeyResource(metadata, properties.getSecurePublicKey());
+	}
+
+	/**
+	 * 密钥仅在 classpath: 前缀形态下才是资源路径(与 FieldsRSASecureProvider 判别口径一致),内联文本跳过
+	 */
+	private void registerKeyResource(RuntimeNativeMetadata metadata, String key) {
+		if (StringUtil.isBlank(key)) {
+			return;
+		}
+		if (key.trim().toLowerCase(Locale.ROOT).startsWith("classpath:")) {
+			registerClasspathResource(metadata, key, false);
+		}
 	}
 
 	/**
@@ -144,9 +179,15 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 			return;
 		}
 		String trimmed = path.trim();
-		if (trimmed.startsWith("classpath*:")) {
+		// update 2026-12-06 前缀剥离与运行期同口径:core 对 classpath:/classpath*: 大小写不敏感
+		// (SqlResourceScanner/TranslateConfigParse/FieldsRSASecureProvider 均 toLowerCase 后判别),
+		// 任意大小写的前缀都按 classpath: 剥离,避免 CLASSPATH:foo 连前缀整串落成 pattern、
+		// 真实资源反而在镜像内缺失;resource: 例外——solon 运行期(SqlToyContextBuilder 的
+		// replaceFirst("resource:/"))本身大小写敏感,保持同口径;资源名本体保持原样
+		String lower = trimmed.toLowerCase(Locale.ROOT);
+		if (lower.startsWith("classpath*:")) {
 			trimmed = trimmed.substring("classpath*:".length());
-		} else if (trimmed.startsWith("classpath:")) {
+		} else if (lower.startsWith("classpath:")) {
 			trimmed = trimmed.substring("classpath:".length());
 		} else if (trimmed.startsWith("resource:")) {
 			trimmed = trimmed.substring("resource:".length());
@@ -161,10 +202,30 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 		if (trimmed.isEmpty()) {
 			return;
 		}
-		if (directory && !trimmed.contains("*")) {
-			trimmed = (trimmed.endsWith("/") ? trimmed : trimmed + "/") + ".*";
+		// solon 的资源 pattern 是正则形态:字面路径(不含 *)须转义正则元字符,否则真实资源名里的
+		// [ ] { } ? + 等被当正则元字符——x[y] 成字符类静默匹配错名、brace{a} 是非法量词致构建失败。
+		// 不能用 Pattern.quote 的 \Q...\E:SolonAotProcessor 按首个 '/' 切分"目录 + 尾部正则"再分别
+		// 处理,\E 会脱离 \Q 触发 PatternSyntaxException 致 AOT 资产整体生成失败。含 * 的按配置原样登记
+		if (!trimmed.contains("*")) {
+			String literal = escapeRegex(trimmed);
+			trimmed = directory ? (trimmed.endsWith("/") ? literal + ".*" : literal + "/.*") : literal;
 		}
 		metadata.registerResourceInclude(trimmed);
+	}
+
+	/**
+	 * 字面路径转正则片段:逐个转义正则元字符(不用 \Q...\E,理由见上)
+	 */
+	private static String escapeRegex(String literal) {
+		StringBuilder escaped = new StringBuilder(literal.length() + 8);
+		for (int i = 0; i < literal.length(); i++) {
+			char c = literal.charAt(i);
+			if ("\\^$.|?*+()[]{}".indexOf(c) >= 0) {
+				escaped.append('\\');
+			}
+			escaped.append(c);
+		}
+		return escaped.toString();
 	}
 
 	/**
@@ -325,6 +386,88 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 						e);
 			}
 		}
+	}
+
+	/**
+	 * 把构建期发现的实体类名写入 classpath 资源并登记 native 资源包含:运行期类路径扫描在 native 失效,
+	 * SqlToyContextBuilder 据此清单按名 Class.forName 加载实体(反射已登记)
+	 */
+	private void writeNativeEntityClasses(RuntimeNativeMetadata metadata, List<String> entityNames) {
+		if (entityNames.isEmpty()) {
+			return;
+		}
+		try {
+			Path classOutput = (RuntimeServiceExt.settings != null ? RuntimeServiceExt.settings.getClassOutput()
+					: Paths.get("target", "classes"));
+			Path resourceFile = classOutput.resolve(SqlToyContextProperties.NATIVE_ENTITY_CLASSES_RESOURCE);
+			Files.createDirectories(resourceFile.getParent());
+			Files.write(resourceFile, String.join("\n", entityNames).getBytes(StandardCharsets.UTF_8));
+			metadata.registerResourceInclude(SqlToyContextProperties.NATIVE_ENTITY_CLASSES_RESOURCE);
+		} catch (Throwable e) {
+			logger.warn("sqltoy aot: write native entity classes resource failed, native entity discovery may fail!", e);
+		}
+	}
+
+	/**
+	 * 登记实体的父类链与 @OneToOne/@OneToMany 级联属性类型(与 Quarkus deployment 实体收集同口径):
+	 * sqltoy 沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记则继承字段静默丢失
+	 */
+	private void registerEntityHierarchy(RuntimeNativeMetadata metadata, Class<?> entityClass) {
+		Class<?> superClass = entityClass.getSuperclass();
+		while (superClass != null && superClass != Object.class) {
+			metadata.registerReflection(superClass, MemberCategory.values());
+			superClass = superClass.getSuperclass();
+		}
+		collectCascadeTypes(metadata, entityClass, new HashSet<>());
+	}
+
+	private void collectCascadeTypes(RuntimeNativeMetadata metadata, Class<?> clazz, Set<Class<?>> visited) {
+		Class<?> current = clazz;
+		while (current != null && current != Object.class) {
+			for (Field field : current.getDeclaredFields()) {
+				if (!field.isAnnotationPresent(OneToOne.class) && !field.isAnnotationPresent(OneToMany.class)) {
+					continue;
+				}
+				Class<?> target = cascadeTargetType(field);
+				if (target != null && visited.add(target)) {
+					metadata.registerReflection(target, MemberCategory.values());
+					Class<?> targetSuper = target.getSuperclass();
+					while (targetSuper != null && targetSuper != Object.class) {
+						metadata.registerReflection(targetSuper, MemberCategory.values());
+						targetSuper = targetSuper.getSuperclass();
+					}
+					// 级联子表实体可能不在构建期扫描集内,其 @Id 自定义生成器同样运行期按名实例化,漏登记则 native 首次写入失败
+					for (String generatorClass : EntityManager.getIdGeneratorClassNames(target)) {
+						registerClassByName(metadata, generatorClass);
+					}
+					collectCascadeTypes(metadata, target, visited);
+				}
+			}
+			current = current.getSuperclass();
+		}
+	}
+
+	/**
+	 * 级联属性目标类型:集合取元素泛型,普通类型取自身;java 标准库类型不作为级联目标
+	 */
+	private Class<?> cascadeTargetType(Field field) {
+		Class<?> type = field.getType();
+		if (Collection.class.isAssignableFrom(type)) {
+			Type generic = field.getGenericType();
+			if (!(generic instanceof ParameterizedType parameterized)) {
+				return null;
+			}
+			Type[] args = parameterized.getActualTypeArguments();
+			if (args.length != 1 || !(args[0] instanceof Class<?> element)) {
+				return null;
+			}
+			type = element;
+		}
+		String name = type.getName();
+		if (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jakarta.")) {
+			return null;
+		}
+		return type;
 	}
 
 	private void registerClassByName(RuntimeNativeMetadata metadata, String className) {

@@ -265,7 +265,8 @@ public class ReverseSourceGuardTest {
 		// sqlite/h2/pg的原始表达式本身非负,不受影响(形态不变)
 		assertEquals("select (cast(strftime('%w', '1999-12-31') as integer) + 6) % 7 from t",
 				c("select weekday('1999-12-31') from t", "sqlite"));
-		assertEquals("select (dayofweek(create_time) + 5) % 7 from t",
+		// update 2026-12-05 h2原生DAYOFWEEK随JDK翻转,weekday改iso_day_of_week恒定组合
+		assertEquals("select (iso_day_of_week(create_time) + 6) % 7 from t",
 				c("select weekday(create_time) from t", "h2"));
 	}
 

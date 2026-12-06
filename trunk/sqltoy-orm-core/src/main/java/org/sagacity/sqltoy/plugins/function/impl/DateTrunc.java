@@ -88,7 +88,7 @@ public class DateTrunc extends IFunction {
 		if ("trunc_timestamp".equals(funLow) && dialect == DBType.DB2) {
 			return super.IGNORE;
 		}
-		// h2的date_trunc('week')为周日锚定(真库实测2026-03-15),与ISO周一口径不符,
+		// h2的date_trunc('week')锚定随JDK翻转(JDK17实测周日锚定2026-03-15;JDK21+实测周一锚定2026-03-10),
 		// WEEK单位不走透传,转组合形态;其余单位h2原生透传
 		if ("date_trunc".equals(funLow) && !"WEEK".equals(unit)
 				&& (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.CLICKHOUSE
@@ -97,8 +97,10 @@ public class DateTrunc extends IFunction {
 			return super.IGNORE;
 		}
 		if (dialect == DBType.H2 && "WEEK".equals(unit)) {
-			// h2周一起点:DAYOFWEEK(1=周日..7=周六)偏移,日截断后回退
-			return "DATEADD('DAY',-((DAYOFWEEK(" + base + ")+5)%7), date_trunc('day'," + base + "))";
+			// update 2026-12-05 h2周一起点:原用DAYOFWEEK(1=周日..7=周六)偏移,但h2的DAYOFWEEK语义
+			// 随JDK翻转(JDK17为ODBC/JDK21+为ISO,2.3.232实测同jar两结果),改iso_day_of_week恒定组合
+			// (ISO周一=1..周日=7,回退天数=(iso+6)%7,任何JDK下都锚定周一)
+			return "DATEADD('DAY',-((ISO_DAY_OF_WEEK(" + base + ")+6)%7), date_trunc('day'," + base + "))";
 		}
 		// ---- 转换族 ----
 		if (truncNative) {

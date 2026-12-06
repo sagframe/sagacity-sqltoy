@@ -38,7 +38,7 @@ public class PostgreSqlDDLGenerator implements DialectDDLGenerator {
 				tableSql.append(",").append(NEWLINE);
 			}
 			// 字段名
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			// 类型:openGauss/Kingbase等不支持IDENTITY的库用BIGSERIAL替代自增
 			if (colMeta.isAutoIncrement() && dbType != DBType.POSTGRESQL && dbType != DBType.POSTGRESQL14) {
 				tableSql.append(" BIGSERIAL");

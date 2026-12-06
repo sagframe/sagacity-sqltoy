@@ -23,8 +23,6 @@ import org.sagacity.sqltoy.utils.SqlUtil;
  */
 public class SqlToyContextInitFailureRollbackTest {
 
-	private Pattern[] originInjectionPatterns;
-
 	@SuppressWarnings("unchecked")
 	private static Set<String> owners() throws Exception {
 		Field field = SqlToyContext.class.getDeclaredField("STATIC_STATE_OWNERS");
@@ -34,13 +32,13 @@ public class SqlToyContextInitFailureRollbackTest {
 
 	@BeforeEach
 	public void setUp() throws Exception {
-		originInjectionPatterns = SqlUtil.SQL_INJECTION_KEY_WORDS;
+		SqlUtil.restoreDefaultSqlInjectionKeyWords();
 		owners().clear();
 	}
 
 	@AfterEach
 	public void tearDown() throws Exception {
-		SqlUtil.SQL_INJECTION_KEY_WORDS = originInjectionPatterns;
+		SqlUtil.restoreDefaultSqlInjectionKeyWords();
 		owners().clear();
 	}
 
@@ -60,7 +58,7 @@ public class SqlToyContextInitFailureRollbackTest {
 		good.setSqlInjectionRegexes(new String[] { "\\bdrop\\s+table\\b" });
 		good.initialize();
 		try {
-			Pattern[] patterns = SqlUtil.SQL_INJECTION_KEY_WORDS;
+			Pattern[] patterns = SqlUtil.getSqlInjectionKeyWords();
 			assertNotNull(patterns);
 			boolean matched = false;
 			for (Pattern pattern : patterns) {

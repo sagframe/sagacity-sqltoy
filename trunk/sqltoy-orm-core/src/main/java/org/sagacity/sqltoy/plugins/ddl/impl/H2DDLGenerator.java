@@ -34,7 +34,7 @@ public class H2DDLGenerator implements DialectDDLGenerator {
 				tableSql.append(",").append(NEWLINE);
 			}
 			// 字段名
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			// 类型
 			tableSql.append(" ").append(DDLUtils.convertType(colMeta, dbType));
 			// 计算列(H2语法:col [type] GENERATED ALWAYS AS (expr),不支持VIRTUAL/STORED修饰符,附加会语法报错)

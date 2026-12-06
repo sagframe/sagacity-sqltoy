@@ -3,8 +3,13 @@ package org.sagacity.sqltoy.dialect;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.ResultSet;
+import java.util.Locale;
+import java.util.Properties;
 import java.util.regex.Pattern;
 
+import org.junit.jupiter.api.Assumptions;
+import org.sagacity.sqltoy.support.RealDbProbeSupport;
 import org.sagacity.sqltoy.utils.StringUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,6 +82,40 @@ public class DBUtilsTest {
 			logger.error("获取数据库失败!" + connectionException.getStackTrace());
 		}
 		return conn;
+	}
+
+	/** 地址/凭据统一取自不入库的 target/&lt;db&gt;-probe.properties,未配置或不可达即跳过而非假绿 */
+	public static Connection probeConnection(String dbPrefix, String driver) {
+		Properties probe = RealDbProbeSupport.load(dbPrefix);
+		Assumptions.assumeTrue(probe != null, "未配置" + dbPrefix + "探针(target/" + dbPrefix + "-probe.properties),跳过");
+		String url = probe.getProperty("url");
+		Assumptions.assumeTrue(RealDbProbeSupport.isReachable(url), dbPrefix + "探针不可达,跳过");
+		Connection conn = getConnection(driver, url, probe.getProperty("username"), probe.getProperty("password"));
+		Assumptions.assumeTrue(conn != null, dbPrefix + "连接失败,跳过");
+		return conn;
+	}
+
+	/**
+	 * 遗留方言用例的 schema 门禁:所需表不存在时按"跳过"上报,而非让用例吞掉异常后计入通过。
+	 * 三个方言测试类源自 2015 年演示库(SAG_PK_IDENTITY/sag_dict_detail/sys_staff_info/SAG_TEST/
+	 * SYS_BIG_LOB 等),本地 docker 容器无对应表;用例本身零断言、catch 后仅 printStackTrace,
+	 * 不改会造成"全绿但零验证"。表名大小写按驱动差异依次尝试
+	 */
+	public static void requireTable(Connection conn, String table) {
+		boolean present = false;
+		for (String candidate : new String[] { table, table.toUpperCase(Locale.ROOT),
+				table.toLowerCase(Locale.ROOT) }) {
+			try (ResultSet rs = conn.getMetaData().getTables(conn.getCatalog(), null, candidate,
+					new String[] { "TABLE" })) {
+				if (rs.next()) {
+					present = true;
+					break;
+				}
+			} catch (Exception e) {
+				present = false;
+			}
+		}
+		Assumptions.assumeTrue(present, "遗留用例依赖的表 " + table + " 不存在,跳过");
 	}
 
 	/**

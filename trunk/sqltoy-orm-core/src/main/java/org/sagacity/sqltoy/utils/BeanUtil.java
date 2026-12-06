@@ -3867,7 +3867,12 @@ public class BeanUtil {
 	/**
 	 * 按类名称加载Class,依次尝试优先classloader、线程上下文classloader、BeanUtil自身classloader与系统classloader;
 	 * lambda元信息解析(SerializedLambda的instantiatedMethodType)等"类必然存在"的场景使用
-	 * 
+	 * <p>
+	 * 注意:线程上下文classloader 优先,是为了适配应用类位于子加载器的容器(Quarkus/Spring Boot 可执行 jar
+	 * 等,单一运行期 classloader 下结果与 Class.forName 一致)。代价是在同一类加载器层级中存在多份 sqltoy
+	 * 制品的部署(如 OSGi、共享 lib 目录)下,可能命中另一份 sqltoy 的同名类,使自定义 IdGenerator/JsonProvider
+	 * 等接口实现抛 ClassCastException。sqltoy 不支持此类部署形态,出现该异常时请先消除重复制品
+	 *
 	 * @param className   类名称
 	 * @param classLoader 优先尝试的classloader,可为null
 	 * @return 对应的Class

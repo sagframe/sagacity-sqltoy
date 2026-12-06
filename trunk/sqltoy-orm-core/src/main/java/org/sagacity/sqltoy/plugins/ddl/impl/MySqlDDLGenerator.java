@@ -6,6 +6,7 @@ import org.sagacity.sqltoy.model.ColumnMeta;
 import org.sagacity.sqltoy.model.TableMeta;
 import org.sagacity.sqltoy.plugins.ddl.DDLUtils;
 import org.sagacity.sqltoy.plugins.ddl.DialectDDLGenerator;
+import org.sagacity.sqltoy.utils.ReservedWordsUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
 
 /**
@@ -54,7 +55,8 @@ public class MySqlDDLGenerator implements DialectDDLGenerator {
 				if (i > 0) {
 					tableSql.append(",");
 				}
-				tableSql.append(StringUtil.toLowerOrUpper(cols[i], upperOrLower));
+				// update 2026-12-05 索引列与列定义同口径:保留字列按方言加引号(反引号),引号列不折叠
+				tableSql.append(DDLUtils.foldColumnName(ReservedWordsUtil.convertWord(cols[i], dbType), upperOrLower));
 				if (i < typeLen && StringUtil.isNotBlank(sortTypes[i])) {
 					tableSql.append(" ").append(sortTypes[i]);
 				}
@@ -111,7 +113,7 @@ public class MySqlDDLGenerator implements DialectDDLGenerator {
 				tableSql.append(",").append(NEWLINE);
 			}
 			// 字段名
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			// 类型
 			tableSql.append(" ").append(mysqlType(colMeta, dbType));
 			// 计算列

@@ -15,6 +15,12 @@ public class SqlToyContextProperties implements Serializable {
 	private static final long serialVersionUID = -8313800149129731930L;
 
 	/**
+	 * AOT 构建期发现的实体类名清单资源:native 运行期类路径扫描失效,运行期据此按名加载实体
+	 * (由 SqltoyRuntimeNativeRegistrar 生成,SqlToyContextBuilder 在 native 下读取)
+	 */
+	public static final String NATIVE_ENTITY_CLASSES_RESOURCE = "META-INF/sqltoy/native-entity-classes";
+
+	/**
 	 * 指定sql.xml 文件路径,多个路径用逗号分隔
 	 */
 	private String sqlResourcesDir;
@@ -244,6 +250,11 @@ public class SqlToyContextProperties implements Serializable {
 	 * sql格式化输出器(用于debug sql输出)
 	 */
 	private String sqlFormater;
+
+	/**
+	 * debug sql 是否 ANSI 语法高亮(默认关闭)
+	 */
+	private Boolean sqlHighlight;
 
 	/**
 	 * 未匹配的数据库类型分页是否是limit ? offset ? 模式还是 limit ?,? 模式
@@ -808,6 +819,14 @@ public class SqlToyContextProperties implements Serializable {
 
 	public void setSqlFormater(String sqlFormater) {
 		this.sqlFormater = sqlFormater;
+	}
+
+	public Boolean getSqlHighlight() {
+		return sqlHighlight;
+	}
+
+	public void setSqlHighlight(Boolean sqlHighlight) {
+		this.sqlHighlight = sqlHighlight;
 	}
 
 	public boolean isDefaultPageOffset() {

@@ -1,0 +1,15 @@
+---
+name: "SQLToy ORM"
+metadata:
+  minimum-java-version: "21"
+  keywords:
+  - "sqltoy"
+  - "orm"
+  - "persistence"
+  - "jdbc"
+  - "database"
+  guide: "https://sagframe.github.io/sqltoy-docs/#/config/quarkus"
+  categories:
+  - "data"
+  status: "preview"
+description: "sqltoy-orm Quarkus extension: ORM with sql.xml based dynamic SQL, built on CDI(ArC) + Agroal + Narayana JTA"

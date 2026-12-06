@@ -40,6 +40,10 @@ Copy-Item docker/probe-properties/*.properties target/
 
 只起部分库也没问题：缺哪个库的探针，对应用例就跳过。
 
+`H2DialectTest` 用的是历史遗留的 file 模式库（非容器），地址取 `target/h2-probe.properties` 的 `path` 键
+（形如 `path=D:/somedir/jztools`，不带 `.mv.db` 后缀）；不配置则回落到 `target/h2dialect/jztools`。
+该库或其中的 `TABLE1` 不存在时整类跳过，不会自建空库。
+
 ## 3. 跑测试
 
 ```bash

@@ -17,6 +17,25 @@ public class SqlToyContextProperties implements Serializable {
 	private static final long serialVersionUID = -8313800149129731930L;
 
 	/**
+	 * AOT 构建期发现的实体类名清单资源:native 运行期类路径扫描失效,运行期据此按名加载实体
+	 * (由 SqltoyBeanFactoryInitializationAotProcessor 生成,SqltoyAutoConfiguration 在 native 下读取)
+	 */
+	public static final String NATIVE_ENTITY_CLASSES_RESOURCE = "META-INF/sqltoy/native-entity-classes";
+
+	/**
+	 * AOT 构建期展开的 sql.xml 具体资源名清单:native 运行期不再依赖 Spring resolver 枚举目录。
+	 * GraalVM 各版本给运行期的 resource: URL 形态不同(CE 25.0.5.1 为 resource:/N!/path 且百分号编码,
+	 * Oracle 25.0.4 为 resource:/path),Spring 的 jar 根判定在前者下会漏掉依赖 jar 中的 sql 资源;
+	 * 构建期在 JVM 上枚举并烤成清单可绕开该差异(与 Quarkus 扩展的构建期资源展开同思路)
+	 */
+	public static final String NATIVE_SQL_RESOURCES_RESOURCE = "META-INF/sqltoy/native-sql-resources";
+
+	/**
+	 * AOT 构建期展开的缓存翻译配置具体资源名清单,用途同上
+	 */
+	public static final String NATIVE_TRANSLATE_RESOURCES_RESOURCE = "META-INF/sqltoy/native-translate-resources";
+
+	/**
 	 * 指定sql.xml 文件路径,多个路径用逗号分隔
 	 */
 	private String sqlResourcesDir;
@@ -269,6 +288,11 @@ public class SqlToyContextProperties implements Serializable {
 	 * sql格式化输出器(用于debug sql输出)
 	 */
 	private String sqlFormater;
+
+	/**
+	 * debug sql 是否 ANSI 语法高亮(默认关闭)
+	 */
+	private Boolean sqlHighlight;
 
 	/**
 	 * 未匹配的数据库类型分页是否是limit ? offset ? 模式还是 limit ?,? 模式
@@ -803,6 +827,14 @@ public class SqlToyContextProperties implements Serializable {
 
 	public void setSqlFormater(String sqlFormater) {
 		this.sqlFormater = sqlFormater;
+	}
+
+	public Boolean getSqlHighlight() {
+		return sqlHighlight;
+	}
+
+	public void setSqlHighlight(Boolean sqlHighlight) {
+		this.sqlHighlight = sqlHighlight;
 	}
 
 	public int getDefaultPageSize() {

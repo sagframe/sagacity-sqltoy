@@ -1,8 +1,11 @@
 package org.sagacity.sqltoy.solon.integration.aot;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -14,6 +17,7 @@ import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.config.annotation.Column;
 import org.sagacity.sqltoy.config.annotation.Entity;
 import org.sagacity.sqltoy.config.annotation.Id;
+import org.sagacity.sqltoy.config.annotation.OneToMany;
 import org.sagacity.sqltoy.plugins.id.IdGenerator;
 import org.sagacity.sqltoy.solon.configure.SqlToyContextProperties;
 
@@ -89,6 +93,90 @@ public class SqltoyRuntimeNativeRegistrarTest {
 		}
 	}
 
+	/** 级联子表自定义主键生成器夹具:仅经父实体 @OneToMany 可达 */
+	public static class SolonAotCascadeChildGenerator implements IdGenerator {
+		@Override
+		public Object getId(String tableName, String signature, String[] relatedColumns, Object[] relatedColValue,
+				Date bizDate, String idJavaType, int length, int sequenceSize) {
+			return null;
+		}
+	}
+
+	@Entity(tableName = "sqltoy_solon_aot_cascade_child")
+	public static class SolonAotCascadeChildEntity {
+		@Id(generator = "org.sagacity.sqltoy.solon.integration.aot.SqltoyRuntimeNativeRegistrarTest$SolonAotCascadeChildGenerator")
+		@Column(name = "ID")
+		private String id;
+
+		@Column(name = "PARENT_ID")
+		private String parentId;
+
+		public String getId() {
+			return id;
+		}
+
+		public void setId(String id) {
+			this.id = id;
+		}
+
+		public String getParentId() {
+			return parentId;
+		}
+
+		public void setParentId(String parentId) {
+			this.parentId = parentId;
+		}
+	}
+
+	@Entity(tableName = "sqltoy_solon_aot_cascade_parent")
+	public static class SolonAotCascadeParentEntity {
+		@Id
+		@Column(name = "ID")
+		private String id;
+
+		@OneToMany(fields = { "id" }, mappedFields = { "parentId" })
+		private List<SolonAotCascadeChildEntity> children;
+
+		public String getId() {
+			return id;
+		}
+
+		public void setId(String id) {
+			this.id = id;
+		}
+
+		public List<SolonAotCascadeChildEntity> getChildren() {
+			return children;
+		}
+
+		public void setChildren(List<SolonAotCascadeChildEntity> children) {
+			this.children = children;
+		}
+	}
+
+	@Test
+	void registersCascadeTargetAndItsCustomIdGenerator() {
+		// 只把父实体加载进 entityManager(子表经 forCascade 解析不入 getAllEntities),
+		// 子表类型与其 @Id 自定义生成器只能经 collectCascadeTypes 登记,隔离验证级联生成器收集
+		AppContext context = new AppContext();
+		context.wrapAndPut(SqlToyContextProperties.class, new SqlToyContextProperties());
+
+		SqlToyContext sqlToyContext = new SqlToyContext();
+		sqlToyContext.getEntityManager().getEntityMeta(sqlToyContext, SolonAotCascadeParentEntity.class);
+		context.wrapAndPut(SqlToyContext.class, sqlToyContext);
+
+		RuntimeNativeMetadata metadata = new RuntimeNativeMetadata();
+		new SqltoyRuntimeNativeRegistrar().register(context, metadata);
+
+		Set<String> reflection = metadata.getReflection().keySet();
+		assertTrue(reflection.contains(SolonAotCascadeParentEntity.class.getName()),
+				"cascade parent entity reflection missing: " + reflection);
+		assertTrue(reflection.contains(SolonAotCascadeChildEntity.class.getName()),
+				"cascade child entity reflection missing (reached only via @OneToMany): " + reflection);
+		assertTrue(reflection.contains(SolonAotCascadeChildGenerator.class.getName()),
+				"cascade child custom @Id generator reflection missing: " + reflection);
+	}
+
 	@Test
 	void registersFixedAndConfigDrivenMetadata() {
 		AppContext context = new AppContext();
@@ -127,9 +215,9 @@ public class SqltoyRuntimeNativeRegistrarTest {
 		assertTrue(includes.contains("com/sqltoy/solon-aot/.*"),
 				"dynamic sqlResourcesDir pattern missing: " + includes);
 		assertTrue(includes.contains("sqltoy-ext/.*"), "multi-dir split pattern missing: " + includes);
-		assertTrue(includes.contains("translate-test/my-translate.xml"),
+		assertTrue(includes.contains("translate-test/my-translate\\.xml"),
 				"translateConfig file pattern missing: " + includes);
-		assertTrue(includes.contains("mock/solon_private.key"), "securePrivateKey pattern missing: " + includes);
+		assertTrue(includes.contains("mock/solon_private\\.key"), "securePrivateKey pattern missing: " + includes);
 
 		// 反射:实体 + 按类名扩展类 + sqlFormater 别名展开 + cacheType=caffeine 集成类 + 固定配置属性类
 		Set<String> reflection = metadata.getReflection().keySet();
@@ -155,5 +243,65 @@ public class SqltoyRuntimeNativeRegistrarTest {
 				"caffeine translate cache manager missing");
 		assertTrue(reflection.contains(SqlToyContextProperties.class.getName()),
 				"fixed properties reflection missing");
+	}
+
+	@Test
+	void stripsClasspathPrefixCaseInsensitivelyLikeRuntime() {
+		// core 运行期对 classpath:/classpath*: 大小写不敏感,登记剥离须同口径;
+		// resource: 例外——solon 运行期(SqlToyContextBuilder 的 replaceFirst("resource:/"))
+		// 本身大小写敏感,保持同口径;此前 CLASSPATH:foo 会连前缀整串落成 pattern
+		AppContext context = new AppContext();
+
+		SqlToyContextProperties properties = new SqlToyContextProperties();
+		properties.setSqlResourcesDir("CLASSPATH:com/sqltoy/solon-mixed");
+		properties.setSqlResources(new String[] { "Classpath*:com/sqltoy/solon-mixed.sql.xml" });
+		properties.setSecurePublicKey("CLASSPATH:mock/solon_mixed.key");
+		context.wrapAndPut(SqlToyContextProperties.class, properties);
+
+		SqlToyContext sqlToyContext = new SqlToyContext();
+		context.wrapAndPut(SqlToyContext.class, sqlToyContext);
+
+		RuntimeNativeMetadata metadata = new RuntimeNativeMetadata();
+		new SqltoyRuntimeNativeRegistrar().register(context, metadata);
+
+		Set<String> includes = metadata.getIncludes().stream().map(ResourceHint::getPattern)
+				.collect(Collectors.toSet());
+		assertTrue(includes.contains("com/sqltoy/solon-mixed/.*"), "mixed-case dir pattern missing: " + includes);
+		assertTrue(includes.contains("com/sqltoy/solon-mixed\\.sql\\.xml"), "mixed-case file pattern missing: " + includes);
+		assertTrue(includes.contains("mock/solon_mixed\\.key"), "mixed-case key pattern missing: " + includes);
+		assertFalse(includes.stream().anyMatch(p -> p.toLowerCase(Locale.ROOT).contains("classpath:")),
+				"pattern polluted with the classpath prefix: " + includes);
+	}
+
+	@Test
+	public void registersAllExtTypeDriverClassesWhenPresent() {
+		// PG系同构PGobject/KBobject 5个 + mssql Geometry/Vector 3个 + OracleTypes:
+		// 此前测试classpath无任何驱动jar,present()恒false,整条条件登记路径零覆盖
+		AppContext context = new AppContext();
+		context.wrapAndPut(SqlToyContextProperties.class, new SqlToyContextProperties());
+		RuntimeNativeMetadata metadata = new RuntimeNativeMetadata();
+		new SqltoyRuntimeNativeRegistrar().register(context, metadata);
+		Set<String> reflection = metadata.getReflection().keySet();
+		for (String name : new String[] { "org.postgresql.util.PGobject", "org.opengauss.util.PGobject",
+				"cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
+				"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
+				"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes" }) {
+			assertTrue(reflection.contains(name), "驱动专属扩展类型未登记: " + name);
+		}
+	}
+
+	@Test
+	public void registersOracleSdoReflectionClassesWhenDriverPresent() {
+		// OracleSdoUtil.createHandles 对这 4 个类 Class.forName + getDeclaredConstructors,
+		// 漏登记则 native 下 available=false 静默回退 setString,报 ORA-00932 而非构建期报错
+		AppContext context = new AppContext();
+		context.wrapAndPut(SqlToyContextProperties.class, new SqlToyContextProperties());
+		RuntimeNativeMetadata metadata = new RuntimeNativeMetadata();
+		new SqltoyRuntimeNativeRegistrar().register(context, metadata);
+		Set<String> reflection = metadata.getReflection().keySet();
+		for (String name : new String[] { "oracle.sql.ArrayDescriptor", "oracle.sql.ARRAY",
+				"oracle.sql.StructDescriptor", "oracle.sql.STRUCT" }) {
+			assertTrue(reflection.contains(name), "Oracle SDO 反射类未登记: " + name);
+		}
 	}
 }

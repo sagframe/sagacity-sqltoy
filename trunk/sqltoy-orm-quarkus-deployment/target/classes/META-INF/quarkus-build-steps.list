@@ -1,0 +1,3 @@
+org.sagacity.sqltoy.quarkus.deployment.SqlToyEntityProxyProcessor
+org.sagacity.sqltoy.quarkus.deployment.SqlToyNativeProcessor
+org.sagacity.sqltoy.quarkus.deployment.SqlToyProcessor

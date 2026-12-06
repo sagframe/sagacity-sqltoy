@@ -1,8 +1,14 @@
 package org.sagacity.sqltoy.configure;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -52,6 +58,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -99,7 +106,7 @@ public class SqltoyAutoConfiguration {
 		pool.setQueueCapacity(taskPoolProperties.getQueueCapacity());
 		// 线程池维护线程所允许的空闲时间
 		pool.setKeepAliveSeconds(taskPoolProperties.getKeepAliveSeconds());
-		// 决定使用ThreadPool的shutdown()还是shutdownNow()方法来关闭，默认为false
+		// 决定使用ThreadPool的shutdown()还是shutdownNow()方法来关闭，默认true(不中断执行中任务)
 		pool.setWaitForTasksToCompleteOnShutdown(taskPoolProperties.getWaitForTasksToCompleteOnShutdown());
 		// pool.setContinueScheduledExecutionAfterException();
 		pool.setAwaitTerminationSeconds(taskPoolProperties.getAwaitTerminationSeconds());
@@ -185,10 +192,18 @@ public class SqltoyAutoConfiguration {
 			// update 2025-1-22 只在原生场景下生效sql文件以Resource形式加载(原因:非原生场景下支持文件更新检测重新加载)
 			// 当aot模式下需要调整配置文件到具体的每个文件
 			if (System.getProperty("org.graalvm.nativeimage.imagecode") != null) {
-				Set<String> sqlDirSet = this.strSplitTrim(sqlResourcesDir);
-				for (String dir : sqlDirSet) {
-					SqlScriptLoader.checkSqlResourcesDir(dir);
-					this.scanResources(resList, dir, "*.sql.xml", charset);
+				// 优先用 AOT 构建期烤好的具体资源清单:native 运行期 Spring resolver 对 GraalVM 的
+				// resource: URL 形态敏感(CE 25.0.5.1 的 resource:/N!/path 会漏掉依赖 jar 中的资源),
+				// 构建期在 JVM 上枚举不受影响。清单缺失时回落运行期扫描
+				List<String> baked = readNativeResourceList(SqlToyContextProperties.NATIVE_SQL_RESOURCES_RESOURCE);
+				if (!baked.isEmpty()) {
+					resList.addAll(baked);
+				} else {
+					Set<String> sqlDirSet = this.strSplitTrim(sqlResourcesDir);
+					for (String dir : sqlDirSet) {
+						SqlScriptLoader.checkSqlResourcesDir(dir);
+						this.scanResources(resList, dir, "*.sql.xml", charset);
+					}
 				}
 				// 设置dir已经转为resourceList标记
 				SqlScriptLoader.setResourcesDirToList(true);
@@ -211,9 +226,15 @@ public class SqltoyAutoConfiguration {
 			sqlToyContext.setPackagesToScan(properties.getPackagesToScan());
 		}
 
-		// 特定pojo类加载，意义已经不存在
-		if (properties.getAnnotatedClasses() != null) {
-			sqlToyContext.setAnnotatedClasses(properties.getAnnotatedClasses());
+		// 特定pojo类加载
+		String[] annotatedClasses = properties.getAnnotatedClasses();
+		// native 运行期类路径扫描失效:合并 AOT 构建期发现的实体类名(按名 Class.forName 加载,反射已登记),
+		// 与 Quarkus 扩展构建期实体清单桥接同口径
+		if (System.getProperty("org.graalvm.nativeimage.imagecode") != null) {
+			annotatedClasses = mergeNativeEntityClasses(annotatedClasses);
+		}
+		if (annotatedClasses != null && annotatedClasses.length > 0) {
+			sqlToyContext.setAnnotatedClasses(annotatedClasses);
 		}
 
 		// 批量操作时(saveAll、updateAll)，每批次数量,默认200
@@ -256,13 +277,21 @@ public class SqltoyAutoConfiguration {
 
 		// 缓存翻译配置
 		if (properties.getTranslateConfig() != null) {
-			Set<String> translateConfigDirSet = this.strSplitTrim(properties.getTranslateConfig());
 			List<String> translateConfigResourceList = new CopyOnWriteArrayList<>();
-			for (String dir : translateConfigDirSet) {
-				if (dir.endsWith(".xml")) {
-					translateConfigResourceList.add(dir);
-				} else {
-					this.scanResources(translateConfigResourceList, dir, "*.xml", charset);
+			// native 下同样优先用构建期清单,理由与 sql 资源一致
+			List<String> bakedTranslate = System.getProperty("org.graalvm.nativeimage.imagecode") != null
+					? readNativeResourceList(SqlToyContextProperties.NATIVE_TRANSLATE_RESOURCES_RESOURCE)
+					: List.of();
+			if (!bakedTranslate.isEmpty()) {
+				translateConfigResourceList.addAll(bakedTranslate);
+			} else {
+				Set<String> translateConfigDirSet = this.strSplitTrim(properties.getTranslateConfig());
+				for (String dir : translateConfigDirSet) {
+					if (dir.endsWith(".xml")) {
+						translateConfigResourceList.add(dir);
+					} else {
+						this.scanResources(translateConfigResourceList, dir, "*.xml", charset);
+					}
 				}
 			}
 			sqlToyContext.setTranslateConfig(translateConfigResourceList.stream().collect(Collectors.joining(",")));
@@ -549,6 +578,10 @@ public class SqltoyAutoConfiguration {
 						(SqlFormater) Class.forName(sqlFormater).getDeclaredConstructor().newInstance());
 			}
 		}
+		// debug sql ANSI 语法高亮
+		if (properties.getSqlHighlight() != null) {
+			sqlToyContext.setSqlHighlight(properties.getSqlHighlight().booleanValue());
+		}
 		// 自定义线程池
 		if (StringUtil.isNotBlank(taskExecutorName)) {
 			sqlToyContext.setTaskExecutorName(taskExecutorName);
@@ -567,7 +600,11 @@ public class SqltoyAutoConfiguration {
 	 */
 	private void scanResources(List<String> resList, String dir, String suffix, String charset) throws IOException {
 		// update 2024-11-9 为后续路径支持匹配模式做铺垫
-		if (!dir.endsWith(suffix)) {
+		// 与 core SqlResourceScanner 同口径:配置成具体文件时原样使用,补目录通配会漏掉该单文件
+		// (suffix 带 glob 元字符,取其字面尾缀比对,如 *.sql.xml → .sql.xml)
+		String literalSuffix = suffix.replace("*", "").replace("\\", "");
+		boolean concreteFile = dir.endsWith(suffix) || dir.toLowerCase(Locale.ROOT).endsWith(literalSuffix);
+		if (!concreteFile) {
 			if (dir.endsWith("/**/")) {
 				dir += suffix;
 			} else {
@@ -576,19 +613,95 @@ public class SqltoyAutoConfiguration {
 		}
 		Resource[] resources = resourcePatternResolver
 				.getResources(dir.replaceFirst("classpath:", ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX));
-		// 遍历资源目录树
-		URL url;
-		String[] strs;
-		String path;
-		for (Resource resource : resources) {
-			url = resource.getURL();
-			path = url.getPath();
-			if ("jar".equals(url.getProtocol())) {
-				strs = path.split("!/");
-				path = strs[strs.length - 1];
+		// 具体文件且不含通配符时直接用配置名(core SqlResourceScanner 同口径):直取资源的 URL 由
+		// URLClassPath 按 URI 规则转义(非 ASCII 为小写 %xx、代理对按 CESU-8 逐码元编码),从 URL 反解
+		// 得不到真实 entry 名,而配置名本身就是真实名
+		if (concreteFile && dir.indexOf('*') < 0 && dir.indexOf('?') < 0) {
+			String name = stripClasspathPrefix(dir);
+			for (int i = 0; i < resources.length; i++) {
+				resList.add(name);
 			}
-			resList.add(path.replaceAll("%23", "#").replaceAll("%25", "%").replaceAll("%26", "&").replaceAll("%2B", "+")
-					.replaceAll("%3D", "=").replaceAll("%20", " ").replaceAll("%2E", ".").replaceAll("%3A", ":"));
+			return;
+		}
+		ClassLoader classLoader = resourcePatternResolver.getClassLoader();
+		boolean nativeImage = System.getProperty("org.graalvm.nativeimage.imagecode") != null;
+		for (Resource resource : resources) {
+			// native 下 Spring 返回 FileSystemResource 包 GraalVM 的 NativeImageResourcePath,其 toUri()
+			// 不对 [ ] { } 等字符转义,getURL()/getURI() 直接抛 URISyntaxException 致上下文创建失败;
+			// 改取路径字符串(去前导 '/'),不经 URI。JVM 下仍走 URL 口径,保持既有路径形态
+			if (nativeImage && resource instanceof FileSystemResource fileResource) {
+				String path = fileResource.getPath();
+				while (path.startsWith("/")) {
+					path = path.substring(1);
+				}
+				resList.add(path);
+				continue;
+			}
+			URL url = resource.getURL();
+			if ("jar".equals(url.getProtocol())) {
+				resList.add(jarEntryName(url.getFile(), classLoader));
+			} else {
+				resList.add(decodeUriPath(url.getPath()));
+			}
+		}
+	}
+
+	/**
+	 * 前缀剥离与 core/AOT 登记同口径:classpath:/classpath*: 大小写不敏感,去前导 '/'
+	 */
+	public static String stripClasspathPrefix(String dir) {
+		String name = dir.trim();
+		String lower = name.toLowerCase(Locale.ROOT);
+		if (lower.startsWith("classpath*:")) {
+			name = name.substring("classpath*:".length());
+		} else if (lower.startsWith("classpath:")) {
+			name = name.substring("classpath:".length());
+		}
+		while (name.startsWith("/")) {
+			name = name.substring(1);
+		}
+		return name;
+	}
+
+	/**
+	 * jar entry 名还原。入参是 URL 的 getFile()(含 query):'?' 被 java.net.URL 当分隔符,
+	 * getPath() 会截断 entry 名;按第一个 "!/" 切分(Spring 解析 root 同口径)——entry 名自身可能含 "!/",
+	 * 而 Boot 胖 jar 的 nested 形态外层分隔符是 "/!"、内层才是 "!/",取第一个恰好命中内层 entry 边界。
+	 * <li>目录匹配走 Spring createRelative,只把 '#' 编成 %23、其余原样;单文件直取走 URLClassPath,
+	 * 按 URI 规则转义。两种来源与"文件名本身含字面 %23"会同形,URL 层已丢失该信息,以资源是否存在为准</li>
+	 */
+	public static String jarEntryName(String file, ClassLoader classLoader) {
+		int mark = file.indexOf("!/");
+		String entry = (mark > -1) ? file.substring(mark + 2) : file;
+		String hashDecoded = entry.replace("%23", "#");
+		if (classLoader == null) {
+			return hashDecoded;
+		}
+		if (classLoader.getResource(entry) != null) {
+			return entry;
+		}
+		if (classLoader.getResource(hashDecoded) != null) {
+			return hashDecoded;
+		}
+		int query = entry.indexOf('?');
+		String uriDecoded = query < 0 ? decodeUriPath(entry)
+				: decodeUriPath(entry.substring(0, query)) + entry.substring(query);
+		if (classLoader.getResource(uriDecoded) != null) {
+			return uriDecoded;
+		}
+		return hashDecoded;
+	}
+
+	/**
+	 * file: 等 URL 的路径由 File.toURI().toURL() 按 URI 规则转义(空格/[]{}^% 等),须整体解码一次;
+	 * 按固定 %xx 清单替换会漏掉未列出的转义,并把字面 %2520 二次解码成空格。
+	 * 非法 URI(如 jar 侧原样保留的 '{')按原样返回,此时原文即真实名
+	 */
+	private static String decodeUriPath(String path) {
+		try {
+			return new URI(path).getPath();
+		} catch (URISyntaxException e) {
+			return path;
 		}
 	}
 
@@ -605,6 +718,57 @@ public class SqltoyAutoConfiguration {
 			set.add(subStr.trim());
 		}
 		return set;
+	}
+
+	/**
+	 * native 运行期合并 AOT 构建期发现的实体类名:类路径扫描在 native 镜像内失效,改按清单 Class.forName
+	 * 加载(反射已由 AOT 登记)。与用户显式配置的 annotatedClasses 合并去重
+	 */
+	/**
+	 * 读取 AOT 构建期烤下的资源名清单(每行一个);资源不存在或读取失败返回空清单,由调用方回落运行期扫描
+	 */
+	private static List<String> readNativeResourceList(String resource) {
+		List<String> names = new ArrayList<>();
+		ClassLoader loader = Thread.currentThread().getContextClassLoader();
+		if (loader == null) {
+			loader = SqltoyAutoConfiguration.class.getClassLoader();
+		}
+		try (InputStream in = loader.getResourceAsStream(resource)) {
+			if (in != null) {
+				for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
+					if (!line.trim().isEmpty()) {
+						names.add(line.trim());
+					}
+				}
+			}
+		} catch (Exception e) {
+			logger.warn("sqltoy: read native resource list [{}] failed, fallback to runtime scanning", resource, e);
+		}
+		return names;
+	}
+
+	private String[] mergeNativeEntityClasses(String[] configured) {
+		Set<String> names = new LinkedHashSet<>();
+		if (configured != null) {
+			names.addAll(Arrays.asList(configured));
+		}
+		ClassLoader loader = Thread.currentThread().getContextClassLoader();
+		if (loader == null) {
+			loader = SqltoyAutoConfiguration.class.getClassLoader();
+		}
+		try (InputStream in = loader.getResourceAsStream(SqlToyContextProperties.NATIVE_ENTITY_CLASSES_RESOURCE)) {
+			if (in != null) {
+				String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+				for (String line : content.split("\\R")) {
+					if (!line.trim().isEmpty()) {
+						names.add(line.trim());
+					}
+				}
+			}
+		} catch (Exception e) {
+			logger.warn("sqltoy: read native entity classes resource failed, entities may be incomplete!", e);
+		}
+		return names.toArray(new String[0]);
 	}
 
 	// update 2026-10-18 (6.0.8) dao/service bean 返回类型改为具体实现类:Spring AOT 按声明类型预判

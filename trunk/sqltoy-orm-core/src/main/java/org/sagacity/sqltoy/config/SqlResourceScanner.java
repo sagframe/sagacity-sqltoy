@@ -330,7 +330,7 @@ public class SqlResourceScanner {
 	 * @return 是否为嵌套jar(Spring Boot
 	 *         3.0/3.1多个"!/"或3.2+的nested:协议);嵌套jar的JarFile由加载器缓存持有
 	 */
-	static boolean isNestedJarUrl(URL url) {
+	public static boolean isNestedJarUrl(URL url) {
 		String external = url.toExternalForm();
 		return external.contains("nested:") || external.indexOf("!/") != external.lastIndexOf("!/");
 	}

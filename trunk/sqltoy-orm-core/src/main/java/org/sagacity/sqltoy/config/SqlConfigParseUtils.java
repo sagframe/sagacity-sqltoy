@@ -174,8 +174,15 @@ public class SqlConfigParseUtils {
 	public final static Pattern UPDATE_SET_PATTERN = Pattern.compile("(?i)\\Wset\\s*$");
 
 	// update 2026-11-11 括号组内悬挂and/or清理(预编译复用,原每轮replaceAll隐式编译)
-	private final static Pattern DANGLING_CONNECTOR_LEFT = Pattern.compile("(?i)\\(\\s*(and|or)\\b");
-	private final static Pattern DANGLING_CONNECTOR_RIGHT = Pattern.compile("(?i)\\b(and|or)\\s*\\)");
+	// update 2026-12-05 词边界显式用Unicode字符类(与isWordChar同口径):Java正则默认\b的词字符口径随JDK变化
+	// (JDK17按Unicode判词字符,JDK21起默认ASCII,17/21/25实测;加UNICODE_CHARACTER_CLASS才恒为Unicode),
+	// JDK21+下与isWordChar的Unicode判定不一致,清理全局执行时字符串字面量内CJK紧邻的"(and中)"会被误清,
+	// 故改用显式Unicode字符类锁定口径,跨JDK稳定
+	private final static String WORD_CHAR = "[_\\p{L}\\p{Nd}]";
+	private final static Pattern DANGLING_CONNECTOR_LEFT = Pattern
+			.compile("(?i)\\(\\s*(and|or)(?!" + WORD_CHAR + ")");
+	private final static Pattern DANGLING_CONNECTOR_RIGHT = Pattern
+			.compile("(?i)(?<!" + WORD_CHAR + ")(and|or)\\s*\\)");
 	// update 2026-11-11 大小写不敏感的起始匹配版本:WHERE_CLOSE_PATTERN需先toLowerCase整串再匹配,
 	// 多条件动态sql会对整个尾部反复做小写拷贝
 	private final static Pattern WHERE_CLOSE_START_PATTERN = Pattern
@@ -917,7 +924,8 @@ public class SqlConfigParseUtils {
 		return c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\f' || c == '\r';
 	}
 
-	// 词字符按Unicode判定,比清理正则的\b(ASCII)更宽:探测更宽只会少清理,不放宽以免扩大SQL文本改写范围
+	// 词字符按Unicode判定(_/字母/数字),清理正则用显式Unicode字符类与之同口径:
+	// Java正则默认\b在JDK21+按ASCII判词字符(JDK17为Unicode),直接用\b会在部分JDK下与探测口径不一致而误清CJK紧邻连接符
 	private static boolean isWordChar(char c) {
 		return Character.isLetterOrDigit(c) || c == '_';
 	}

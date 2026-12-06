@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+	<!-- sqltoy SQL XML：命名空间与远程 schemaLocation 均映射到本地权威 XSD -->
+	<uri name="http://www.sagframe.com/schema/sqltoy"
+		uri="src/main/resources/META-INF/schema/sqltoy.xsd" />
+	<uri name="https://sagframe.github.io/schema/sqltoy.xsd"
+		uri="src/main/resources/META-INF/schema/sqltoy.xsd" />
+	<system systemId="https://sagframe.github.io/schema/sqltoy.xsd"
+		uri="src/main/resources/META-INF/schema/sqltoy.xsd" />
+
+	<!-- sqltoy-translate：避免翻译配置仍走远程 -->
+	<uri name="http://www.sagframe.com/schema/sqltoy-translate"
+		uri="src/main/resources/META-INF/schema/sqltoy-translate.xsd" />
+	<uri name="https://www.sagframe.com/schema/sqltoy-translate"
+		uri="src/main/resources/META-INF/schema/sqltoy-translate.xsd" />
+	<uri name="https://sagframe.github.io/schema/sqltoy-translate.xsd"
+		uri="src/main/resources/META-INF/schema/sqltoy-translate.xsd" />
+	<system systemId="https://sagframe.github.io/schema/sqltoy-translate.xsd"
+		uri="src/main/resources/META-INF/schema/sqltoy-translate.xsd" />
+</catalog>

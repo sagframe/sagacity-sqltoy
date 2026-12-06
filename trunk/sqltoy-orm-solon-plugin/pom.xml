@@ -5,7 +5,7 @@
 	<modelVersion>4.0.0</modelVersion>
 
 	<groupId>com.sagframe</groupId>
-	<version>6.0.15</version>
+	<version>6.0.16</version>
 
 	<artifactId>sagacity-sqltoy-solon-plugin</artifactId>
 	<name>sagacity-sqltoy-solon-plugin</name>
@@ -17,12 +17,20 @@
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<solon.version>4.2.0</solon.version>
-		<sqltoy.version>6.0.15</sqltoy.version>
+		<sqltoy.version>6.0.16</sqltoy.version>
 		<redisx.version>1.8.6</redisx.version>
 		<mongo.version>5.15.0</mongo.version>
 		<HikariCP.version>7.1.0</HikariCP.version>
 		<mysql.version>26.10.0</mysql.version>
 		<byte-buddy.version>1.18.17</byte-buddy.version>
+		<!-- 测试:EXT_TYPE_DRIVER_CLASSES 条件登记覆盖用的 JDBC 驱动,版本与 core 保持一致 -->
+		<ojdbc11.version>23.26.4.0.0</ojdbc11.version>
+		<postgresql.version>42.7.15</postgresql.version>
+		<opengauss.version>7.0.0-og</opengauss.version>
+		<vastbase.version>2.16.1v</vastbase.version>
+		<gaussdb.version>506.0.0.b058</gaussdb.version>
+		<kingbase.version>9.0.1</kingbase.version>
+		<sqlserver.version>13.6.3.jre11</sqlserver.version>
 	</properties>
 
 	<licenses>
@@ -118,6 +126,52 @@
 			<groupId>org.noear</groupId>
 			<artifactId>solon-test-junit5</artifactId>
 			<version>${solon.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<!-- 测试:EXT_TYPE_DRIVER_CLASSES 按 classpath 条件登记(含 Oracle SDO 四元组构造类),
+		     core 侧 ojdbc 为 provided+optional 不传递,故 test 域显式引入以覆盖该路径;不进发布件 -->
+		<dependency>
+			<groupId>com.oracle.database.jdbc</groupId>
+			<artifactId>ojdbc11</artifactId>
+			<version>${ojdbc11.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<!-- 测试:PG系同构PGobject/KBobject与mssql Geometry/Vector的条件登记,版本与core一致
+		     (vastbase保持2.16.1v:2.17.1p起内嵌shaded org.postgresql类集会与postgresql冲突);不进发布件 -->
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<version>${postgresql.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.opengauss</groupId>
+			<artifactId>opengauss-jdbc</artifactId>
+			<version>${opengauss.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>cn.com.vastdata</groupId>
+			<artifactId>vastbase-jdbc</artifactId>
+			<version>${vastbase.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.huaweicloud.gaussdb</groupId>
+			<artifactId>gaussdbjdbc</artifactId>
+			<version>${gaussdb.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>cn.com.kingbase</groupId>
+			<artifactId>kingbase8</artifactId>
+			<version>${kingbase.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.microsoft.sqlserver</groupId>
+			<artifactId>mssql-jdbc</artifactId>
+			<version>${sqlserver.version}</version>
 			<scope>test</scope>
 		</dependency>
 		<!-- native-entity-proxies AOT 预生成与 updateSaveFetch 代理需要 ByteBuddy;optional 不传递,使用该特性时由应用显式引入 -->

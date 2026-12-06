@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.config.model.EntityMeta;
 import org.sagacity.sqltoy.config.model.FieldMeta;
@@ -27,6 +28,7 @@ import org.sagacity.sqltoy.model.JdbcTypes;
 import org.sagacity.sqltoy.model.TableMeta;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 import org.sagacity.sqltoy.utils.NativeTypeUtils;
+import org.sagacity.sqltoy.utils.ReservedWordsUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -189,7 +191,9 @@ public class DDLUtils {
 		for (Map.Entry<String, FieldMeta> entry : fieldMetaMap.entrySet()) {
 			fieldMeta = entry.getValue();
 			ColumnMeta columnMeta = new ColumnMeta();
-			columnMeta.setColName(fieldMeta.getColumnName());
+			// update 2026-12-05 保留字列建表与 DML 同口径加引号:convertWord 按目标方言引用并保留原始大小写,
+			// 否则 oracle 等大小写敏感库 autoDDL 建未引号列(折叠大写)而 DML 引号小写引用,报 ORA-00904 标识符无效
+			columnMeta.setColName(ReservedWordsUtil.convertWord(fieldMeta.getColumnName(), dbType));
 			columnMeta.setComments(escapeCommentForDdl(fieldMeta.getComments()));
 			columnMeta.setAutoIncrement(fieldMeta.isAutoIncrement());
 			columnMeta.setColumnSize(fieldMeta.getLength());
@@ -764,6 +768,197 @@ public class DDLUtils {
 	}
 
 	/**
+	 * update 2026-12-05 DDL 列名大小写折叠(保留字场景专用):保留字列名经 wrapTableMeta 的 convertWord 已按方言
+	 * 加引号并保留原始大小写,引号内大小写敏感,折叠会破坏与 DML 的一致性,故首尾配对闭合的引号标识符原样返回;
+	 * 其余普通列名走通用 StringUtil.toLowerOrUpper。引号判断只属 DDL 场景,不渗入通用字符串工具
+	 */
+	public static String foldColName(ColumnMeta colMeta, String upperOrLower) {
+		return foldColumnName(colMeta.getColName(), upperOrLower);
+	}
+
+	/**
+	 * 列名折叠(String 版):首尾配对闭合的引号标识符(保留字引用)原样返回,其余走通用 StringUtil.toLowerOrUpper。
+	 * 供外键等非 ColumnMeta 的列名场景复用
+	 */
+	public static String foldColumnName(String colName, String upperOrLower) {
+		if (isQuotedIdentifier(colName)) {
+			return colName;
+		}
+		return StringUtil.toLowerOrUpper(colName, upperOrLower);
+	}
+
+	/**
+	 * 剥离引号标识符首尾成对引用符("…" / `…` / […]),供与裸列名做比较;非引号形态原样返回
+	 */
+	public static String unquoteIdentifier(String name) {
+		if (isQuotedIdentifier(name)) {
+			return name.substring(1, name.length() - 1);
+		}
+		return name;
+	}
+
+	/**
+	 * 是否首尾配对闭合的引号标识符("…" / `…` / […])
+	 */
+	public static boolean isQuotedIdentifier(String name) {
+		if (name == null || name.length() < 2) {
+			return false;
+		}
+		char first = name.charAt(0);
+		char last = name.charAt(name.length() - 1);
+		return (first == '"' && last == '"') || (first == '`' && last == '`') || (first == '[' && last == ']');
+	}
+
+	/**
+	 * update 2026-12-05 autoDDL 文本的保留字引用符转换:口径同 {@link ReservedWordsUtil#convertSql}(被引用符括起的保留字
+	 * 按方言换引用符),但单引号字面量内部不参与转换。整段DDL直接经convertSql会把与保留字同名的字符串字面量当成标识符——
+	 * sqlserver 扩展属性的列名参数 N'comment' 被改成 N[comment] 致整批语法错,列注释、默认值里的同类字面量同样被改写。
+	 * 注解预引用的保留字列名([comment] 等,convertWord 对其原样返回)仍经此转换成方言引用符
+	 * 
+	 * @param ddl    生成的建表DDL文本
+	 * @param dbType 数据库类型
+	 * @return 转换后的DDL文本;不含单引号时与 convertSql 结果一致
+	 */
+	public static String convertReservedWords(String ddl, Integer dbType) {
+		if (ddl == null) {
+			return null;
+		}
+		if (ddl.indexOf('\'') == -1) {
+			return ReservedWordsUtil.convertSql(ddl, dbType);
+		}
+		StringBuilder result = new StringBuilder(ddl.length() + 16);
+		// 以单引号字面量为界分段:字面量之间的片段走convertSql,字面量整体原样保留
+		int start = 0;
+		int quote;
+		while ((quote = ddl.indexOf('\'', start)) != -1) {
+			int end = skipQuoted(ddl, quote, '\'');
+			result.append(ReservedWordsUtil.convertSql(ddl.substring(start, quote), dbType));
+			result.append(ddl, quote, end);
+			start = end;
+		}
+		result.append(ReservedWordsUtil.convertSql(ddl.substring(start), dbType));
+		return result.toString();
+	}
+
+	/**
+	 * 跳过自 from 处起始引号起的字面量/引号标识符(同字符连续两次为其内部转义),返回结束引号之后的位置;未闭合返回串长
+	 */
+	private static int skipQuoted(String sql, int from, char quote) {
+		int length = sql.length();
+		int index = from + 1;
+		while (index < length) {
+			int next = sql.indexOf(quote, index);
+			if (next == -1) {
+				break;
+			}
+			if (next + 1 >= length || sql.charAt(next + 1) != quote) {
+				return next + 1;
+			}
+			index = next + 2;
+		}
+		return length;
+	}
+
+	/**
+	 * 跳过自 from 处起的 -- 行注释,返回行尾(换行符本身留给调用方)
+	 */
+	private static int skipLineComment(String sql, int from) {
+		int length = sql.length();
+		int index = from + 2;
+		while (index < length && sql.charAt(index) != '\n') {
+			index++;
+		}
+		return index;
+	}
+
+	/**
+	 * 跳过自 from 处起的 块注释,返回结束符之后的位置;未闭合返回串长
+	 */
+	private static int skipBlockComment(String sql, int from) {
+		int length = sql.length();
+		int index = from + 2;
+		while (index < length && !(sql.charAt(index) == '*' && index + 1 < length && sql.charAt(index + 1) == '/')) {
+			index++;
+		}
+		return Math.min(index + 2, length);
+	}
+
+	/**
+	 * 以PL/SQL块起始的语句(匿名块、触发器、函数、存储过程、程序包):块内分号不是语句边界
+	 */
+	private static final Pattern PLSQL_BLOCK_HEADER = Pattern.compile(
+			"^\\s*(?:(?:BEGIN|DECLARE)|(?:CREATE\\s+(?:(?:OR\\s+REPLACE|EDITIONABLE|NONEDITIONABLE|FORCE)\\s+)*"
+					+ "(?:TRIGGER|FUNCTION|PROCEDURE|PACKAGE)))\\b",
+			Pattern.CASE_INSENSITIVE);
+
+	/**
+	 * update 2026-12-05 按顶层分号把整段DDL拆成单条语句:字符串字面量(''转义)、引号标识符、-- 行注释与块注释内部的分号
+	 * 不是语句边界。供拒绝一次调用多语句的服务器逐条执行(Oracle 26ai 起,ORA-03405);空语句跳过,各条不含首尾分号。
+	 * sqltoy 内置生成器只产出建表(含分区)、COMMENT ON、CREATE INDEX、ALTER TABLE ADD CONSTRAINT 四类普通SQL语句;
+	 * 自定义生成器若产出PL/SQL块,该语句及其后文本不拆(块内分号无法按顶层规则界定),整体作为一条返回
+	 * 
+	 * @param sql 整段DDL文本
+	 * @return 单条语句列表(已去首尾空白);sql为null或空白时返回空列表
+	 */
+	public static List<String> splitTopLevelStatements(String sql) {
+		List<String> statements = new ArrayList<>();
+		if (sql == null) {
+			return statements;
+		}
+		int length = sql.length();
+		if (length == 0 || PLSQL_BLOCK_HEADER.matcher(sql).lookingAt()) {
+			addStatement(statements, sql, 0, length);
+			return statements;
+		}
+		int start = 0;
+		int index = 0;
+		while (index < length) {
+			char current = sql.charAt(index);
+			char next = (index + 1 < length) ? sql.charAt(index + 1) : '\0';
+			if (current == '\'' || current == '"') {
+				index = skipQuoted(sql, index, current);
+			} else if (current == '-' && next == '-') {
+				index = skipLineComment(sql, index);
+			} else if (current == '/' && next == '*') {
+				index = skipBlockComment(sql, index);
+			} else if (current == ';') {
+				addStatement(statements, sql, start, index);
+				start = index + 1;
+				// 余下以PL/SQL块起始:整体不再拆分
+				if (PLSQL_BLOCK_HEADER.matcher(sql.substring(start)).lookingAt()) {
+					break;
+				}
+				index++;
+			} else {
+				index++;
+			}
+		}
+		addStatement(statements, sql, start, length);
+		return statements;
+	}
+
+	private static void addStatement(List<String> statements, String sql, int from, int to) {
+		String statement = sql.substring(from, to).trim();
+		if (!statement.isEmpty()) {
+			statements.add(statement);
+		}
+	}
+
+	/**
+	 * 外键列名输出:保留字列按方言加引号(与列定义一致),再按大小写策略折叠(引号列不折叠),逗号连接
+	 */
+	private static String wrapForeignColumns(String[] cols, int dbType, String upperOrLower) {
+		if (cols == null || cols.length == 0) {
+			return "";
+		}
+		String[] converted = new String[cols.length];
+		for (int i = 0; i < cols.length; i++) {
+			converted[i] = foldColumnName(ReservedWordsUtil.convertWord(cols[i], dbType), upperOrLower);
+		}
+		return StringUtil.linkAry(",", true, converted);
+	}
+
+	/**
 	 * 设置时间类型的精度(只取一位精度,不能带scale)
 	 * 
 	 * @param typeName
@@ -818,7 +1013,7 @@ public class DDLUtils {
 			// 按策略+分区键(或函数表达式)拼接
 			String columns = StringUtil.isNotBlank(expression)
 					? StringUtil.toLowerOrUpper(expression.trim(), upperOrLower)
-					: joinPartitionColumns(partitionMeta.getColumns(), upperOrLower);
+					: joinPartitionColumns(partitionMeta.getColumns(), upperOrLower, dbType);
 			tableSql.append(" PARTITION BY ").append(sqlStrategy).append(" (").append(columns).append(")");
 		}
 		wrapPartitionDefs(partitionMeta, strategy, dbType, tableSql);
@@ -989,7 +1184,7 @@ public class DDLUtils {
 	}
 
 	/** 分区键列名按输出大小写策略转换后拼接 */
-	private static String joinPartitionColumns(String[] columns, String upperOrLower) {
+	private static String joinPartitionColumns(String[] columns, String upperOrLower, int dbType) {
 		if (columns == null || columns.length == 0) {
 			return "";
 		}
@@ -998,7 +1193,8 @@ public class DDLUtils {
 			if (i > 0) {
 				result.append(",");
 			}
-			result.append(StringUtil.toLowerOrUpper(columns[i], upperOrLower));
+			// update 2026-12-05 分区键列与列定义同口径:保留字列按方言加引号,否则裸名引用与引号列定义不一致
+			result.append(foldColumnName(ReservedWordsUtil.convertWord(columns[i], dbType), upperOrLower));
 		}
 		return result.toString();
 	}
@@ -1008,10 +1204,13 @@ public class DDLUtils {
 		String primaryKeys = "";
 		for (ColumnMeta colMeta : tableMeta.getColumns()) {
 			if (colMeta.isPK()) {
+				// update 2026-12-05 逐列折叠(与列定义同口径):列名已是方言引号形态(保留字经wrapTableMeta的
+				// convertWord加引号),拼接后整体toLowerOrUpper会把引号内大小写也折叠掉,主键引用到不存在的列
+				// (如列定义"comment"、主键"COMMENT",oracle ORA-00904/pg column named in key does not exist)
 				if (primaryKeys.equals("")) {
-					primaryKeys = colMeta.getColName();
+					primaryKeys = foldColName(colMeta, toUpperOrLower);
 				} else {
-					primaryKeys = primaryKeys + "," + colMeta.getColName();
+					primaryKeys = primaryKeys + "," + foldColName(colMeta, toUpperOrLower);
 				}
 			}
 		}
@@ -1019,7 +1218,7 @@ public class DDLUtils {
 		if (!primaryKeys.equals("")) {
 			tableSql.append(",").append(NEWLINE);
 			tableSql.append(TAB);
-			tableSql.append("PRIMARY KEY (").append(StringUtil.toLowerOrUpper(primaryKeys, toUpperOrLower)).append(")");
+			tableSql.append("PRIMARY KEY (").append(primaryKeys).append(")");
 		}
 	}
 
@@ -1066,7 +1265,8 @@ public class DDLUtils {
 				if (meter > 0) {
 					tableSql.append(",");
 				}
-				tableSql.append(col);
+				// update 2026-12-05 索引列与列定义同口径:保留字列按方言加引号,否则引用裸名与引号列定义不一致
+				tableSql.append(ReservedWordsUtil.convertWord(col, dbType));
 				if (meter < typeLen && StringUtil.isNotBlank(sortTypes[meter])) {
 					tableSql.append(" ").append(sortTypes[meter]);
 				}
@@ -1112,13 +1312,12 @@ public class DDLUtils {
 				tableSql.append(TAB);
 			}
 			tableSql.append(" CONSTRAINT ").append(foreign.getConstraintName());
-			tableSql.append(" FOREIGN KEY (").append(
-					StringUtil.toLowerOrUpper(StringUtil.linkAry(",", true, foreign.getColumns()), lowerOrUpper))
+			// update 2026-12-05 外键列与列定义同口径:保留字列按方言加引号,否则引用裸名与引号列定义不一致
+			tableSql.append(" FOREIGN KEY (").append(wrapForeignColumns(foreign.getColumns(), dbType, lowerOrUpper))
 					.append(")");
 			tableSql.append(" REFERENCES ").append(StringUtil.toLowerOrUpper(foreign.getForeignTable(), lowerOrUpper))
 					.append("(");
-			tableSql.append(StringUtil.toLowerOrUpper(StringUtil.linkAry(",", true, foreign.getForeignColumns()),
-					lowerOrUpper));
+			tableSql.append(wrapForeignColumns(foreign.getForeignColumns(), dbType, lowerOrUpper));
 			tableSql.append(")");
 			if (foreign.getDeleteRestict() == ReferentialAction.RESTRICT) {
 				if (!isOracle) {

@@ -1,0 +1,1 @@
+typeSearchIndex = [{"l":"All Classes and Interfaces","u":"allclasses-index.html"},{"p":"org.sagacity.sqltoy.quarkus.deployment","l":"SqlToyEntityProxyProcessor$$accessor"},{"p":"org.sagacity.sqltoy.quarkus.deployment","l":"SqlToyNativeProcessor$$accessor"},{"p":"org.sagacity.sqltoy.quarkus.deployment","l":"SqlToyProcessor$$accessor"}];updateSearchResults();

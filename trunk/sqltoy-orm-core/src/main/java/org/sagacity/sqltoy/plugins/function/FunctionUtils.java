@@ -415,6 +415,13 @@ public class FunctionUtils {
 	}
 
 	/**
+	 * 清空函数转换器列表(SqlToyContext 持有者 destroy 还原 JVM 静态投影时调用)
+	 */
+	public static void clearFunctionConverts() {
+		functionConverts = new ArrayList<IFunction>();
+	}
+
+	/**
 	 * @param functionAry the functionConverts to set
 	 */
 	public static void setFunctionConverts(List<String> functionAry) {

@@ -36,7 +36,7 @@ public class SQLiteDDLGenerator implements DialectDDLGenerator {
 			if (index > 0) {
 				tableSql.append(",").append(NEWLINE);
 			}
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			// SQLite类型亲和:VARCHAR(n)映射TEXT(SQLite不强制长度,超大VARCHAR无意义)
 			String colType = DDLUtils.convertType(colMeta, dbType);
 			if (colType.startsWith("VARCHAR") || colType.startsWith("CHARACTER")) {

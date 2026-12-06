@@ -1,0 +1,34 @@
+{
+  "name" : "SQLToy ORM",
+  "metadata" : {
+    "minimum-java-version" : "21",
+    "keywords" : [
+      "sqltoy",
+      "orm",
+      "persistence",
+      "jdbc",
+      "database"
+    ],
+    "guide" : "https://sagframe.github.io/sqltoy-docs/#/config/quarkus",
+    "categories" : [
+      "data"
+    ],
+    "status" : "preview",
+    "built-with-quarkus-core" : "4.0.1",
+    "requires-quarkus-core" : "[4.0,)",
+    "scm-url" : "https://github.com/sagframe/sagacity-sqltoy",
+    "extension-dependencies" : [
+      "io.quarkus:quarkus-arc",
+      "io.quarkus:quarkus-core",
+      "io.quarkus:quarkus-agroal",
+      "io.quarkus:quarkus-datasource",
+      "io.quarkus:quarkus-devservices",
+      "io.quarkus:quarkus-narayana-jta",
+      "io.quarkus:quarkus-mutiny",
+      "io.quarkus:quarkus-smallrye-context-propagation",
+      "io.quarkus:quarkus-jaxp"
+    ]
+  },
+  "description" : "sqltoy-orm Quarkus extension: ORM with sql.xml based dynamic SQL, built on CDI(ArC) + Agroal + Narayana JTA",
+  "artifact" : "com.sagframe:sagacity-sqltoy-quarkus::jar:1.0.0"
+}

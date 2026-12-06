@@ -23,8 +23,9 @@ import org.sagacity.sqltoy.utils.StringUtil;
  */
 public class SqlConfigParseUtilsEquivalenceTest {
 
-	private static final java.util.regex.Pattern DANGLING = java.util.regex.Pattern
-			.compile("(?i)(\\(\\s*(and|or)\\b|\\b(and|or)\\s*\\))");
+	private static final String WORD_CHAR = "[_\\p{L}\\p{Nd}]";
+	private static final java.util.regex.Pattern DANGLING = java.util.regex.Pattern.compile(
+			"(?i)(\\(\\s*(and|or)(?!" + WORD_CHAR + ")|(?<!" + WORD_CHAR + ")(and|or)\\s*\\))");
 	private static final java.util.regex.Pattern WHERE_END = SqlConfigParseUtils.WHERE_END_PATTERN;
 	private static final java.util.regex.Pattern WHERE_ONE = SqlConfigParseUtils.WHERE_ONE_EQUAL_PATTERN;
 	private static final java.util.regex.Pattern UPDATE_SET = SqlConfigParseUtils.UPDATE_SET_PATTERN;
@@ -216,33 +217,29 @@ public class SqlConfigParseUtilsEquivalenceTest {
 	}
 
 	/**
-	 * 词边界定向用例:逐字符探测按Unicode判词字符,执行清理的\b正则按ASCII口径(Java未开启
-	 * UNICODE_CHARACTER_CLASS时\w为[a-zA-Z_0-9]),二者在CJK/重音字母紧邻and/or时有意不一致——
-	 * 探测更宽,故这类串被判为"无悬挂连接符"而跳过清理。
-	 * <p>
-	 * 这是保留既有行为的刻意选择:探测只是清理的快速前置门,把它放宽到ASCII口径会让清理覆盖到更多文本
-	 * (包括字符串字面量里的"(and中)"),对既有用户属数据改写风险。本用例固化该边界,
-	 * 避免以后"顺手对齐"而悄悄改变全体用户的SQL改写范围。
+	 * 词边界定向用例:探测与清理正则都以Unicode判词字符(显式字符类,不依赖\b):下划线、CJK、
+	 * 重音字母在两侧都算词内字符。Java正则默认\b的词字符口径随JDK变化(JDK17按Unicode,JDK21起默认ASCII,
+	 * 须UNICODE_CHARACTER_CLASS才恒为Unicode),
+	 * 生产代码用显式字符类与探测同口径,避免清理全局执行时误清字符串字面量内CJK紧邻的连接符。
 	 */
 	@Test
-	public void danglingDetectorWordBoundaryDivergenceIsCharacterized() throws Exception {
-		// ASCII 边界:探测与正则一致
-		String[] agree = { "(and_x)", "(and1x)", "(and-x)", "(or_1)", "x and_)", "(AND_x)", "(\tand\n)", "(  or  )",
-				"(or)", "x(and)y" };
-		for (String sql : agree) {
-			assertEquals(DANGLING.matcher(sql).find(), (Boolean) hasDanglingConnector.invoke(null, sql),
-					"ASCII 边界应一致:" + sql);
+	public void danglingDetectorUnicodeAndUnderscoreBoundaries() throws Exception {
+		String[] cases = { "(and_x)", "(and1x)", "(and中)", "(and-x)", "(or_1)", "x and_)", "(AND_x)",
+				"(and\u00e9x)", "(\tand\n)", "(  or  )", "(or)", "x(and)y" };
+		for (String sql : cases) {
+			boolean expected = DANGLING.matcher(sql).find();
+			boolean actual = (Boolean) hasDanglingConnector.invoke(null, sql);
+			assertEquals(expected, actual, "边界探测不一致:" + sql);
 		}
-		// CJK/重音字母紧邻:ASCII正则认为有词边界,Unicode探测认为在词内 → 跳过清理,保持既有行为
-		String[] diverge = { "(and中)", "(and\u00e9x)" };
-		for (String sql : diverge) {
-			assertTrue(DANGLING.matcher(sql).find(), "ASCII 正则应命中:" + sql);
-			assertFalse((Boolean) hasDanglingConnector.invoke(null, sql), "Unicode 探测应判为词内字符:" + sql);
-			assertEquals(sql, cleanDanglingConnectorInParens.invoke(null, sql), "既有行为:不改写:" + sql);
-			// 字符串字面量内的同样文本也不应被改写(放宽探测会破坏用户数据)
-			String literal = "select * from t where name = '" + sql + "'";
-			assertEquals(literal, cleanDanglingConnectorInParens.invoke(null, literal), "字符串字面量不应被改写:" + literal);
-		}
+	}
+
+	@Test
+	public void cjkAdjacentConnectorIsNotRewrittenWhenCleanupRuns() throws Exception {
+		// 真实悬挂连接符触发清理时,同一串里CJK紧邻的(and中)不得被改写(跨JDK稳定)
+		String sql = "select * from t where (x=1 or ) and name='(and中)'";
+		String cleaned = (String) cleanDanglingConnectorInParens.invoke(null, sql);
+		assertFalse(cleaned.contains("or )"), "真正的悬挂连接符应被清理: " + cleaned);
+		assertTrue(cleaned.contains("(and中)"), "CJK紧邻的(and中)不应被改写: " + cleaned);
 	}
 
 	/**

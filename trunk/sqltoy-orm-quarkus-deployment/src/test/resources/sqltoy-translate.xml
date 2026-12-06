@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sagacity
+	xmlns="http://www.sagframe.com/schema/sqltoy-translate"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://www.sagframe.com/schema/sqltoy-translate https://sagframe.github.io/schema/sqltoy-translate.xsd">
+	<!-- 数据字典缓存:cache-type 过滤时 SQL 需含 :cacheType 参数,首列为 key、后续列为值 -->
+	<cache-translates>
+		<sql-translate cache="dictKeyNameCache">
+			<sql>
+			<![CDATA[
+			select dict_key,dict_name
+			from sqltoy_dict_detail
+			where dict_type = :cacheType
+			order by show_index
+			]]>
+			</sql>
+		</sql-translate>
+	</cache-translates>
+</sagacity>

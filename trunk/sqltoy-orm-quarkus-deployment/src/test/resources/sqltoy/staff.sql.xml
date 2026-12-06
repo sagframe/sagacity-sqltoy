@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<sqltoy xmlns="http://www.sagframe.com/schema/sqltoy"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://www.sagframe.com/schema/sqltoy https://sagframe.github.io/schema/sqltoy.xsd">
+	<!-- 按名称模糊查询,状态列经缓存翻译填充 statusName
+	     条件过滤语法:#[...] 写在 <value> 内的 sql 文本中,参数为空时整段剔除 -->
+	<sql id="quarkus_find_by_name">
+		<translate cache="dictKeyNameCache" cache-type="STATUS" columns="statusName" cache-indexs="1" />
+		<value>
+		<![CDATA[
+		select staff_id,staff_name,status,status as statusName
+		from sqltoy_staff_info
+		where 1=1
+		#[and staff_name like :staffName]
+		#[and status = :status]
+		order by staff_id
+		]]>
+		</value>
+	</sql>
+
+	<!-- 统计量(分页用) -->
+	<sql id="quarkus_count_staff">
+		<value>
+		<![CDATA[
+		select count(1)
+		from sqltoy_staff_info
+		]]>
+		</value>
+	</sql>
+
+	<!-- sql 级数据源:路由到命名数据源 second。INFORMATION_SCHEMA 用大写:mssql CS 排序规则下
+	     系统模式名为大写,小写会报 Invalid object name;pg/H2 未引号标识符各自折叠仍命中 -->
+	<sql id="quarkus_second_tables" dataSource="second">
+		<value>
+		<![CDATA[
+		select count(1) as total
+		from INFORMATION_SCHEMA.TABLES
+		]]>
+		</value>
+	</sql>
+
+	<!-- oracle 无 information_schema,等价计数走 user_tables(同样路由到 second) -->
+	<sql id="quarkus_second_tables_oracle" dataSource="second">
+		<value>
+		<![CDATA[
+		select count(1) as total
+		from user_tables
+		]]>
+		</value>
+	</sql>
+
+	<!-- 变更型 sql:配合事务回滚验证 -->
+	<sql id="quarkus_update_status">
+		<value>
+		<![CDATA[
+		update sqltoy_staff_info set status=:status where staff_id=:staffId
+		]]>
+		</value>
+	</sql>
+
+	<!-- 参数过滤器:SQL 关键字注入校验(校验正则由 quarkus.sqltoy.sql-injection-regexes 注入) -->
+	<sql id="quarkus_injection_check">
+		<filters>
+			<valid-sqlInjection params="staffName" level="SQL_KEYWORD" />
+		</filters>
+		<value>
+		<![CDATA[
+		select staff_id,staff_name,status from sqltoy_staff_info where staff_name = :staffName
+		]]>
+		</value>
+	</sql>
+
+	<!-- 自定义参数过滤器:参数值经 quarkus.sqltoy.custom-filter-handler 处理后再参与查询 -->
+	<sql id="quarkus_custom_handler">
+		<filters>
+			<custom-handler params="staffName" />
+		</filters>
+		<value>
+		<![CDATA[
+		select staff_id,staff_name,status from sqltoy_staff_info where staff_name = :staffName
+		]]>
+		</value>
+	</sql>
+</sqltoy>

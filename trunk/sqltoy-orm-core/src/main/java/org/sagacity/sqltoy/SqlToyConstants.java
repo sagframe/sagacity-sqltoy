@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -108,6 +109,24 @@ public class SqlToyConstants {
 	 */
 	private final static String DEFAULT_CONFIG = "org/sagacity/sqltoy/sqltoy-default.properties";
 
+	/**
+	 * 默认 properties 是否已加载:与 dialectConfig 首占解耦——未自定义 dialectConfig 的
+	 * context 不得认领首占权,但仍需保证默认参数可被读取一次
+	 */
+	private static volatile boolean defaultPropertiesLoaded = false;
+
+	/**
+	 * worker/dataCenter/serverId 是否已初始化(显式配置或懒推算均可置位)
+	 */
+	private static volatile boolean workerIdsInitialized = false;
+
+	/**
+	 * dialectConfig 自定义 overlay 写入前的旧值,destroy 时按此回滚(缺省键用
+	 * dialectConfigKeysAbsentBefore 标记删除)
+	 */
+	private static final Map<String, String> dialectConfigPreviousValues = new ConcurrentHashMap<String, String>();
+	private static final java.util.Set<String> dialectConfigKeysAbsentBefore = ConcurrentHashMap.newKeySet();
+
 	public final static String XML_FETURE = "http://apache.org/xml/features/nonvalidating/load-external-dtd";
 
 	/**
@@ -136,6 +155,11 @@ public class SqlToyConstants {
 	 * 并行默认最大等待时长
 	 */
 	public static int PARALLEL_MAXWAIT_SECONDS = 1800;
+
+	/**
+	 * 任务线程池关闭时默认等待任务结束的秒数(Quarkus/Spring/Solon starter 共用)
+	 */
+	public static final int DEFAULT_AWAIT_TERMINATION_SECONDS = 30;
 
 	public static int FETCH_SIZE = -1;
 
@@ -498,15 +522,88 @@ public class SqlToyConstants {
 	}
 
 	/**
+	 * 确保默认 sqltoy-default.properties 已加载一次(不占用 dialectConfig 首占权)
+	 */
+	public static synchronized void ensureDefaultPropertiesLoaded() {
+		if (!defaultPropertiesLoaded) {
+			loadPropertyFile(DEFAULT_CONFIG);
+			defaultPropertiesLoaded = true;
+		}
+	}
+
+	/**
 	 * 加载数据库方言的参数
 	 * 
 	 * @param keyValues
 	 */
 	public static void loadProperties(Map<String, String> keyValues) {
 		// 加载默认参数
-		loadPropertyFile(DEFAULT_CONFIG);
+		ensureDefaultPropertiesLoaded();
 		if (keyValues != null && !keyValues.isEmpty()) {
 			sqlToyProps.putAll(keyValues);
+		}
+	}
+
+	/**
+	 * 应用 dialectConfig 自定义 overlay(可回滚):写入前备份旧值,destroy 时
+	 * {@link #restoreDialectConfigOverlay()} 还原,避免自定义键永久污染 sqlToyProps
+	 */
+	public static synchronized void applyDialectConfigOverlay(Map<String, String> overlays) {
+		ensureDefaultPropertiesLoaded();
+		if (overlays == null || overlays.isEmpty()) {
+			return;
+		}
+		restoreDialectConfigOverlay();
+		for (Map.Entry<String, String> entry : overlays.entrySet()) {
+			String key = entry.getKey();
+			if (sqlToyProps.containsKey(key)) {
+				dialectConfigPreviousValues.put(key, sqlToyProps.get(key));
+			} else {
+				dialectConfigKeysAbsentBefore.add(key);
+			}
+			sqlToyProps.put(key, entry.getValue());
+		}
+	}
+
+	/**
+	 * 回滚最近一次 dialectConfig overlay,默认 properties 保留
+	 */
+	public static synchronized void restoreDialectConfigOverlay() {
+		for (Map.Entry<String, String> entry : dialectConfigPreviousValues.entrySet()) {
+			sqlToyProps.put(entry.getKey(), entry.getValue());
+		}
+		for (String key : dialectConfigKeysAbsentBefore) {
+			sqlToyProps.remove(key);
+		}
+		dialectConfigPreviousValues.clear();
+		dialectConfigKeysAbsentBefore.clear();
+	}
+
+	/**
+	 * 懒推算 worker/dataCenter/serverId:未显式配置时由雪花等路径首次按需调用,
+	 * 不经过 SqlToyContext 的 workerAndDataCenterId 首占锁
+	 */
+	public static void ensureWorkerAndDataCenterId() {
+		if (workerIdsInitialized) {
+			return;
+		}
+		synchronized (SqlToyConstants.class) {
+			if (workerIdsInitialized) {
+				return;
+			}
+			setWorkerAndDataCenterId(null, null, null);
+		}
+	}
+
+	/**
+	 * 持有者 destroy 时还原 worker 静态为框架默认,并允许再次懒推算/显式配置
+	 */
+	public static void restoreDefaultWorkerAndDataCenterId() {
+		synchronized (SqlToyConstants.class) {
+			WORKER_ID = 0;
+			DATA_CENTER_ID = 0;
+			SERVER_ID = null;
+			workerIdsInitialized = false;
 		}
 	}
 
@@ -583,6 +680,7 @@ public class SqlToyConstants {
 	 */
 	public static void setWorkerAndDataCenterId(Integer workerId, Integer dataCenterId, Integer serverId) {
 		try {
+			ensureDefaultPropertiesLoaded();
 			String serverIdentity = IdUtil.getLastIp(2);
 			int id = Integer.parseInt(serverIdentity == null ? "0" : serverIdentity);
 			String keyValue;
@@ -627,6 +725,7 @@ public class SqlToyConstants {
 				}
 				SERVER_ID = serverNode;
 			}
+			workerIdsInitialized = true;
 		} catch (Exception e) {
 			logger.error("failed to set workerId and dataCenterId: {}", e.getMessage());
 		}

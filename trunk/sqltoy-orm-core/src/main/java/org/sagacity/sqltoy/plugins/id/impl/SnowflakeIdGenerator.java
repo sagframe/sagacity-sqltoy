@@ -32,6 +32,8 @@ public class SnowflakeIdGenerator implements IdGenerator {
 		if (null == idWorker) {
 			synchronized (SnowflakeIdGenerator.class) {
 				if (null == idWorker) {
+					// 未显式配置 worker 时按 IP/属性懒推算,不占用 Context 首占权
+					SqlToyConstants.ensureWorkerAndDataCenterId();
 					idWorker = new SnowflakeIdWorker(SqlToyConstants.WORKER_ID, SqlToyConstants.DATA_CENTER_ID);
 				}
 			}
@@ -46,6 +48,16 @@ public class SnowflakeIdGenerator implements IdGenerator {
 	 */
 	public static IdGenerator getInstance() {
 		return me;
+	}
+
+	/**
+	 * 重置懒创建的 SnowflakeIdWorker:SqlToyContext 持有者 destroy 还原 worker 静态后必须调用,
+	 * 否则常量已回到默认而生成器仍固化旧 workerId
+	 */
+	public static void resetWorker() {
+		synchronized (SnowflakeIdGenerator.class) {
+			idWorker = null;
+		}
 	}
 
 	/*

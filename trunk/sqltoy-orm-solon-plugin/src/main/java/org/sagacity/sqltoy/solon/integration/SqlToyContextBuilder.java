@@ -1,8 +1,12 @@
 package org.sagacity.sqltoy.solon.integration;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -78,6 +82,34 @@ public class SqlToyContextBuilder {
 	}
 
 	/**
+	 * native 运行期合并 AOT 构建期发现的实体类名:类路径扫描在 native 镜像内失效,改按清单 Class.forName
+	 * 加载(反射已由 AOT 登记)。与用户显式配置的 annotatedClasses 合并去重
+	 */
+	private String[] mergeNativeEntityClasses(String[] configured) {
+		Set<String> names = new LinkedHashSet<>();
+		if (configured != null) {
+			names.addAll(Arrays.asList(configured));
+		}
+		ClassLoader loader = Thread.currentThread().getContextClassLoader();
+		if (loader == null) {
+			loader = SqlToyContextBuilder.class.getClassLoader();
+		}
+		try (InputStream in = loader.getResourceAsStream(SqlToyContextProperties.NATIVE_ENTITY_CLASSES_RESOURCE)) {
+			if (in != null) {
+				String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+				for (String line : content.split("\\R")) {
+					if (!line.trim().isEmpty()) {
+						names.add(line.trim());
+					}
+				}
+			}
+		} catch (Exception e) {
+			logger.warn("sqltoy: read native entity classes resource failed, entities may be incomplete!", e);
+		}
+		return names.toArray(new String[0]);
+	}
+
+	/**
 	 * 扫描静态文件
 	 * 
 	 * @param resList
@@ -87,7 +119,10 @@ public class SqlToyContextBuilder {
 	 */
 	private void scanResources(List<String> resList, String dir, String suffix) throws IOException {
 		// 为今后路径直接支持**/*.sql.xml 模式做准备
-		if (!dir.endsWith(suffix)) {
+		// 与 core SqlResourceScanner 同口径:配置成具体文件时原样使用,补目录通配会漏掉该单文件
+		// (suffix 是正则形态,取其字面尾缀比对,如 **\.sql\.xml → .sql.xml)
+		String literalSuffix = suffix.replace("*", "").replace("\\", "");
+		if (!dir.endsWith(suffix) && !dir.toLowerCase(Locale.ROOT).endsWith(literalSuffix)) {
 			if (dir.endsWith("/**/")) {
 				dir += suffix;
 			} else {
@@ -223,9 +258,14 @@ public class SqlToyContextBuilder {
 			sqlToyContext.setPackagesToScan(properties.getPackagesToScan());
 		}
 
-		// 特定pojo类加载，意义已经不存在
-		if (properties.getAnnotatedClasses() != null) {
-			sqlToyContext.setAnnotatedClasses(properties.getAnnotatedClasses());
+		// 特定pojo类加载
+		String[] annotatedClasses = properties.getAnnotatedClasses();
+		// native 运行期类路径扫描失效:合并 AOT 构建期发现的实体类名(按名 Class.forName 加载,反射已登记)
+		if (System.getProperty("org.graalvm.nativeimage.imagecode") != null) {
+			annotatedClasses = mergeNativeEntityClasses(annotatedClasses);
+		}
+		if (annotatedClasses != null && annotatedClasses.length > 0) {
+			sqlToyContext.setAnnotatedClasses(annotatedClasses);
 		}
 
 		// 批量操作时(saveAll、updateAll)，每批次数量,默认200
@@ -544,6 +584,10 @@ public class SqlToyContextBuilder {
 				sqlToyContext.setSqlFormater(
 						(SqlFormater) Class.forName(sqlFormater).getDeclaredConstructor().newInstance());
 			}
+		}
+		// debug sql ANSI 语法高亮
+		if (properties.getSqlHighlight() != null) {
+			sqlToyContext.setSqlHighlight(properties.getSqlHighlight());
 		}
 
 		// 自定义线程池:targetPoolName指向容器内已有线程池bean时交由appContext按名称解析(core的getTaskExecutor);

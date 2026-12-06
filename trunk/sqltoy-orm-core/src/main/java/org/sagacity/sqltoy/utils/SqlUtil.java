@@ -28,6 +28,7 @@ import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -176,9 +177,47 @@ public class SqlUtil {
 	public static final Pattern SQL_KEYWORD_PATTERN = Pattern.compile(
 			"(?i)\\b(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|UNION|JOIN|WHERE|FROM|DISTINCT|EXECUTE|EXEC|HAVING|(TRUNCATE\\s+TABLE)|(ORDER\\s+BY)|(GROUP\\s+BY)|(MERGE\\s+INTO)|(LIMIT\\s+\\d+)|(OFFSET\\s+\\d+))\\b");
 
-	// sql 注入
-	public static Pattern[] SQL_INJECTION_KEY_WORDS = { FUNCTION_PATTERN, COMMENT_PATTERN, CONDITION_PATTERN,
-			SQL_KEYWORD_PATTERN };
+	// sql 注入关键字默认表(不可变引用);运行态见 sqlInjectionKeyWords。字段不再公开,杜绝的是
+	// "直接赋值换引用"与"改数组槽位"这两条削弱校验的路径;运行期整体替换仍可经下方公开 setter
+	private static final Pattern[] DEFAULT_SQL_INJECTION_KEY_WORDS = { FUNCTION_PATTERN, COMMENT_PATTERN,
+			CONDITION_PATTERN, SQL_KEYWORD_PATTERN };
+
+	private static volatile Pattern[] sqlInjectionKeyWords = Arrays.copyOf(DEFAULT_SQL_INJECTION_KEY_WORDS,
+			DEFAULT_SQL_INJECTION_KEY_WORDS.length);
+
+	/**
+	 * 读取当前注入关键字 Pattern 表(返回拷贝,外部改槽位不影响内部)
+	 */
+	public static Pattern[] getSqlInjectionKeyWords() {
+		Pattern[] current = sqlInjectionKeyWords;
+		return Arrays.copyOf(current, current.length);
+	}
+
+	/**
+	 * 替换注入关键字 Pattern 表(防御拷贝写入,拒绝 null/空表/含 null 槽位)。
+	 * SqlToyContext 的 sqlInjectionRegexes 首占路径经此写入;本方法本身是公开扩展点,
+	 * 直接调用会绕过 SqlToyContext 的"首个 context 生效"守卫,应用侧定制请优先走 sqlInjectionRegexes 配置
+	 */
+	public static void setSqlInjectionKeyWords(Pattern[] patterns) {
+		if (patterns == null || patterns.length == 0) {
+			throw new IllegalArgumentException("sqlInjectionKeyWords patterns must not be null or empty!");
+		}
+		for (int i = 0; i < patterns.length; i++) {
+			if (patterns[i] == null) {
+				throw new IllegalArgumentException("sqlInjectionKeyWords patterns[" + i + "] must not be null!");
+			}
+		}
+		sqlInjectionKeyWords = Arrays.copyOf(patterns, patterns.length);
+	}
+
+	/**
+	 * 恢复内置默认注入关键字表;供测试 tearDown 清理,产品路径勿调用。
+	 * 与 setter 一样是公开方法,直接调用同样绕过 SqlToyContext 的首占守卫
+	 */
+	public static void restoreDefaultSqlInjectionKeyWords() {
+		sqlInjectionKeyWords = Arrays.copyOf(DEFAULT_SQL_INJECTION_KEY_WORDS,
+				DEFAULT_SQL_INJECTION_KEY_WORDS.length);
+	}
 
 	// pg 类型转化表达式
 	private static final Pattern PG_CAST_PATTERN = Pattern
@@ -4629,7 +4668,7 @@ public class SqlUtil {
 			patterns = new Pattern[] { RELAXED_WORD };
 			isNegate = true;
 		} else if (sqlInjectionLevel.equals(SqlInjectionLevel.SQL_KEYWORD)) {
-			patterns = SQL_INJECTION_KEY_WORDS;
+			patterns = sqlInjectionKeyWords;
 			isNegate = false;
 		}
 		boolean isInjection = false;

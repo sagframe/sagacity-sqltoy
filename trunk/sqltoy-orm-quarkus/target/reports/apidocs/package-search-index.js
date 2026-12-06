@@ -1,0 +1,1 @@
+packageSearchIndex = [{"l":"All Packages","u":"allpackages-index.html"},{"l":"org.sagacity.sqltoy.quarkus"},{"l":"org.sagacity.sqltoy.quarkus.cache"},{"l":"org.sagacity.sqltoy.quarkus.service.impl"}];updateSearchResults();

@@ -1,0 +1,143 @@
+-J-Duser.language=
+-J-Duser.country=
+-Xdoclint:none
+@options
+@packages
+-classpath
+'F:/localRepository/com/sagframe/sagacity-sqltoy/6.0.16/sagacity-sqltoy-6.0.16.jar;F:/localRepository/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar;F:/localRepository/com/alibaba/transmittable-thread-local/2.14.5/transmittable-thread-local-2.14.5.jar;F:/localRepository/io/quarkus/quarkus-arc/4.0.1/quarkus-arc-4.0.1.jar;F:/localRepository/io/quarkus/arc/arc/4.0.1/arc-4.0.1.jar;F:/localRepository/jakarta/cdi/jakarta.cdi-api/5.0.0/jakarta.cdi-api-5.0.0.jar;F:/localRepository/jakarta/cdi/jakarta.cdi-lang-model-api/5.0.0/jakarta.cdi-lang-model-api-5.0.0.jar;F:/localRepository/jakarta/interceptor/jakarta.interceptor-api/2.2.0/jakarta.interceptor-api-2.2.0.jar;F:/localRepository/io/smallrye/reactive/mutiny/3.3.1/mutiny-3.3.1.jar;F:/localRepository/org/jctools/jctools-core/4.0.5/jctools-core-4.0.5.jar;F:/localRepository/io/quarkus/quarkus-core/4.0.1/quarkus-core-4.0.1.jar;F:/localRepository/jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar;F:/localRepository/io/smallrye/common/smallrye-common-os/2.20.0/smallrye-common-os-2.20.0.jar;F:/localRepository/io/quarkus/quarkus-ide-launcher/4.0.1/quarkus-ide-launcher-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-development-mode-spi/4.0.1/quarkus-development-mode-spi-4.0.1.jar;F:/localRepository/org/jboss/logmanager/jboss-logmanager/3.2.2.Final/jboss-logmanager-3.2.2.Final.jar;F:/localRepository/io/smallrye/common/smallrye-common-cpu/2.20.0/smallrye-common-cpu-2.20.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-net/2.20.0/smallrye-common-net-2.20.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-ref/2.20.0/smallrye-common-ref-2.20.0.jar;F:/localRepository/jakarta/json/jakarta.json-api/2.1.3/jakarta.json-api-2.1.3.jar;F:/localRepository/org/eclipse/parsson/parsson/1.1.9/parsson-1.1.9.jar;F:/localRepository/org/jboss/threads/jboss-threads/3.11.1/jboss-threads-3.11.1.jar;F:/localRepository/org/jboss/slf4j/slf4j-jboss-logmanager/2.0.2.Final/slf4j-jboss-logmanager-2.0.2.Final.jar;F:/localRepository/org/wildfly/common/wildfly-common/2.0.1/wildfly-common-2.0.1.jar;F:/localRepository/io/quarkus/quarkus-value-registry/4.0.1/quarkus-value-registry-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-bootstrap-runner/4.0.1/quarkus-bootstrap-runner-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-classloader-commons/4.0.1/quarkus-classloader-commons-4.0.1.jar;F:/localRepository/io/smallrye/common/smallrye-common-io/2.20.0/smallrye-common-io-2.20.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-search/2.20.0/smallrye-common-search-2.20.0.jar;F:/localRepository/org/crac/crac/1.5.0/crac-1.5.0.jar;F:/localRepository/io/quarkus/quarkus-fs-util/1.4.4/quarkus-fs-util-1.4.4.jar;F:/localRepository/org/eclipse/microprofile/context-propagation/microprofile-context-propagation-api/1.3/microprofile-context-propagation-api-1.3.jar;F:/localRepository/io/quarkus/quarkus-agroal/4.0.1/quarkus-agroal-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-datasource/4.0.1/quarkus-datasource-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-devservices/4.0.1/quarkus-devservices-4.0.1.jar;F:/localRepository/io/agroal/agroal-api/3.2.1/agroal-api-3.2.1.jar;F:/localRepository/io/agroal/agroal-narayana/3.2.1/agroal-narayana-3.2.1.jar;F:/localRepository/io/agroal/agroal-pool/3.2.1/agroal-pool-3.2.1.jar;F:/localRepository/io/quarkus/quarkus-credentials/4.0.1/quarkus-credentials-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-narayana-jta/4.0.1/quarkus-narayana-jta-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-transaction-annotations/4.0.1/quarkus-transaction-annotations-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-mutiny/4.0.1/quarkus-mutiny-4.0.1.jar;F:/localRepository/io/quarkus/quarkus-smallrye-context-propagation/4.0.1/quarkus-smallrye-context-propagation-4.0.1.jar;F:/localRepository/io/smallrye/smallrye-context-propagation/2.4.0/smallrye-context-propagation-2.4.0.jar;F:/localRepository/io/smallrye/smallrye-context-propagation-api/2.4.0/smallrye-context-propagation-api-2.4.0.jar;F:/localRepository/io/smallrye/smallrye-context-propagation-storage/2.4.0/smallrye-context-propagation-storage-2.4.0.jar;F:/localRepository/io/smallrye/reactive/mutiny-smallrye-context-propagation/3.3.1/mutiny-smallrye-context-propagation-3.3.1.jar;F:/localRepository/io/quarkus/quarkus-datasource-common/4.0.1/quarkus-datasource-common-4.0.1.jar;F:/localRepository/io/smallrye/smallrye-context-propagation-jta/2.4.0/smallrye-context-propagation-jta-2.4.0.jar;F:/localRepository/jakarta/transaction/jakarta.transaction-api/2.0.1/jakarta.transaction-api-2.0.1.jar;F:/localRepository/io/smallrye/reactive/smallrye-reactive-converter-api/3.0.3/smallrye-reactive-converter-api-3.0.3.jar;F:/localRepository/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar;F:/localRepository/io/smallrye/reactive/smallrye-reactive-converter-mutiny/3.0.3/smallrye-reactive-converter-mutiny-3.0.3.jar;F:/localRepository/io/smallrye/reactive/mutiny-zero-flow-adapters/1.3.1/mutiny-zero-flow-adapters-1.3.1.jar;F:/localRepository/org/jboss/narayana/jta/narayana-jta/7.3.4.Final/narayana-jta-7.3.4.Final.jar;F:/localRepository/org/jboss/jboss-transaction-spi/8.0.0.Final/jboss-transaction-spi-8.0.0.Final.jar;F:/localRepository/jakarta/resource/jakarta.resource-api/2.1.0/jakarta.resource-api-2.1.0.jar;F:/localRepository/org/jboss/narayana/jts/narayana-jts-integration/7.3.4.Final/narayana-jts-integration-7.3.4.Final.jar;F:/localRepository/io/quarkus/quarkus-jaxp/4.0.1/quarkus-jaxp-4.0.1.jar;F:/localRepository/io/smallrye/config/smallrye-config-core/4.2.2/smallrye-config-core-4.2.2.jar;F:/localRepository/jakarta/annotation/jakarta.annotation-api/3.0.0/jakarta.annotation-api-3.0.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-annotation/2.20.0/smallrye-common-annotation-2.20.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-expression/2.20.0/smallrye-common-expression-2.20.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-function/2.20.0/smallrye-common-function-2.20.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-constraint/2.20.0/smallrye-common-constraint-2.20.0.jar;F:/localRepository/io/smallrye/common/smallrye-common-classloader/2.20.0/smallrye-common-classloader-2.20.0.jar;F:/localRepository/org/jboss/logging/jboss-logging/3.6.3.Final/jboss-logging-3.6.3.Final.jar;F:/localRepository/org/ow2/asm/asm/9.11.1/asm-9.11.1.jar;F:/localRepository/io/smallrye/config/smallrye-config-common/4.2.2/smallrye-config-common-4.2.2.jar;F:/localRepository/org/eclipse/microprofile/config/microprofile-config-api/3.1.3/microprofile-config-api-3.1.3.jar;F:/localRepository/io/lettuce/lettuce-core/7.9.0.RELEASE/lettuce-core-7.9.0.RELEASE.jar;F:/localRepository/redis/clients/authentication/redis-authx-core/0.2.0/redis-authx-core-0.2.0.jar;F:/localRepository/io/netty/netty-common/4.2.20.Final/netty-common-4.2.20.Final.jar;F:/localRepository/io/netty/netty-handler/4.2.20.Final/netty-handler-4.2.20.Final.jar;F:/localRepository/io/netty/netty-resolver/4.2.20.Final/netty-resolver-4.2.20.Final.jar;F:/localRepository/io/netty/netty-buffer/4.2.20.Final/netty-buffer-4.2.20.Final.jar;F:/localRepository/io/netty/netty-transport-native-unix-common/4.2.20.Final/netty-transport-native-unix-common-4.2.20.Final.jar;F:/localRepository/io/netty/netty-codec-base/4.2.20.Final/netty-codec-base-4.2.20.Final.jar;F:/localRepository/io/netty/netty-transport/4.2.20.Final/netty-transport-4.2.20.Final.jar;F:/localRepository/io/projectreactor/reactor-core/3.8.7/reactor-core-3.8.7.jar;F:/localRepository/io/netty/netty-resolver-dns/4.2.20.Final/netty-resolver-dns-4.2.20.Final.jar;F:/localRepository/io/netty/netty-codec-dns/4.2.20.Final/netty-codec-dns-4.2.20.Final.jar;F:/localRepository/com/github/ben-manes/caffeine/caffeine/3.3.1/caffeine-3.3.1.jar;F:/localRepository/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar;F:/localRepository/com/google/errorprone/error_prone_annotations/2.52.0/error_prone_annotations-2.52.0.jar;F:/localRepository/org/mongodb/mongodb-driver-sync/5.15.0/mongodb-driver-sync-5.15.0.jar;F:/localRepository/org/mongodb/bson/5.14.0/bson-5.14.0.jar;F:/localRepository/org/mongodb/mongodb-driver-core/5.14.0/mongodb-driver-core-5.14.0.jar;F:/localRepository/org/mongodb/bson-record-codec/5.14.0/bson-record-codec-5.14.0.jar'
+-encoding
+'UTF-8'
+-protected
+-source
+'21'
+-sourcepath
+'D:/workspace/gitee/sagacity-sqltoy/trunk/sqltoy-orm-quarkus/src/main/java;D:/workspace/gitee/sagacity-sqltoy/trunk/sqltoy-orm-quarkus/target/generated-sources/annotations'
+-author
+-bottom
+'Copyright &#169; 2026. All rights reserved.'
+-charset
+'UTF-8'
+-d
+'D:/workspace/gitee/sagacity-sqltoy/trunk/sqltoy-orm-quarkus/target/reports/apidocs'
+-docencoding
+'UTF-8'
+-doctitle
+'sagacity-sqltoy-quarkus 1.0.0 API'
+-use
+-version
+-windowtitle
+'sagacity-sqltoy-quarkus 1.0.0 API'
+org.sagacity.sqltoy.quarkus.cache
+org.sagacity.sqltoy.quarkus
+org.sagacity.sqltoy.quarkus.service.impl
+F:\localRepository\com\sagframe\sagacity-sqltoy\6.0.16\sagacity-sqltoy-6.0.16.jar = 1796556320511
+F:\localRepository\org\slf4j\slf4j-api\2.0.20\slf4j-api-2.0.20.jar = 1791112480046
+F:\localRepository\com\alibaba\transmittable-thread-local\2.14.5\transmittable-thread-local-2.14.5.jar = 1756017644362
+F:\localRepository\io\quarkus\quarkus-arc\4.0.1\quarkus-arc-4.0.1.jar = 1796398555559
+F:\localRepository\io\quarkus\arc\arc\4.0.1\arc-4.0.1.jar = 1796398556714
+F:\localRepository\jakarta\cdi\jakarta.cdi-api\5.0.0\jakarta.cdi-api-5.0.0.jar = 1796398557621
+F:\localRepository\jakarta\cdi\jakarta.cdi-lang-model-api\5.0.0\jakarta.cdi-lang-model-api-5.0.0.jar = 1796398556682
+F:\localRepository\jakarta\interceptor\jakarta.interceptor-api\2.2.0\jakarta.interceptor-api-2.2.0.jar = 1796398556886
+F:\localRepository\io\smallrye\reactive\mutiny\3.3.1\mutiny-3.3.1.jar = 1796398556987
+F:\localRepository\org\jctools\jctools-core\4.0.5\jctools-core-4.0.5.jar = 1778072237869
+F:\localRepository\io\quarkus\quarkus-core\4.0.1\quarkus-core-4.0.1.jar = 1796398557425
+F:\localRepository\jakarta\inject\jakarta.inject-api\2.0.1\jakarta.inject-api-2.0.1.jar = 1796398556996
+F:\localRepository\io\smallrye\common\smallrye-common-os\2.20.0\smallrye-common-os-2.20.0.jar = 1796398558263
+F:\localRepository\io\quarkus\quarkus-ide-launcher\4.0.1\quarkus-ide-launcher-4.0.1.jar = 1796398558602
+F:\localRepository\io\quarkus\quarkus-development-mode-spi\4.0.1\quarkus-development-mode-spi-4.0.1.jar = 1796398557709
+F:\localRepository\org\jboss\logmanager\jboss-logmanager\3.2.2.Final\jboss-logmanager-3.2.2.Final.jar = 1796398558278
+F:\localRepository\io\smallrye\common\smallrye-common-cpu\2.20.0\smallrye-common-cpu-2.20.0.jar = 1796398558145
+F:\localRepository\io\smallrye\common\smallrye-common-net\2.20.0\smallrye-common-net-2.20.0.jar = 1796398558576
+F:\localRepository\io\smallrye\common\smallrye-common-ref\2.20.0\smallrye-common-ref-2.20.0.jar = 1796398559233
+F:\localRepository\jakarta\json\jakarta.json-api\2.1.3\jakarta.json-api-2.1.3.jar = 1779536624076
+F:\localRepository\org\eclipse\parsson\parsson\1.1.9\parsson-1.1.9.jar = 1789193436973
+F:\localRepository\org\jboss\threads\jboss-threads\3.11.1\jboss-threads-3.11.1.jar = 1796398559077
+F:\localRepository\org\jboss\slf4j\slf4j-jboss-logmanager\2.0.2.Final\slf4j-jboss-logmanager-2.0.2.Final.jar = 1796398559083
+F:\localRepository\org\wildfly\common\wildfly-common\2.0.1\wildfly-common-2.0.1.jar = 1796398559460
+F:\localRepository\io\quarkus\quarkus-value-registry\4.0.1\quarkus-value-registry-4.0.1.jar = 1796398560687
+F:\localRepository\io\quarkus\quarkus-bootstrap-runner\4.0.1\quarkus-bootstrap-runner-4.0.1.jar = 1796398559897
+F:\localRepository\io\quarkus\quarkus-classloader-commons\4.0.1\quarkus-classloader-commons-4.0.1.jar = 1796398560351
+F:\localRepository\io\smallrye\common\smallrye-common-io\2.20.0\smallrye-common-io-2.20.0.jar = 1796398560334
+F:\localRepository\io\smallrye\common\smallrye-common-search\2.20.0\smallrye-common-search-2.20.0.jar = 1796398561354
+F:\localRepository\org\crac\crac\1.5.0\crac-1.5.0.jar = 1796398560729
+F:\localRepository\io\quarkus\quarkus-fs-util\1.4.4\quarkus-fs-util-1.4.4.jar = 1796398561320
+F:\localRepository\org\eclipse\microprofile\context-propagation\microprofile-context-propagation-api\1.3\microprofile-context-propagation-api-1.3.jar = 1796398561627
+F:\localRepository\io\quarkus\quarkus-agroal\4.0.1\quarkus-agroal-4.0.1.jar = 1796398561724
+F:\localRepository\io\quarkus\quarkus-datasource\4.0.1\quarkus-datasource-4.0.1.jar = 1796398561859
+F:\localRepository\io\quarkus\quarkus-devservices\4.0.1\quarkus-devservices-4.0.1.jar = 1796398562107
+F:\localRepository\io\agroal\agroal-api\3.2.1\agroal-api-3.2.1.jar = 1796398562185
+F:\localRepository\io\agroal\agroal-narayana\3.2.1\agroal-narayana-3.2.1.jar = 1796398562605
+F:\localRepository\io\agroal\agroal-pool\3.2.1\agroal-pool-3.2.1.jar = 1796398563537
+F:\localRepository\io\quarkus\quarkus-credentials\4.0.1\quarkus-credentials-4.0.1.jar = 1796398562728
+F:\localRepository\io\quarkus\quarkus-narayana-jta\4.0.1\quarkus-narayana-jta-4.0.1.jar = 1796398564471
+F:\localRepository\io\quarkus\quarkus-transaction-annotations\4.0.1\quarkus-transaction-annotations-4.0.1.jar = 1796398563020
+F:\localRepository\io\quarkus\quarkus-mutiny\4.0.1\quarkus-mutiny-4.0.1.jar = 1796398563572
+F:\localRepository\io\quarkus\quarkus-smallrye-context-propagation\4.0.1\quarkus-smallrye-context-propagation-4.0.1.jar = 1796398563923
+F:\localRepository\io\smallrye\smallrye-context-propagation\2.4.0\smallrye-context-propagation-2.4.0.jar = 1796398565251
+F:\localRepository\io\smallrye\smallrye-context-propagation-api\2.4.0\smallrye-context-propagation-api-2.4.0.jar = 1796398564462
+F:\localRepository\io\smallrye\smallrye-context-propagation-storage\2.4.0\smallrye-context-propagation-storage-2.4.0.jar = 1796398564511
+F:\localRepository\io\smallrye\reactive\mutiny-smallrye-context-propagation\3.3.1\mutiny-smallrye-context-propagation-3.3.1.jar = 1796398565216
+F:\localRepository\io\quarkus\quarkus-datasource-common\4.0.1\quarkus-datasource-common-4.0.1.jar = 1796398565449
+F:\localRepository\io\smallrye\smallrye-context-propagation-jta\2.4.0\smallrye-context-propagation-jta-2.4.0.jar = 1796398565312
+F:\localRepository\jakarta\transaction\jakarta.transaction-api\2.0.1\jakarta.transaction-api-2.0.1.jar = 1779549551917
+F:\localRepository\io\smallrye\reactive\smallrye-reactive-converter-api\3.0.3\smallrye-reactive-converter-api-3.0.3.jar = 1796398565182
+F:\localRepository\org\reactivestreams\reactive-streams\1.0.4\reactive-streams-1.0.4.jar = 1756026578537
+F:\localRepository\io\smallrye\reactive\smallrye-reactive-converter-mutiny\3.0.3\smallrye-reactive-converter-mutiny-3.0.3.jar = 1796398565957
+F:\localRepository\io\smallrye\reactive\mutiny-zero-flow-adapters\1.3.1\mutiny-zero-flow-adapters-1.3.1.jar = 1796398566286
+F:\localRepository\org\jboss\narayana\jta\narayana-jta\7.3.4.Final\narayana-jta-7.3.4.Final.jar = 1796398566356
+F:\localRepository\org\jboss\jboss-transaction-spi\8.0.0.Final\jboss-transaction-spi-8.0.0.Final.jar = 1796398567580
+F:\localRepository\jakarta\resource\jakarta.resource-api\2.1.0\jakarta.resource-api-2.1.0.jar = 1796398566417
+F:\localRepository\org\jboss\narayana\jts\narayana-jts-integration\7.3.4.Final\narayana-jts-integration-7.3.4.Final.jar = 1796398567273
+F:\localRepository\io\quarkus\quarkus-jaxp\4.0.1\quarkus-jaxp-4.0.1.jar = 1796398566962
+F:\localRepository\io\smallrye\config\smallrye-config-core\4.2.2\smallrye-config-core-4.2.2.jar = 1796398568427
+F:\localRepository\jakarta\annotation\jakarta.annotation-api\3.0.0\jakarta.annotation-api-3.0.0.jar = 1756025548330
+F:\localRepository\io\smallrye\common\smallrye-common-annotation\2.20.0\smallrye-common-annotation-2.20.0.jar = 1796398567211
+F:\localRepository\io\smallrye\common\smallrye-common-expression\2.20.0\smallrye-common-expression-2.20.0.jar = 1796398568389
+F:\localRepository\io\smallrye\common\smallrye-common-function\2.20.0\smallrye-common-function-2.20.0.jar = 1796398569584
+F:\localRepository\io\smallrye\common\smallrye-common-constraint\2.20.0\smallrye-common-constraint-2.20.0.jar = 1796398568412
+F:\localRepository\io\smallrye\common\smallrye-common-classloader\2.20.0\smallrye-common-classloader-2.20.0.jar = 1796398568837
+F:\localRepository\org\jboss\logging\jboss-logging\3.6.3.Final\jboss-logging-3.6.3.Final.jar = 1774874595679
+F:\localRepository\org\ow2\asm\asm\9.11.1\asm-9.11.1.jar = 1795179396645
+F:\localRepository\io\smallrye\config\smallrye-config-common\4.2.2\smallrye-config-common-4.2.2.jar = 1796398569331
+F:\localRepository\org\eclipse\microprofile\config\microprofile-config-api\3.1.3\microprofile-config-api-3.1.3.jar = 1796398569320
+F:\localRepository\io\lettuce\lettuce-core\7.9.0.RELEASE\lettuce-core-7.9.0.RELEASE.jar = 1796398569993
+F:\localRepository\redis\clients\authentication\redis-authx-core\0.2.0\redis-authx-core-0.2.0.jar = 1796398569782
+F:\localRepository\io\netty\netty-common\4.2.20.Final\netty-common-4.2.20.Final.jar = 1795179394474
+F:\localRepository\io\netty\netty-handler\4.2.20.Final\netty-handler-4.2.20.Final.jar = 1795179395596
+F:\localRepository\io\netty\netty-resolver\4.2.20.Final\netty-resolver-4.2.20.Final.jar = 1795179395491
+F:\localRepository\io\netty\netty-buffer\4.2.20.Final\netty-buffer-4.2.20.Final.jar = 1795179394668
+F:\localRepository\io\netty\netty-transport-native-unix-common\4.2.20.Final\netty-transport-native-unix-common-4.2.20.Final.jar = 1795179395816
+F:\localRepository\io\netty\netty-codec-base\4.2.20.Final\netty-codec-base-4.2.20.Final.jar = 1795179394957
+F:\localRepository\io\netty\netty-transport\4.2.20.Final\netty-transport-4.2.20.Final.jar = 1795179394924
+F:\localRepository\io\projectreactor\reactor-core\3.8.7\reactor-core-3.8.7.jar = 1787585568145
+F:\localRepository\io\netty\netty-resolver-dns\4.2.20.Final\netty-resolver-dns-4.2.20.Final.jar = 1795179395432
+F:\localRepository\io\netty\netty-codec-dns\4.2.20.Final\netty-codec-dns-4.2.20.Final.jar = 1795179395732
+F:\localRepository\com\github\ben-manes\caffeine\caffeine\3.3.1\caffeine-3.3.1.jar = 1792324904077
+F:\localRepository\org\jspecify\jspecify\1.0.0\jspecify-1.0.0.jar = 1756027365408
+F:\localRepository\com\google\errorprone\error_prone_annotations\2.52.0\error_prone_annotations-2.52.0.jar = 1796398570437
+F:\localRepository\org\mongodb\mongodb-driver-sync\5.15.0\mongodb-driver-sync-5.15.0.jar = 1795796624895
+F:\localRepository\org\mongodb\bson\5.14.0\bson-5.14.0.jar = 1794227488782
+F:\localRepository\org\mongodb\mongodb-driver-core\5.14.0\mongodb-driver-core-5.14.0.jar = 1794227492677
+F:\localRepository\org\mongodb\bson-record-codec\5.14.0\bson-record-codec-5.14.0.jar = 1794227486312
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\src\main\java = 1796386722196
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\generated-sources\annotations = 1796559300903
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\allclasses-index.html = 1796559304959
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\allpackages-index.html = 1796559304961
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\copy.svg = 1796559305006
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\element-list = 1796559304835
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\help-doc.html = 1796559305004
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\index-all.html = 1796559304992
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\index.html = 1796559304932
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\link.svg = 1796559305006
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\member-search-index.js = 1796559304963
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\module-search-index.js = 1796559304962
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\overview-summary.html = 1796559304998
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\overview-tree.html = 1796559304927
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\package-search-index.js = 1796559304962
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\script.js = 1796559305005
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\search-page.js = 1796559305008
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\search.html = 1796559304995
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\search.js = 1796559305007
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\stylesheet.css = 1796559305005
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\tag-search-index.js = 1796559304964
+D:\workspace\gitee\sagacity-sqltoy\trunk\sqltoy-orm-quarkus\target\reports\apidocs\type-search-index.js = 1796559304963

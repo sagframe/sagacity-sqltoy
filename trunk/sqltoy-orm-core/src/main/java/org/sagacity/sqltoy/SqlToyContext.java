@@ -398,6 +398,11 @@ public class SqlToyContext {
 	private SqlFormater sqlFormater;
 
 	/**
+	 * debug sql 是否 ANSI 语法高亮(默认关闭,需显式开启)
+	 */
+	private boolean sqlHighlight = false;
+
+	/**
 	 * 变更操作型sql空白默认转为null
 	 */
 	private boolean executeSqlBlankToNull = true;
@@ -518,13 +523,30 @@ public class SqlToyContext {
 	 * @throws Exception
 	 */
 	// JVM级静态配置的首个生效标记:多个SqlToyContext(多spring上下文/热部署/测试上下文)共存时,
-	// 后初始化context对静态全局状态的覆写会破坏先初始化context的行为,其中SQL_INJECTION_KEY_WORDS
-	// 被覆写属安全问题,故采取首个生效策略,后续context的同名配置被忽略并告警;destroy不还原(持有者销毁后静态值保持)
+	// 后初始化context对静态全局状态的覆写会破坏先初始化context的行为,其中注入关键字表
+	// 被覆写属安全问题,故采取首个生效策略,后续context的同名配置被忽略并告警;
+	// 持有者 destroy 时释放首占权并还原默认,之后新 context 可再次认领
 	private static final java.util.Set<String> STATIC_STATE_OWNERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+	private static final Object STATIC_STATE_LOCK = new Object();
 	private static final Logger STATIC_LOGGER = LoggerFactory.getLogger(SqlToyContext.class);
 
 	// 本context认领的静态配置key:initialize失败时整体释放,避免首占权被失败的context永久锁死
 	private final java.util.Set<String> claimedStaticStateKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+	// runtimeConstants 包脏标记:仅显式 setter 置位后才认领/投影,避免空配置 context 占坑
+	private boolean fetchSizeDirty;
+	private boolean executeSqlBlankToNullDirty;
+	private boolean realDialectFirstDirty;
+	private boolean defaultPageSizeDirty;
+	private boolean localDateTimeFormatDirty;
+	private boolean localTimeFormatDirty;
+	private boolean defaultStatementTimeoutDirty;
+	private boolean backslashEscapingDirty;
+	private boolean debugDirty;
+	private boolean overTimeSqlHandlerDirty;
+	private boolean printSqlTimeoutMillisDirty;
+	private boolean sqlFormaterDirty;
+	private boolean sqlHighlightDirty;
 
 	/**
 	 * 认领JVM级静态配置项:首个认领者生效,后来者被忽略并告警
@@ -534,8 +556,10 @@ public class SqlToyContext {
 	 * @return true表示当前context获得该配置的设置权
 	 */
 	static boolean claimStaticState(String key, boolean hasNewValue) {
-		if (STATIC_STATE_OWNERS.add(key)) {
-			return true;
+		synchronized (STATIC_STATE_LOCK) {
+			if (STATIC_STATE_OWNERS.add(key)) {
+				return true;
+			}
 		}
 		if (hasNewValue) {
 			STATIC_LOGGER.warn("JVM级静态配置[{}]已由先初始化的SqlToyContext设置,当前SqlToyContext的同名配置被忽略!", key);
@@ -593,12 +617,80 @@ public class SqlToyContext {
 		try {
 			doInitialize();
 		} catch (Exception e) {
-			// 初始化失败时释放本次认领的JVM级静态配置首占权:否则失败的context永久锁死这些配置项,
-			// 同JVM后续上下文(测试套件/热部署重试)即使携带正确配置也无法生效(含安全攸关的注入正则)
-			STATIC_STATE_OWNERS.removeAll(claimedStaticStateKeys);
-			claimedStaticStateKeys.clear();
+			// 初始化失败:不仅释放首占权,还须还原已写入的静态投影——否则注入正则/函数转换等
+			// 脏值残留,后续空 context 无法纠正(与 destroy 持有者释放同口径)
+			releaseOwnedStaticState();
 			throw e;
 		}
+	}
+
+	/**
+	 * 持有者 destroy:还原本 context 认领的 JVM 静态投影并释放首占权。
+	 * 非持有者未进入 claimedStaticStateKeys,不会误伤他人配置。
+	 */
+	private void releaseOwnedStaticState() {
+		synchronized (STATIC_STATE_LOCK) {
+			for (String key : claimedStaticStateKeys) {
+				restoreJvmStaticState(key);
+				STATIC_STATE_OWNERS.remove(key);
+			}
+			claimedStaticStateKeys.clear();
+		}
+	}
+
+	/**
+	 * 按 claim key 还原框架默认静态值(与 doInitialize 写入目标对称)
+	 */
+	private static void restoreJvmStaticState(String key) {
+		if ("functionConverts".equals(key)) {
+			FunctionUtils.clearFunctionConverts();
+		} else if ("keywordSign".equals(key)) {
+			SqlToyConstants.keywordSign = "'";
+		} else if ("distributeIdCacheExpireDays".equals(key)) {
+			SqlToyConstants.distributeIdCacheExpireDays = null;
+		} else if ("distributeIdKeyNamespace".equals(key)) {
+			SqlToyConstants.distributeIdKeyNamespace = null;
+		} else if ("defaultLocale".equals(key)) {
+			SqlToyConstants.defaultLocale = null;
+		} else if ("reservedWords".equals(key)) {
+			ReservedWordsUtil.clear();
+		} else if ("firstBizCodeTrace".equals(key)) {
+			SqlExecuteStat.firstBizCodeTrace = null;
+		} else if ("dialectMap".equals(key)) {
+			DataSourceUtils.dialectMap = new IgnoreKeyCaseMap<String, String>();
+		} else if ("dialectReturnPrimaryColumnCase".equals(key)) {
+			SqlToyConstants.dialectReturnPrimaryColumnCase = new IgnoreKeyCaseMap<String, String>();
+		} else if ("sqlInjectionRegexes".equals(key)) {
+			SqlUtil.restoreDefaultSqlInjectionKeyWords();
+		} else if ("workerAndDataCenterId".equals(key)) {
+			SqlToyConstants.restoreDefaultWorkerAndDataCenterId();
+			org.sagacity.sqltoy.plugins.id.impl.SnowflakeIdGenerator.resetWorker();
+		} else if ("runtimeConstants".equals(key)) {
+			SqlToyConstants.FETCH_SIZE = -1;
+			SqlToyConstants.executeSqlBlankToNull = true;
+			SqlToyConstants.realDialectFirst = false;
+			SqlToyConstants.DEFAULT_PAGE_SIZE = 10;
+			// 与 SqlToyContext 字段默认及「initialize 后生产向后兼容格式」注释对齐,勿还原成 null/auto
+			SqlToyConstants.localDateTimeFormat = "yyyy-MM-dd HH:mm:ss";
+			SqlToyConstants.localTimeFormat = "HH:mm:ss";
+			SqlToyConstants.defaultStatementTimeout = null;
+			SqlToyConstants.backslashEscaping = null;
+			SqlExecuteStat.setDebug(false);
+			SqlExecuteStat.setOverTimeSqlHandler(null);
+			SqlExecuteStat.setPrintSqlTimeoutMillis(8000);
+			SqlExecuteStat.setSqlFormater(null);
+			SqlExecuteStat.setSqlHighlight(false);
+		} else if ("dialectConfig".equals(key)) {
+			// 回滚自定义 overlay,默认 sqltoy-default.properties 保留
+			SqlToyConstants.restoreDialectConfigOverlay();
+		}
+	}
+
+	private boolean hasRuntimeConstantsDirty() {
+		return fetchSizeDirty || executeSqlBlankToNullDirty || realDialectFirstDirty || defaultPageSizeDirty
+				|| localDateTimeFormatDirty || localTimeFormatDirty || defaultStatementTimeoutDirty
+				|| backslashEscapingDirty || debugDirty || overTimeSqlHandlerDirty || printSqlTimeoutMillisDirty
+				|| sqlFormaterDirty || sqlHighlightDirty;
 	}
 
 	private void doInitialize() throws Exception {
@@ -607,10 +699,13 @@ public class SqlToyContext {
 		// startup)
 		org.sagacity.sqltoy.plugins.json.JsonProviders.initAtStartup(jsonProvider);
 		logger.debug("start init sqltoy ..............................");
+		// 默认 properties 与 dialectConfig 首占解耦:未自定义时只保证默认加载一次,不占坑
+		SqlToyConstants.ensureDefaultPropertiesLoaded();
 		// 加载sqltoy的各类参数,如db2是否要增加with
 		// ur等,详见org/sagacity/sqltoy/sqltoy-default.properties
-		if (claimStaticStateOwned("dialectConfig", dialectConfig != null && !dialectConfig.isEmpty())) {
-			SqlToyConstants.loadProperties(dialectConfig);
+		if (dialectConfig != null && !dialectConfig.isEmpty()
+				&& claimStaticStateOwned("dialectConfig", true)) {
+			SqlToyConstants.applyDialectConfigOverlay(dialectConfig);
 		}
 		// update 2026-11-15 JVM级静态配置(functionConverts/keywordSign)延迟到initialize阶段首占生效,
 		// 与dialectConfig等其它JVM级配置同一口径;原先在setter中即时写全局,后配置的上下文会静默覆盖前者
@@ -632,8 +727,8 @@ public class SqlToyContext {
 		if (StringUtil.isNotBlank(defaultLocale) && claimStaticStateOwned("defaultLocale", true)) {
 			SqlToyConstants.defaultLocale = SqlToyConstants.convertLocale(defaultLocale);
 		}
-		// 设置保留字
-		if (claimStaticStateOwned("reservedWords", reservedWords != null && !reservedWords.isEmpty())) {
+		// 设置保留字:仅非空才认领,空配置不得占坑挡住后续真配置
+		if (StringUtil.isNotBlank(reservedWords) && claimStaticStateOwned("reservedWords", true)) {
 			ReservedWordsUtil.put(reservedWords);
 		}
 		// 初始化方言对应的类别代码，避免线程安全
@@ -645,7 +740,9 @@ public class SqlToyContext {
 		if (dialectMap != null && !dialectMap.isEmpty() && claimStaticStateOwned("dialectMap", true)) {
 			DataSourceUtils.dialectMap = dialectMap;
 		}
-		if (dialectReturnPrimaryColumnCase != null && claimStaticStateOwned("dialectReturnPrimaryColumnCase", true)) {
+		// 仅非空 map 才认领:字段默认 new IgnoreKeyCaseMap 永非 null,空 map 不得占坑
+		if (dialectReturnPrimaryColumnCase != null && !dialectReturnPrimaryColumnCase.isEmpty()
+				&& claimStaticStateOwned("dialectReturnPrimaryColumnCase", true)) {
 			SqlToyConstants.dialectReturnPrimaryColumnCase = dialectReturnPrimaryColumnCase;
 		}
 		if (dynamicFecthCacheManager == null) {
@@ -665,14 +762,16 @@ public class SqlToyContext {
 				patterns[index] = Pattern.compile(regex);
 				index++;
 			}
-			SqlUtil.SQL_INJECTION_KEY_WORDS = patterns;
+			SqlUtil.setSqlInjectionKeyWords(patterns);
 		}
 		// 初始化默认dataSource
 		initDefaultDataSource();
-		// 设置workerId和dataCenterId,为使用snowflake主键ID产生算法服务(workerId被后续context覆写会导致ID重复,首个生效)
-		if (claimStaticStateOwned("workerAndDataCenterId",
-				workerId != null || dataCenterId != null || serverId != null)) {
+		// 仅显式配置 worker/dataCenter/serverId 才认领;未配置不占权,雪花路径懒推算
+		if ((workerId != null || dataCenterId != null || serverId != null)
+				&& claimStaticStateOwned("workerAndDataCenterId", true)) {
 			SqlToyConstants.setWorkerAndDataCenterId(workerId, dataCenterId, serverId);
+			// 懒推算可能已缓存旧 idWorker:显式配置写入常量后必须重置,否则撞号
+			org.sagacity.sqltoy.plugins.id.impl.SnowflakeIdGenerator.resetWorker();
 		}
 		// 初始化脚本加载器
 		scriptLoader.initialize(this.debug, delayCheckSeconds, scriptCheckIntervalSeconds, breakWhenSqlRepeat);
@@ -690,8 +789,8 @@ public class SqlToyContext {
 		}
 		// 初始化实体对象管理器(此功能已经无实际意义,已经改为即用即加载而非提前加载)
 		entityManager.initialize(this);
-		// 以下JVM级运行参数整体首个生效,后续context覆写会破坏先初始化context的行为
-		if (claimStaticStateOwned("runtimeConstants", true)) {
+		// JVM级运行参数:仅显式 setter 脏字段才认领整包,空配置 context 不得占坑
+		if (hasRuntimeConstantsDirty() && claimStaticStateOwned("runtimeConstants", true)) {
 			// 设置默认fetchSize
 			SqlToyConstants.FETCH_SIZE = this.fetchSize;
 			SqlToyConstants.executeSqlBlankToNull = this.executeSqlBlankToNull;
@@ -708,6 +807,16 @@ public class SqlToyContext {
 			SqlExecuteStat.setPrintSqlTimeoutMillis(this.printSqlTimeoutMillis);
 			// sql格式化
 			SqlExecuteStat.setSqlFormater(this.sqlFormater);
+			// debug sql ANSI 高亮
+			SqlExecuteStat.setSqlHighlight(this.sqlHighlight);
+		}
+		// 未认领 runtimeConstants 时仍须填上生产默认日期格式(与字段默认/常量注释一致),
+		// 不占首占权,避免裸 initialize 后 localDateTimeFormat 长期停留 null/auto
+		if (SqlToyConstants.localDateTimeFormat == null) {
+			SqlToyConstants.localDateTimeFormat = this.localDateTimeFormat;
+		}
+		if (SqlToyConstants.localTimeFormat == null) {
+			SqlToyConstants.localTimeFormat = this.localTimeFormat;
 		}
 		// 字段加解密实现类初始化
 		if (null != fieldsSecureProvider) {
@@ -937,6 +1046,7 @@ public class SqlToyContext {
 	 */
 	public void setRealDialectFirst(boolean realDialectFirst) {
 		this.realDialectFirst = realDialectFirst;
+		this.realDialectFirstDirty = true;
 		scriptLoader.setRealDialectFirst(realDialectFirst);
 	}
 
@@ -1166,6 +1276,7 @@ public class SqlToyContext {
 	 */
 	public void setDebug(boolean debug) {
 		this.debug = debug;
+		this.debugDirty = true;
 	}
 
 	/**
@@ -1301,6 +1412,7 @@ public class SqlToyContext {
 	 */
 	public void setPrintSqlTimeoutMillis(int printSqlTimeoutMillis) {
 		this.printSqlTimeoutMillis = printSqlTimeoutMillis;
+		this.printSqlTimeoutMillisDirty = true;
 	}
 
 	/**
@@ -1365,8 +1477,9 @@ public class SqlToyContext {
 	}
 
 	/**
-	 * 销毁context持有的资源;JVM级静态配置(dialectMap、注入关键词、workerId等)按首个生效策略
-	 * 不随本方法还原——持有者销毁后静态值保持,后续新context的同名配置依旧被忽略,直至JVM重启
+	 * 销毁context持有的资源;JVM级静态配置(dialectMap、注入关键词、workerId等)按首个生效策略,
+	 * 持有者销毁时释放首占权并还原框架默认,之后新context可再次认领。
+	 * 注意:若同JVM仍有其它存活context依赖这些全局静态,销毁持有者会导致其读到默认值。
 	 */
 	public void destroy() {
 		try {
@@ -1391,6 +1504,9 @@ public class SqlToyContext {
 		} catch (Exception e) {
 			// 清理失败仅记录,不能中断其余资源的销毁
 			logger.error("exception occurred during sqltoy context resource destroy!", e);
+		} finally {
+			// 无论实例资源清理是否异常,持有者都必须释放 JVM 静态首占,避免锁死后续上下文
+			releaseOwnedStaticState();
 		}
 	}
 
@@ -1420,6 +1536,7 @@ public class SqlToyContext {
 	 */
 	public void setFetchSize(int fetchSize) {
 		this.fetchSize = fetchSize;
+		this.fetchSizeDirty = true;
 	}
 
 	public void setDefaultDataSource(DataSource defaultDataSource) {
@@ -1512,6 +1629,7 @@ public class SqlToyContext {
 
 	public void setOverTimeSqlHandler(OverTimeSqlHandler overTimeSqlHandler) {
 		this.overTimeSqlHandler = overTimeSqlHandler;
+		this.overTimeSqlHandlerDirty = true;
 	}
 
 	/**
@@ -1586,6 +1704,7 @@ public class SqlToyContext {
 
 	public void setExecuteSqlBlankToNull(boolean executeSqlBlankToNull) {
 		this.executeSqlBlankToNull = executeSqlBlankToNull;
+		this.executeSqlBlankToNullDirty = true;
 	}
 
 	public Boolean getOverPageToFirst() {
@@ -1617,10 +1736,21 @@ public class SqlToyContext {
 	 */
 	public void setSqlFormater(SqlFormater sqlFormater) {
 		this.sqlFormater = sqlFormater;
+		this.sqlFormaterDirty = true;
+	}
+
+	public boolean isSqlHighlight() {
+		return sqlHighlight;
+	}
+
+	public void setSqlHighlight(boolean sqlHighlight) {
+		this.sqlHighlight = sqlHighlight;
+		this.sqlHighlightDirty = true;
 	}
 
 	public void setDefaultPageSize(int defaultPageSize) {
 		this.defaultPageSize = defaultPageSize;
+		this.defaultPageSizeDirty = true;
 	}
 
 	public boolean isDefaultPageOffset() {
@@ -1661,6 +1791,7 @@ public class SqlToyContext {
 	 */
 	public void setLocalDateTimeFormat(String localDateTimeFormat) {
 		this.localDateTimeFormat = localDateTimeFormat;
+		this.localDateTimeFormatDirty = true;
 	}
 
 	/**
@@ -1668,6 +1799,7 @@ public class SqlToyContext {
 	 */
 	public void setLocalTimeFormat(String localTimeFormat) {
 		this.localTimeFormat = localTimeFormat;
+		this.localTimeFormatDirty = true;
 	}
 
 	/**
@@ -1759,6 +1891,7 @@ public class SqlToyContext {
 
 	public void setDefaultStatementTimeout(Integer defaultStatementTimeout) {
 		this.defaultStatementTimeout = defaultStatementTimeout;
+		this.defaultStatementTimeoutDirty = true;
 	}
 
 	public Boolean getBackslashEscaping() {
@@ -1767,6 +1900,7 @@ public class SqlToyContext {
 
 	public void setBackslashEscaping(Boolean backslashEscaping) {
 		this.backslashEscaping = backslashEscaping;
+		this.backslashEscapingDirty = true;
 	}
 
 	/**
