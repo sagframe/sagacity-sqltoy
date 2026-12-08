@@ -26,6 +26,7 @@ SqlToy is a fusion of JPA-style object CRUD and SQL-first querying — the disti
 | 🚀 Lesson-style quickstart | <https://github.com/sagframe/sqltoy-quickstart> |
 | 🚀 Full-feature demos (showcase: sharding / multi-datasource / NoSQL / masking / tree table / FIFO cache / native) | <https://github.com/sagframe/sqltoy-showcase> |
 | 🚀 Solon demo | <https://github.com/CoCoTeaNet/sqltoy-solon-demo> |
+| ⚡ Quarkus integration (official extension, native support) | [Online docs · Quarkus](https://sagframe.github.io/sqltoy-docs/#/config/quarkus) |
 | 🔌 quickvo code generator (official) | <https://gitee.com/sagacity/maven-quickvo-plugin> |
 | 🔌 sqltoy-plus (Lambda enhancements) | Lambda capability merged into core since 6.0.8 ([Lambda conditions](https://sagframe.github.io/sqltoy-docs/#/en/query/lambda_query)); this repo remains as historical reference: <https://gitee.com/gzghde/sqltoy-plus> |
 | 🔌 Admin system scaffold | <https://github.com/CoCoTeaNet/CyreneAdmin> |
@@ -35,7 +36,7 @@ SqlToy is a fusion of JPA-style object CRUD and SQL-first querying — the disti
 
 QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | [GitHub](https://github.com/sagframe/sagacity-sqltoy) | [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
 
-## 📦 Latest Version 6.0.15
+## 📦 Latest Version 6.0.17
 
 ```xml
 <dependency>
@@ -45,7 +46,17 @@ QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | 
 	<!-- traditional Spring project <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- plain sqltoy only <artifactId>sagacity-sqltoy</artifactId> -->
 	<!-- for jdk8 the corresponding version is: 5.6.100.jre8 (kept in sync with the 6.0.x line; also works with the quickvo-maven-plugin) -->
-	<version>6.0.15</version>
+	<version>6.0.17</version>
+</dependency>
+```
+
+For Quarkus, use the official extension on its own version line (Java 21+; apps depend on the runtime artifact only — deployment is resolved automatically by the Quarkus build toolchain):
+
+```xml
+<dependency>
+	<groupId>com.sagframe</groupId>
+	<artifactId>sagacity-sqltoy-quarkus</artifactId>
+	<version>1.0.1</version>
 </dependency>
 ```
 
@@ -53,7 +64,10 @@ QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | 
 > For the changes when upgrading from 5.6.x to 6.0.x (the `parallQuery→parallelQuery` rename, the changed `DBProfile` signature of the connection callback, package structure adjustments, etc.), see the [6.0 Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0).
 
 > [!TIP]
-> **New in 6.0.15**: [`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/en/introduction/db_migration) — ignore entity-configured schema for cross-database deployments and multi-tenant per-connection schema switching; [`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/en/primarykey/distribute_id_namespace) — namespace the distributed-ID counter keys to isolate same-named tables when apps/databases share one Redis. Off/empty by default; zero upgrade actions.
+> **New in 6.0.16**: [`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/en/introduction/db_migration) — ignore entity-configured schema for cross-database deployments and multi-tenant per-connection schema switching; [`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/en/primarykey/distribute_id_namespace) — namespace the distributed-ID counter keys to isolate same-named tables when apps/databases share one Redis. Off/empty by default; zero upgrade actions.
+
+> [!IMPORTANT]
+> **6.0.17 correctness hardening (upgrade attention)**: `@if` evaluation failures, `cache-arg` cache-miss/matching errors, translate-cache fetch failures, and hot-path calculation/column-slicing failures now **fail fast by default** (throwing exceptions) instead of silently falling back (`cache-arg` offers an optional `tighten` mode; translate cache offers an optional `warn` soft-fail). Mixing `&&`/`||` in `@if` has no fallback switch — verify by actually executing the affected SQL when upgrading. Also new: the **official Quarkus extension** and a **cache-arg inverted index for exact matching** (order-of-magnitude faster large-dictionary queries). See the [combined 6.0.16/6.0.17 announcement](announce-6.0.16-6.0.17.md).
 
 ## ✨ Features
 
@@ -65,7 +79,7 @@ QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | 
 | Cross-database | 25 dialects (incl. SAP HANA, HighGo), automatic function replacement, virtual-table macro @virtualTable(), multi-dialect sqlId, multi-database adaptation verification, entity-schema ignoring for database switching |
 | Enterprise-grade | Database & table sharding, multi-tenancy, data permission and privilege-escalation validation, data masking with encryption/decryption, data version control, SQL interception, slow SQL handling, distributed-ID key namespace (shared-Redis isolation) |
 | NoSQL | Elasticsearch (sql / json dual mode), MongoDB (query / aggregation + Cache Translate) |
-| Engineering | quickvo code generation, autoDDL automatic table creation, debug hot reload, GraalVM AOT, Spring Boot / Spring / Solon / plain Java |
+| Engineering | quickvo code generation, autoDDL automatic table creation, debug hot reload, GraalVM AOT, Spring Boot / Spring / Solon / **Quarkus** / plain Java |
 
 <details>
 <summary><b>Feature details</b></summary>
