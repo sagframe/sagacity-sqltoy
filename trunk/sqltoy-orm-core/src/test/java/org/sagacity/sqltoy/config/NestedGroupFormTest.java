@@ -29,7 +29,7 @@ public class NestedGroupFormTest {
 		for (int i = 0; i < values.length && i < args.length; i++) {
 			args[i] = values[i];
 		}
-		SqlToyResult r = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql), names, args);
+		SqlToyResult r = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql, false), names, args);
 		return norm(r.getSql());
 	}
 

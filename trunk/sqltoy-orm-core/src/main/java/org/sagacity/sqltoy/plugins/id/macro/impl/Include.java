@@ -6,6 +6,7 @@ import org.sagacity.sqltoy.SqlToyConstants;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.plugins.id.macro.AbstractMacro;
 import org.sagacity.sqltoy.utils.BeanUtil;
+import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils.Dialect;
 import org.sagacity.sqltoy.utils.StringUtil;
 
@@ -20,6 +21,30 @@ import org.sagacity.sqltoy.utils.StringUtil;
  * @version v1.0,Date:2023-02-01
  */
 public class Include extends AbstractMacro {
+
+	/** 框架支持的方言名(含 postgres/mssql 等别名):用于判断 include sqlId 是否存在方言变体 */
+	private static final String[] DIALECTS = DataSourceUtils.DBNameTypeMap.keySet().toArray(new String[0]);
+
+	/** 线程内标记:本次 include 展开是否命中了方言变体/存在方言变体 */
+	private static final ThreadLocal<Boolean> DIALECT_SENSITIVE = new ThreadLocal<Boolean>();
+
+	/**
+	 * loader 展开前开启方言敏感性跟踪。
+	 */
+	public static void beginDialectSensitiveTracking() {
+		DIALECT_SENSITIVE.set(Boolean.FALSE);
+	}
+
+	/**
+	 * loader 展开后结束跟踪。
+	 *
+	 * @return true 表示本次 include 展开存在方言变体(当前命中或已存在其它方言变体)
+	 */
+	public static boolean endDialectSensitiveTracking() {
+		boolean sensitive = Boolean.TRUE.equals(DIALECT_SENSITIVE.get());
+		DIALECT_SENSITIVE.remove();
+		return sensitive;
+	}
 
 	@Override
 	public String execute(String[] params, Map<String, Object> keyValues, Object paramValues, String preSql,
@@ -110,9 +135,30 @@ public class Include extends AbstractMacro {
 				}
 			}
 		}
+		// base 条目按旧逻辑在变体查找之后获取:热加载与查询并发时尽量返回最新配置
+		SqlToyConfig base = (SqlToyConfig) sqlCache.get(sqlId);
 		if (result == null) {
-			result = (SqlToyConfig) sqlCache.get(sqlId);
+			result = base;
+		}
+		// 当前命中方言变体,或该 sqlId 存在任一其它方言变体,都不能把父 SQL 展开结果按单一 key 回写
+		// 仅 loader 开启跟踪时记录,避免直接使用 include 宏时留下 ThreadLocal
+		if (DIALECT_SENSITIVE.get() != null && (result != base || hasDialectVariant(sqlCache, sqlId))) {
+			DIALECT_SENSITIVE.set(Boolean.TRUE);
 		}
 		return result;
+	}
+
+	/**
+	 * 判断被 include 的 sqlId 是否存在 {@code sqlId_dialect} 或 {@code dialect_sqlId} 变体。
+	 * 仅检查框架已知方言名,避免把普通复合 sqlId 误判为变体;未知自定义方言不在支持范围。
+	 */
+	private static boolean hasDialectVariant(Map<String, Object> sqlCache, String sqlId) {
+		for (String dialect : DIALECTS) {
+			if (sqlCache.containsKey(sqlId.concat("_").concat(dialect))
+					|| sqlCache.containsKey(dialect.concat("_").concat(sqlId))) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

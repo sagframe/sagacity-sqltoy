@@ -142,6 +142,27 @@ public class DataSourceUtilsDialectTest {
 	}
 
 	@Test
+	public void getDBTypeResolvesPostgresAlias() {
+		// 补入 DBNameTypeMap 后,按名称取 dbType 须正确识别 postgres 别名,且不影响规范名与反向映射
+		DataSourceUtils.initialize();
+		// postgres/pgsql 别名归 postgresql 家族(与 mssql→sqlserver 同口径)
+		assertEquals(DataSourceUtils.DBType.POSTGRESQL, DataSourceUtils.getDBType("postgres"));
+		assertEquals(DataSourceUtils.DBType.POSTGRESQL, DataSourceUtils.getDBType("POSTGRES"), "大小写规整后仍识别");
+		assertEquals(DataSourceUtils.DBType.POSTGRESQL, DataSourceUtils.getDBType("pgsql"));
+		assertEquals(DataSourceUtils.DBType.POSTGRESQL, DataSourceUtils.getDBType("PGSQL"));
+		// 规范名/版本名不受影响
+		assertEquals(DataSourceUtils.DBType.POSTGRESQL, DataSourceUtils.getDBType("postgresql"));
+		assertEquals(DataSourceUtils.DBType.POSTGRESQL14, DataSourceUtils.getDBType("postgresql14"));
+		assertEquals(DataSourceUtils.DBType.SQLSERVER, DataSourceUtils.getDBType("mssql"));
+		assertEquals(DataSourceUtils.DBType.SQLSERVER, DataSourceUtils.getDBType("sqlserver"));
+		// 反向 dbType→方言名走显式switch,仍返回规范名,不因新增别名漂移
+		assertEquals(DataSourceUtils.Dialect.POSTGRESQL, DataSourceUtils.getDialect(DataSourceUtils.DBType.POSTGRESQL));
+		assertEquals(DataSourceUtils.Dialect.SQLSERVER, DataSourceUtils.getDialect(DataSourceUtils.DBType.SQLSERVER));
+		// 未知名仍 UNDEFINE
+		assertEquals(DataSourceUtils.DBType.UNDEFINE, DataSourceUtils.getDBType("nosuchdb"));
+	}
+
+	@Test
 	public void kingbaseUrlSchemaPriorityOverProductName() throws Exception {
 		// 金仓驱动为PG系魔改,个别版本/兼容模式getDatabaseProductName伪装PostgreSQL,
 		// URL特征jdbc:kingbase8:须优先纠正为kingbase(与openGauss伪装PostgreSQL同构场景);

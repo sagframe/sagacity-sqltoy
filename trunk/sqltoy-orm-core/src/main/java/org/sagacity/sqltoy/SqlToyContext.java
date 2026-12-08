@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import javax.sql.DataSource;
 
 import org.sagacity.sqltoy.config.EntityManager;
+import org.sagacity.sqltoy.config.ProcessSqlStructureCache;
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.SqlScriptLoader;
 import org.sagacity.sqltoy.config.model.ElasticEndpoint;
@@ -1573,6 +1574,8 @@ public class SqlToyContext {
 			// 清理失败仅记录,不能中断其余资源的销毁
 			logger.error("exception occurred during sqltoy context resource destroy!", e);
 		} finally {
+			// processSql 结构缓存为 JVM 静态表;销毁时清空,避免热更新/多 context 残留旧 SQL 键
+			ProcessSqlStructureCache.clear();
 			// 无论实例资源清理是否异常,持有者都必须释放 JVM 静态首占,避免锁死后续上下文
 			releaseOwnedStaticState();
 		}

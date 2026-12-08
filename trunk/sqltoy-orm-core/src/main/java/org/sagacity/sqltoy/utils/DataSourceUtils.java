@@ -85,6 +85,9 @@ public class DataSourceUtils {
 
 		// 9.5+ 开始
 		public final static String POSTGRESQL = "postgresql";
+		// postgresql 的常用别名(与 mssql 之于 sqlserver 同口径):用于方言识别与 include 变体命名兼容
+		public final static String POSTGRES = "postgres";
+		public final static String PGSQL = "pgsql";
 		// public final static String POSTGRESQL15 = "postgresql15";
 		public final static String POSTGRESQL14 = "postgresql14";
 		public final static String GREENPLUM = "greenplum";
@@ -211,6 +214,10 @@ public class DataSourceUtils {
 		DBNameTypeMap.put(Dialect.MARIADB, DBType.MYSQL);
 		DBNameTypeMap.put(Dialect.INNOSQL, DBType.MYSQL);
 		DBNameTypeMap.put(Dialect.POSTGRESQL, DBType.POSTGRESQL);
+		// postgres/pgsql 别名归 postgresql 家族(与 mssql→sqlserver、mariadb→mysql 同口径),
+		// 使 getDBType("postgres"/"pgsql") 可识别,且 include 方言变体判定(DIALECTS)天然覆盖 frag_postgres/frag_pgsql 命名
+		DBNameTypeMap.put(Dialect.POSTGRES, DBType.POSTGRESQL);
+		DBNameTypeMap.put(Dialect.PGSQL, DBType.POSTGRESQL);
 		// DBNameTypeMap.put(Dialect.POSTGRESQL15, DBType.POSTGRESQL15);
 		DBNameTypeMap.put(Dialect.POSTGRESQL14, DBType.POSTGRESQL14);
 		DBNameTypeMap.put(Dialect.GREENPLUM, DBType.POSTGRESQL);

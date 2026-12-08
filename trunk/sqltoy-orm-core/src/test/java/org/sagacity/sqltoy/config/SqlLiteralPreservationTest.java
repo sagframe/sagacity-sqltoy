@@ -26,46 +26,55 @@ public class SqlLiteralPreservationTest {
 		return config.getSql(null);
 	}
 
+	// 与框架解析链路一致:单参/两参同语义,这里显式用两参表达反斜杠转义开关(见 SqlClearMarkSemanticsTest)
+	private static String clearMark(String sql) {
+		return SqlUtil.clearMark(sql, false);
+	}
+
+	private static String clearMark(String sql, boolean backslashEscape) {
+		return SqlUtil.clearMark(sql, backslashEscape);
+	}
+
 	@Test
 	public void blockCommentMarkerInsideLiteralPreserved() {
 		String sql = "select '/* not comment */' as x from t";
-		assertEquals(sql, SqlUtil.clearMark(sql));
+		assertEquals(sql, clearMark(sql));
 		assertTrue(parse(sql, "mysql").contains("'/* not comment */'"), "parseSqlToyConfig 不得删除字面量:");
-		assertTrue(SqlUtil.clearMark("select 'a/*b*/c' as x from t").contains("'a/*b*/c'"));
+		assertTrue(clearMark("select 'a/*b*/c' as x from t").contains("'a/*b*/c'"));
 	}
 
 	@Test
 	public void htmlCommentMarkerInsideLiteralPreserved() {
 		String sql = "select '<!-- not comment -->' as x from t";
-		assertEquals(sql, SqlUtil.clearMark(sql));
+		assertEquals(sql, clearMark(sql));
 		assertTrue(parse(sql, "mysql").contains("'<!-- not comment -->'"));
 	}
 
 	@Test
 	public void doubledQuoteAndCommentMarkerPreserved() {
 		String sql = "select 'it''s /* ok */' as x from t";
-		assertTrue(SqlUtil.clearMark(sql).contains("'it''s /* ok */'"));
+		assertTrue(clearMark(sql).contains("'it''s /* ok */'"));
 		assertTrue(parse(sql, "mysql").contains("'it''s /* ok */'"));
 	}
 
 	@Test
 	public void lineCommentMarkerInsideLiteralPreserved() {
 		String sql = "select '-- not comment' as x from t";
-		assertTrue(SqlUtil.clearMark(sql).contains("'-- not comment'"));
+		assertTrue(clearMark(sql).contains("'-- not comment'"));
 		assertTrue(parse(sql, "mysql").contains("'-- not comment'"));
 	}
 
 	@Test
 	public void multilineLiteralPreserved() {
 		String sql = "select 'line1\n  line2' as x from t";
-		assertTrue(SqlUtil.clearMark(sql).contains("'line1\n  line2'"));
+		assertTrue(clearMark(sql).contains("'line1\n  line2'"));
 		assertTrue(parse(sql, "mysql").contains("'line1\n  line2'"), "parseSqlToyConfig 不得压缩字面量内空白");
 	}
 
 	@Test
 	public void lineStartingWithDashDashInsideLiteralPreserved() {
 		String sql = "select 'line1\n-- literal line\nline2' as x from t";
-		assertTrue(SqlUtil.clearMark(sql).contains("'line1\n-- literal line\nline2'"));
+		assertTrue(clearMark(sql).contains("'line1\n-- literal line\nline2'"));
 		assertTrue(parse(sql, "mysql").contains("'line1\n-- literal line\nline2'"));
 	}
 
@@ -78,7 +87,7 @@ public class SqlLiteralPreservationTest {
 	@Test
 	public void mysqlBackslashEscapedQuoteKeepsLiteral() {
 		String sql = "select 'a\\'b /* c */' as x from t";
-		String cleared = SqlUtil.clearMark(sql, true);
+		String cleared = clearMark(sql, true);
 		assertTrue(cleared.contains("'a\\'b /* c */'"), "mysql反斜杠转义时字面量应完整保留: " + cleared);
 		assertTrue(parse(sql, "mysql").contains("'a\\'b /* c */'"));
 	}
@@ -86,26 +95,26 @@ public class SqlLiteralPreservationTest {
 	@Test
 	public void postgresDollarQuotedStringPreserved() {
 		String sql = "select $$/* not comment */$$ as x, $tag_1$line1\n  line2$tag_1$ as y from t";
-		String cleared = SqlUtil.clearMark(sql);
+		String cleared = clearMark(sql);
 		assertTrue(cleared.contains("$$/* not comment */$$"), "美元引用内容不应被当注释: " + cleared);
 		assertTrue(cleared.contains("$tag_1$line1\n  line2$tag_1$"));
 		assertTrue(parse(sql, "postgresql").contains("$$/* not comment */$$"));
 		assertTrue(parse(sql, "postgresql").contains("$tag_1$line1\n  line2$tag_1$"));
 		// 普通$1参数不能被误判为美元引用
-		assertEquals("select $1", SqlUtil.clearMark("select $1"));
+		assertEquals("select $1", clearMark("select $1"));
 	}
 
 	@Test
 	public void postgresEscapeStringPreserved() {
 		String sql = "select E'a\\'b /* not comment */' as x from t";
-		assertTrue(SqlUtil.clearMark(sql).contains("E'a\\'b /* not comment */'"));
+		assertTrue(clearMark(sql).contains("E'a\\'b /* not comment */'"));
 		assertTrue(parse(sql, "postgresql").contains("E'a\\'b /* not comment */'"));
 	}
 
 	@Test
 	public void oracleQQuotePreserved() {
 		String sql = "select q'[it's /* not comment */]' as x, q'{a--b}' as y, q'!a/*b*/!' as z from dual";
-		String cleared = SqlUtil.clearMark(sql);
+		String cleared = clearMark(sql);
 		assertTrue(cleared.contains("q'[it's /* not comment */]'"), "q-quote内嵌单引号不应提前闭合: " + cleared);
 		assertTrue(cleared.contains("q'{a--b}'"));
 		assertTrue(cleared.contains("q'!a/*b*/!'"));
@@ -122,7 +131,7 @@ public class SqlLiteralPreservationTest {
 	@Test
 	public void multipleCommentsAndLiterals() {
 		String sql = "select '/*a*/' as x /* real */, '--b' as y -- real\nfrom t";
-		String cleared = SqlUtil.clearMark(sql);
+		String cleared = clearMark(sql);
 		assertTrue(cleared.contains("'/*a*/'"));
 		assertTrue(cleared.contains("'--b'"));
 		assertFalse(cleared.contains("real"));
@@ -134,29 +143,29 @@ public class SqlLiteralPreservationTest {
 
 	@Test
 	public void commentsAdjacentToTokens() {
-		assertEquals("select a b from t", SqlUtil.clearMistyChars(SqlUtil.clearMark("select a/*c*/b from t"), " "));
-		assertEquals("select a from t", SqlUtil.clearMistyChars(SqlUtil.clearMark("select a--c\nfrom t"), " "));
-		assertEquals("select 1 +2", SqlUtil.clearMistyChars(SqlUtil.clearMark("select 1<!--c-->+2"), " "));
+		assertEquals("select a b from t", SqlUtil.clearMistyChars(clearMark("select a/*c*/b from t"), " "));
+		assertEquals("select a from t", SqlUtil.clearMistyChars(clearMark("select a--c\nfrom t"), " "));
+		assertEquals("select 1 +2", SqlUtil.clearMistyChars(clearMark("select 1<!--c-->+2"), " "));
 	}
 
 	@Test
 	public void crlfAndCrLineComments() {
 		assertEquals("select a from t",
-				SqlUtil.clearMistyChars(SqlUtil.clearMark("select a -- c\r\nfrom t"), " "));
-		assertEquals("select a from t", SqlUtil.clearMistyChars(SqlUtil.clearMark("select a -- c\rfrom t"), " "));
+				SqlUtil.clearMistyChars(clearMark("select a -- c\r\nfrom t"), " "));
+		assertEquals("select a from t", SqlUtil.clearMistyChars(clearMark("select a -- c\rfrom t"), " "));
 	}
 
 	@Test
 	public void escapedIdentifierQuotes() {
-		assertEquals("select \"a\"\"/*b*/\" from t", SqlUtil.clearMark("select \"a\"\"/*b*/\" from t"));
-		assertEquals("select `a``/*b*/` from t", SqlUtil.clearMark("select `a``/*b*/` from t"));
-		assertEquals("select [a]]/*b*/] from t", SqlUtil.clearMark("select [a]]/*b*/] from t"));
+		assertEquals("select \"a\"\"/*b*/\" from t", clearMark("select \"a\"\"/*b*/\" from t"));
+		assertEquals("select `a``/*b*/` from t", clearMark("select `a``/*b*/` from t"));
+		assertEquals("select [a]]/*b*/] from t", clearMark("select [a]]/*b*/] from t"));
 	}
 
 	@Test
 	public void qQuoteDelimiters() {
 		String sql = "select q'<a/*b*/>' as a, q'(a--b)' as b, q'[a]b]' as c from dual";
-		String cleared = SqlUtil.clearMark(sql);
+		String cleared = clearMark(sql);
 		assertTrue(cleared.contains("q'<a/*b*/>'"));
 		assertTrue(cleared.contains("q'(a--b)'"));
 		assertTrue(cleared.contains("q'[a]b]'"));
@@ -164,26 +173,26 @@ public class SqlLiteralPreservationTest {
 
 	@Test
 	public void dollarQuoteEdges() {
-		assertEquals("select $$$$", SqlUtil.clearMark("select $$$$"));
+		assertEquals("select $$$$", clearMark("select $$$$"));
 		String sql = "select $tag$con$tent$tag$, $$a/*b*/$$ from t";
-		String cleared = SqlUtil.clearMark(sql);
+		String cleared = clearMark(sql);
 		assertTrue(cleared.contains("$tag$con$tent$tag$"));
 		assertTrue(cleared.contains("$$a/*b*/$$"));
 		// 未闭合不是合法美元引用,原样保留
-		assertEquals("select $tag$abc", SqlUtil.clearMark("select $tag$abc"));
+		assertEquals("select $tag$abc", clearMark("select $tag$abc"));
 	}
 
 	@Test
 	public void unclosedQuotesKept() {
-		assertEquals("select 'abc", SqlUtil.clearMark("select 'abc"));
-		assertEquals("select \"abc", SqlUtil.clearMark("select \"abc"));
-		assertEquals("select [abc", SqlUtil.clearMark("select [abc"));
+		assertEquals("select 'abc", clearMark("select 'abc"));
+		assertEquals("select \"abc", clearMark("select \"abc"));
+		assertEquals("select [abc", clearMark("select [abc"));
 	}
 
 	@Test
 	public void trailingSeparatorsAfterComments() {
-		assertEquals("select 1", SqlUtil.clearMark("select 1; -- c"));
-		assertEquals("select 1", SqlUtil.clearMark("select 1, /* c */"));
+		assertEquals("select 1", clearMark("select 1; -- c"));
+		assertEquals("select 1", clearMark("select 1, /* c */"));
 	}
 
 	@Test
@@ -206,7 +215,7 @@ public class SqlLiteralPreservationTest {
 	@Test
 	public void executableCommentPreserved() {
 		String sql = "select /*!40101 SET NAMES utf8 */ 1";
-		assertTrue(SqlUtil.clearMark(sql).contains("/*!40101 SET NAMES utf8 */"));
+		assertTrue(clearMark(sql).contains("/*!40101 SET NAMES utf8 */"));
 	}
 
 	@Test
@@ -215,11 +224,11 @@ public class SqlLiteralPreservationTest {
 				"[/*c*/]", "$$/*c*/$$", "$tag$/*c*/$tag$", "q'[/*c*/]'", "q'{--c}'", "q'</*c*/>'" };
 		for (String literal : literals) {
 			String sql = "select " + literal + " as x from t";
-			assertEquals(sql, SqlUtil.clearMark(sql), "clearMark 破坏字面量: " + literal);
+			assertEquals(sql, clearMark(sql), "clearMark 破坏字面量: " + literal);
 			assertTrue(SqlUtil.clearMistyChars(sql, " ").contains(literal), "clearMistyChars 破坏字面量: " + literal);
 			assertTrue(parse(sql, "mysql").contains(literal), "parseSqlToyConfig 破坏字面量: " + literal);
-			String cleared = SqlUtil.clearMark(sql);
-			assertEquals(cleared, SqlUtil.clearMark(cleared), "clearMark 应幂等: " + literal);
+			String cleared = clearMark(sql);
+			assertEquals(cleared, clearMark(cleared), "clearMark 应幂等: " + literal);
 			String misty = SqlUtil.clearMistyChars(sql, " ");
 			assertEquals(misty, SqlUtil.clearMistyChars(misty, " "), "clearMistyChars 应幂等: " + literal);
 		}
@@ -227,15 +236,15 @@ public class SqlLiteralPreservationTest {
 
 	@Test
 	public void realCommentsStillRemoved() {
-		assertFalse(SqlUtil.clearMark("select 'a' /* real comment */ from t").contains("real comment"));
-		assertFalse(SqlUtil.clearMark("select 'a' from t -- real comment").contains("real comment"));
+		assertFalse(clearMark("select 'a' /* real comment */ from t").contains("real comment"));
+		assertFalse(clearMark("select 'a' from t -- real comment").contains("real comment"));
 		assertFalse(parse("select 'a' /* real comment */ from t", "mysql").contains("real comment"));
 	}
 
 	@Test
 	public void apostropheInsideCommentDoesNotEatFollowingSql() {
 		String sql = "select a -- don't touch\nfrom t";
-		String normalized = SqlUtil.clearMistyChars(SqlUtil.clearMark(sql), " ");
+		String normalized = SqlUtil.clearMistyChars(clearMark(sql), " ");
 		assertEquals("select a from t", normalized);
 		assertFalse(normalized.contains("don't"));
 	}
@@ -243,22 +252,22 @@ public class SqlLiteralPreservationTest {
 	@Test
 	public void hintCommentStillPreserved() {
 		String sql = "select /*+ index(t) */ '/* literal */' from t";
-		String cleared = SqlUtil.clearMark(sql);
+		String cleared = clearMark(sql);
 		assertTrue(cleared.contains("/*+ index(t) */"), "hint 应保留: " + cleared);
 		assertTrue(cleared.contains("'/* literal */'"));
 	}
 
 	@Test
 	public void quotedIdentifiersPreserveCommentMarkers() {
-		assertEquals("select \"a/*b*/c\" from t", SqlUtil.clearMark("select \"a/*b*/c\" from t"));
-		assertEquals("select `a/*b*/c` from t", SqlUtil.clearMark("select `a/*b*/c` from t"));
-		assertEquals("select [a/*b*/c] from t", SqlUtil.clearMark("select [a/*b*/c] from t"));
+		assertEquals("select \"a/*b*/c\" from t", clearMark("select \"a/*b*/c\" from t"));
+		assertEquals("select `a/*b*/c` from t", clearMark("select `a/*b*/c` from t"));
+		assertEquals("select [a/*b*/c] from t", clearMark("select [a/*b*/c] from t"));
 	}
 
 	@Test
 	public void unclosedCommentsKeptForLoudFailure() {
-		assertTrue(SqlUtil.clearMark("select 1 /* unclosed").contains("/* unclosed"));
-		assertTrue(SqlUtil.clearMark("select 1 <!-- unclosed").contains("<!-- unclosed"));
+		assertTrue(clearMark("select 1 /* unclosed").contains("/* unclosed"));
+		assertTrue(clearMark("select 1 <!-- unclosed").contains("<!-- unclosed"));
 	}
 
 	@Test

@@ -241,7 +241,7 @@ public class MacroIfLogicTest {
 	@Test
 	public void testMixedAndOrWithEmptyCollectionThrows() {
 		String sql = SqlUtil.clearMark("select * from t where 1=1 "
-				+ "#[@if(:status==1 && :status==2 || :status==3) and name=:name]");
+				+ "#[@if(:status==1 && :status==2 || :status==3) and name=:name]", false);
 		assertThrows(IllegalArgumentException.class,
 				() -> SqlConfigParseUtils.processSql(sql, new String[] { "status", "name" },
 						new Object[] { new ArrayList<>(), "tom" }));
@@ -250,7 +250,7 @@ public class MacroIfLogicTest {
 	// 求值失败时解析/执行阶段直接抛异常,不得静默剔除或保留片段
 	@Test
 	public void testEvalFailureThrowsInsteadOfDroppingSegment() {
-		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(:status==1 && :type==2 || :flag==3) and name=:name]");
+		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(:status==1 && :type==2 || :flag==3) and name=:name]", false);
 		assertThrows(IllegalArgumentException.class, () -> SqlConfigParseUtils.processSql(sql,
 				new String[] { "status", "type", "flag", "name" }, new Object[] { 1, 2, 3, "tom" }));
 	}
@@ -322,7 +322,7 @@ public class MacroIfLogicTest {
 	@Test
 	public void testCodeLiteralIfSegmentSurvivesSqlParse() {
 		String sql = SqlUtil
-				.clearMark("select * from t where 1=1 #[@if(:deptCode=='HR-01') and dept_code=:deptCode]");
+				.clearMark("select * from t where 1=1 #[@if(:deptCode=='HR-01') and dept_code=:deptCode]", false);
 		SqlToyResult kept = SqlConfigParseUtils.processSql(sql, new String[] { "deptCode" },
 				new Object[] { "HR-01" });
 		assertTrue(kept.getSql().contains("dept_code"), "编码字面量 @if 成立时片段须保留: " + kept.getSql());
@@ -358,7 +358,7 @@ public class MacroIfLogicTest {
 	/** F2 端到端:数字开头编码 @if 片段成立保留、不成立剔除,不抛异常。 */
 	@Test
 	public void testNumericLeadingCodeLiteralEndToEnd() {
-		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(:unit=='1-A') and unit=:unit]");
+		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(:unit=='1-A') and unit=:unit]", false);
 		SqlToyResult kept = SqlConfigParseUtils.processSql(sql, new String[] { "unit" }, new Object[] { "1-A" });
 		assertTrue(kept.getSql().contains("unit"), "数字开头编码 @if 成立时片段须保留: " + kept.getSql());
 		SqlToyResult dropped = SqlConfigParseUtils.processSql(sql, new String[] { "unit" }, new Object[] { "1-B" });

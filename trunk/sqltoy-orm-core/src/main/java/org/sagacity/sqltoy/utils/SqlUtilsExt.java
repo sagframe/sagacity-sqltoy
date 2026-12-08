@@ -277,7 +277,11 @@ public class SqlUtilsExt {
 	 * @return
 	 */
 	public static String markOriginalSql(String originalSql) {
-		return SqlToyConstants.MARK_ORIGINAL_START.concat(originalSql).concat(SqlToyConstants.MARK_ORIGINAL_END);
+		// update 2026-12-08 原始sql尾部为行注释时补换行:否则结束标记以及随后追加的limit/top/随机子句
+		// 会被--吞掉(旁路new SqlToyConfig(id, rawSql)不经过clearMark时存在该风险);仅补空白,不改变语义
+		String tail = "\n".equals(SqlUtil.sqlTailSeparator(originalSql)) ? "\n" : "";
+		return SqlToyConstants.MARK_ORIGINAL_START.concat(originalSql).concat(tail)
+				.concat(SqlToyConstants.MARK_ORIGINAL_END);
 	}
 
 	/**

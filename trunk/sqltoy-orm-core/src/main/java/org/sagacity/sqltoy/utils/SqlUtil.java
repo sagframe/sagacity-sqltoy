@@ -1858,6 +1858,12 @@ public class SqlUtil {
 	}
 
 	/**
+	 * #[...]段内递归剔除注释的最大嵌套深度:正常sql仅1~2层;超深嵌套按原文保留段内容,
+	 * 避免递归导致StackOverflowError
+	 */
+	private static final int MAX_DYNAMIC_SEGMENT_DEPTH = 64;
+
+	/**
 	 * 剔除sql中的注释(提供三种形态的注释剔除)
 	 * 
 	 * @param sql 原始sql语句，空白时原样返回
@@ -1875,6 +1881,18 @@ public class SqlUtil {
 	 * @return 剔除注释后的sql
 	 */
 	public static String clearMark(String sql, boolean backslashEscape) {
+		return clearMark(sql, backslashEscape, 0);
+	}
+
+	/**
+	 * @description clearMark的递归实现:depth限制#[...]段的递归层级,防止异常/恶意深层嵌套
+	 *              导致StackOverflowError(clearMark在配置加载与每次解析都会执行)
+	 * @param sql             原始sql
+	 * @param backslashEscape true时单引号内的\'为转义(mysql系)
+	 * @param depth           当前#[...]段递归深度
+	 * @return 剔除注释后的sql
+	 */
+	private static String clearMark(String sql, boolean backslashEscape, int depth) {
 		if (StringUtil.isBlank(sql)) {
 			return sql;
 		}
@@ -1886,6 +1904,12 @@ public class SqlUtil {
 			// PostgreSQL E'...'转义字符串:反斜杠转义优先于方言开关
 			if ((c == 'E' || c == 'e') && i + 1 < n && sql.charAt(i + 1) == '\'') {
 				int end = findQuotedEnd(sql, i + 1, '\'', true, false);
+				// 未闭合不整段保留:按普通字符继续,保证其后的注释仍被剔除
+				if (isUnclosedMark(sql, end, n, '\'')) {
+					out.append(c);
+					i++;
+					continue;
+				}
 				out.append(sql, i, end);
 				i = end;
 				continue;
@@ -1911,13 +1935,43 @@ public class SqlUtil {
 			// 字符串/标识符整体原样保留,内部注释标记不参与注释剔除
 			if (c == '\'' || c == '"' || c == '`') {
 				int end = findQuotedEnd(sql, i, c, backslashEscape, false);
+				// 未闭合不整段保留:按普通字符继续,保证其后的注释仍被剔除(非法sql交数据库报错)
+				if (isUnclosedMark(sql, end, n, c)) {
+					out.append(c);
+					i++;
+					continue;
+				}
 				out.append(sql, i, end);
 				i = end;
 				continue;
 			}
 			if (c == '[') {
-				int end = findQuotedEnd(sql, i, ']', false, true);
-				out.append(sql, i, end);
+				// update 2026-12-08 #[...]动态sql段按"["/"]"成对定位(与SqlConfigParseUtils.processNullConditions
+				// 的口径一致):段内允许[:ids[i]]循环下标写法,按首个"]"截断会在"[i]"处提前收尾,
+				// 将其后find_in_set(':ids[i]',..)的闭合引号误当字符串起点,导致后续注释不再剔除;
+				// 非#[]场景维持sqlserver方括号标识符(]]转义)处理
+				boolean pseudoSegment = i > 0 && sql.charAt(i - 1) == '#';
+				int end = pseudoSegment ? findPseudoSegmentEnd(sql, i) : findQuotedEnd(sql, i, ']', false, true);
+				if (isUnclosedMark(sql, end, n, ']')) {
+					out.append(c);
+					i++;
+					continue;
+				}
+				if (pseudoSegment) {
+					// 段内按同一套规则剔除注释:段内是宏DSL,注释不属于sql文本;递归只处理段内容,
+					// 行注释到段内容末尾即止,不会吃掉段尾的"]"(较旧实现直接按标记剔更安全),
+					// 段内字符串参数里的--/块注释仍按字面量保留
+					out.append('[');
+					if (depth < MAX_DYNAMIC_SEGMENT_DEPTH) {
+						out.append(clearMark(sql.substring(i + 1, end - 1), backslashEscape, depth + 1));
+					} else {
+						// 超深嵌套(非正常写法):段内容原文保留,仅终止递归以避免StackOverflowError
+						out.append(sql, i + 1, end - 1);
+					}
+					out.append(']');
+				} else {
+					out.append(sql, i, end);
+				}
 				i = end;
 				continue;
 			}
@@ -1932,23 +1986,20 @@ public class SqlUtil {
 			}
 			// /*+*&#47;与/*!*&#47;为oracle hint/mysql可执行注释,保留
 			if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
-				if (i + 2 < n && (sql.charAt(i + 2) == '+' || sql.charAt(i + 2) == '!')) {
-					int end = sql.indexOf("*/", i + 2);
-					if (end == -1) {
-						out.append(sql, i, n);
-						break;
-					}
-					out.append(sql, i, end + 2);
-					i = end + 2;
-					continue;
-				}
+				boolean executableComment = i + 2 < n && (sql.charAt(i + 2) == '+' || sql.charAt(i + 2) == '!');
 				int end = sql.indexOf("*/", i + 2);
 				if (end == -1) {
-					// 未闭合块注释不静默删除,保留原样交数据库报错
-					out.append(sql, i, n);
-					break;
+					// 未闭合块注释:保留起始标记,按普通字符继续,保证其后的注释仍被剔除
+					out.append(sql, i, i + 2);
+					i += 2;
+					continue;
 				}
-				out.append(BLANK);
+				if (executableComment) {
+					// oracle hint / mysql可执行注释整体保留
+					out.append(sql, i, end + 2);
+				} else {
+					out.append(BLANK);
+				}
 				i = end + 2;
 				continue;
 			}
@@ -1957,8 +2008,10 @@ public class SqlUtil {
 					&& sql.charAt(i + 3) == '-') {
 				int end = sql.indexOf("-->", i + 4);
 				if (end == -1) {
-					out.append(sql, i, n);
-					break;
+					// 未闭合html注释:保留起始标记,按普通字符继续,保证其后的注释仍被剔除
+					out.append(sql, i, i + 4);
+					i += 4;
+					continue;
 				}
 				out.append(BLANK);
 				i = end + 3;
@@ -1976,6 +2029,101 @@ public class SqlUtil {
 			end--;
 		}
 		return out.substring(0, end);
+	}
+
+	/**
+	 * @description 估算向sql尾部追加子句(limit/offset、top、随机、原始sql结束标记等)前所需的分隔符:
+	 *              末行存在未被引号/方括号包裹的--行注释时返回"\n",避免追加内容被行注释吞掉
+	 *              (典型:旁路new SqlToyConfig(id, rawSql)未经过clearMark);其余情况返回" ",
+	 *              与历史拼接文本保持一致。只影响空白,不改变sql语义
+	 * @param sql 已拼装的sql
+	 * @return "\n" 或 " "
+	 */
+	public static String sqlTailSeparator(String sql) {
+		if (sql == null || sql.isEmpty()) {
+			return " ";
+		}
+		int n = sql.length();
+		// 只看最后一行(以\n切分,单独的\r按行内字符处理:多补一个换行无害,漏判行注释才会出问题)
+		int start = sql.lastIndexOf('\n') + 1;
+		char quote = 0;
+		boolean bracket = false;
+		boolean block = false;
+		for (int i = start; i < n; i++) {
+			char c = sql.charAt(i);
+			if (quote != 0) {
+				if (c == quote) {
+					if (i + 1 < n && sql.charAt(i + 1) == quote) {
+						i++;
+					} else {
+						quote = 0;
+					}
+				}
+				continue;
+			}
+			if (block) {
+				if (c == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
+					block = false;
+					i++;
+				}
+				continue;
+			}
+			if (bracket) {
+				if (c == ']') {
+					if (i + 1 < n && sql.charAt(i + 1) == ']') {
+						i++;
+					} else {
+						bracket = false;
+					}
+				}
+				continue;
+			}
+			if (c == '\'' || c == '"' || c == '`') {
+				quote = c;
+				continue;
+			}
+			if (c == '[') {
+				bracket = true;
+				continue;
+			}
+			// 块注释内部的--、行标记等不参与判断(如sqltoy_original_mark_end自身的--)
+			if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+				block = true;
+				i++;
+				continue;
+			}
+			// 末行出现行注释标记,追加到同一行的内容都会被吞掉
+			if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+				return "\n";
+			}
+		}
+		return " ";
+	}
+
+	/**
+	 * @description 定位"#["动态sql段的结束位置:按"["和"]"成对扫描(与SqlConfigParseUtils.processNullConditions
+	 *              定位#[]段所用StringUtil.getSymMarkIndex同口径),段内允许[:ids[i]]这类循环下标写法,
+	 *              不能按首个"]"截断
+	 * @param sql   原始sql
+	 * @param start "["所在下标
+	 * @return 配对"]"之后的下标,未配对返回sql长度
+	 */
+	private static int findPseudoSegmentEnd(String sql, int start) {
+		int close = StringUtil.getSymMarkIndex("[", "]", sql, start);
+		return close < 0 ? sql.length() : close + 1;
+	}
+
+	/**
+	 * @description 判断引号/方括号/动态段是否未闭合:findQuotedEnd、findPseudoSegmentEnd 未闭合时返回sql长度,
+	 *              恰好闭合于串尾时同样返回长度,故以尾字符是否为对应闭合符区分
+	 * @param sql   原始sql
+	 * @param end   查找返回的下标
+	 * @param n     sql长度
+	 * @param close 对应闭合符
+	 * @return true表示未闭合
+	 */
+	private static boolean isUnclosedMark(String sql, int end, int n, char close) {
+		return end >= n && (n == 0 || sql.charAt(n - 1) != close);
 	}
 
 	/**
@@ -2869,8 +3017,8 @@ public class SqlUtil {
 	public static void executeBatchSql(Connection conn, String sqlContent, Integer batchSize, Boolean autoCommit)
 			throws Exception {
 		String splitSign = DataSourceUtils.getDatabaseSqlSplitSign(conn);
-		// 剔除sql中的注释
-		sqlContent = SqlUtil.clearMark(sqlContent);
+		// 剔除sql中的注释(显式指定标准SQL反斜杠语义)
+		sqlContent = SqlUtil.clearMark(sqlContent, false);
 		if (DataSourceUtils.SQLSERVER_SPLIT_SIGN.equals(splitSign)) {
 			sqlContent = clearMistyChars(sqlContent, BLANK);
 		}
@@ -3634,7 +3782,10 @@ public class SqlUtil {
 				continue;
 			}
 			if (c == '[') {
-				int end = findQuotedEnd(source, i, ']', false, true);
+				// update 2026-12-08 与clearMark同口径:#[...]动态段按"["/"]"成对定位,
+				// 避免段内[:ids[i]]的"]"提前收尾后把引号误当字符串起点、后续结构空白不再压缩
+				int end = (i > 0 && source.charAt(i - 1) == '#') ? findPseudoSegmentEnd(source, i)
+						: findQuotedEnd(source, i, ']', false, true);
 				out.append(source, i, end);
 				i = end;
 				outsideWsStart = -1;

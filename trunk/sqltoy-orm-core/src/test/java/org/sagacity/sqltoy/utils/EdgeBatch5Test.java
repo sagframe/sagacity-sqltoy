@@ -25,18 +25,18 @@ public class EdgeBatch5Test {
 
 	private static SqlToyResult processIf(String expr, Object bizDate) {
 		// 参考框架既有测试格式:SqlUtil.clearMark + paramsNamed/values数组传参
-		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]");
+		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]", false);
 		return SqlConfigParseUtils.processSql(sql, new String[] { "bizDate" }, new Object[] { bizDate });
 	}
 
 	private static SqlToyResult processIf(String expr, String[] names, Object[] values) {
-		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]");
+		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]", false);
 		return SqlConfigParseUtils.processSql(sql, names, values);
 	}
 
 	private static SqlToyResult processIfDateType(String expr, Object bizDate) {
 		// 日期类型比较:参数直接传Date对象,MacroIfLogic按compareValueObj instanceof Date走time分支
-		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]");
+		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]", false);
 		return SqlConfigParseUtils.processSql(sql, new String[] { "bizDate" }, new Object[] { bizDate });
 	}
 

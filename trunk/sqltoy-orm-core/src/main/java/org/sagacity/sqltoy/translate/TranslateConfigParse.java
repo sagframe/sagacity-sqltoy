@@ -222,8 +222,9 @@ public class TranslateConfigParse {
 									}
 									sqlId = "s_trans_cache_" + fileIndex + "_0" + index;
 									isShowSql = StringUtil.matches(sql, SqlToyConstants.NOT_PRINT_REGEX);
+									// 翻译sql与主sql解析同口径:显式指定标准SQL反斜杠语义
 									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId,
-											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql), " "));
+											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, false), " "));
 									sqlToyConfig.setShowSql(!isShowSql);
 									sqlToyConfig.setParamsName(
 											SqlConfigParseUtils.getSqlParamsName(sqlToyConfig.getSql(null), true));
@@ -324,8 +325,9 @@ public class TranslateConfigParse {
 										sql = StringUtil.trim(elt.getTextContent());
 									}
 									isShowSql = StringUtil.matches(sql, SqlToyConstants.NOT_PRINT_REGEX);
+									// 翻译sql与主sql解析同口径:显式指定标准SQL反斜杠语义
 									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId,
-											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql), " "));
+											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, false), " "));
 									sqlToyConfig.setShowSql(!isShowSql);
 									sqlToyConfig.setParamsName(
 											SqlConfigParseUtils.getSqlParamsName(sqlToyConfig.getSql(null), true));

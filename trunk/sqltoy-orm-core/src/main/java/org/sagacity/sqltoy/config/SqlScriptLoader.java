@@ -321,8 +321,8 @@ public class SqlScriptLoader {
 				String sql = result.getSql();
 				boolean isParamInclude = StringUtil.matches(sql, SqlToyConstants.INCLUDE_PARAM_PATTERN);
 				// 复制一份，避免直接修改sql缓存中的模型
-				// @include(:param)模式sql随参数变化必须每次clone;@include(sqlId)模式展开结果固定,
-				// clone解析后按命中的缓存key原子替换回去,同样只解析一次,且消除直接改写共享实例的并发撕裂
+				// @include(:param)模式sql随参数变化必须每次clone;@include(sqlId)仅当被include的sqlId
+				// 不存在方言变体时展开结果才固定,可按命中key原子回写(否则保留原始配置,按查询方言重展开)
 				String hitKey = getHitCacheKey(result, sqlKey, realDialect);
 				String originalDialect = result.getDialect();
 				result = result.clone();
@@ -335,7 +335,14 @@ public class SqlScriptLoader {
 					sql = result.getFastPreSql(null).concat(" @fast(").concat(result.getFastSql(null)).concat(") ")
 							.concat(result.getFastTailSql(null));
 				}
-				sql = MacroUtils.replaceMacros(sql, (Map) sqlCache, paramValues, false, macros, dialect);
+				// include 片段若存在方言变体,展开结果不能回写单一父 key(否则首个查询方言冻结后续方言)
+				boolean includeDialectSensitive = false;
+				Include.beginDialectSensitiveTracking();
+				try {
+					sql = MacroUtils.replaceMacros(sql, (Map) sqlCache, paramValues, false, macros, dialect);
+				} finally {
+					includeDialectSensitive = Include.endDialectSensitiveTracking();
+				}
 				// 重新解析sql内容:用原始dialect解析,保持base sql与启动解析一致的通用形态,
 				// 避免首次查询方言的函数转换结果被固化进缓存(其他方言查询时产生错误SQL)
 				SqlToyConfig tmpConfig = SqlConfigParseUtils.parseSqlToyConfig(sql, originalDialect, sqlType);
@@ -349,13 +356,20 @@ public class SqlScriptLoader {
 				result.setSql(tmpConfig.getSql());
 				result.setParamsName(tmpConfig.getParamsName());
 				if (countSql != null && StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN)) {
-					countSql = MacroUtils.replaceMacros(countSql, (Map) sqlCache, paramValues, false, macros, dialect);
+					Include.beginDialectSensitiveTracking();
+					try {
+						countSql = MacroUtils.replaceMacros(countSql, (Map) sqlCache, paramValues, false, macros,
+								dialect);
+					} finally {
+						includeDialectSensitive = includeDialectSensitive
+								|| Include.endDialectSensitiveTracking();
+					}
 					// countSql同样保持通用形态,查询时通过getCountSql(dialect)按方言惰性转换并缓存
 					result.setCountSql(countSql);
 				}
 				// 2023-8-19 增加了@include(:scriptName) 模式，每次都是动态的
-				// 完全是@include(sqlId)模式，下次无需再进行sql拼装，提升性能
-				if (!isParamInclude) {
+				// 完全是@include(sqlId)模式且 include 不存在方言变体时，下次无需再进行sql拼装，提升性能
+				if (!isParamInclude && !includeDialectSensitive) {
 					result.setHasIncludeSql(false);
 					// 按实际命中的缓存key(sqlId或其方言变体)原子替换,保持只解析一次的语义
 					sqlCache.put(hitKey, result);
@@ -370,11 +384,18 @@ public class SqlScriptLoader {
 			if (result == null) {
 				boolean hasInclude = StringUtil.matches(sqlKey, SqlToyConstants.INCLUDE_PATTERN);
 				boolean isParamInclude = false;
+				boolean includeDialectSensitive = false;
 				// 替换include的实际sql
 				if (hasInclude) {
 					isParamInclude = StringUtil.matches(sqlKey, SqlToyConstants.INCLUDE_PARAM_PATTERN);
-					String sql = MacroUtils.replaceMacros(sqlKey, (Map) sqlCache, paramValues, false, macros, dialect);
-					result = SqlConfigParseUtils.parseSqlToyConfig(sql, realDialect, sqlType);
+					Include.beginDialectSensitiveTracking();
+					try {
+						String sql = MacroUtils.replaceMacros(sqlKey, (Map) sqlCache, paramValues, false, macros,
+								dialect);
+						result = SqlConfigParseUtils.parseSqlToyConfig(sql, realDialect, sqlType);
+					} finally {
+						includeDialectSensitive = Include.endDialectSensitiveTracking();
+					}
 				} else {
 					result = SqlConfigParseUtils.parseSqlToyConfig(sqlKey, realDialect, sqlType);
 				}
@@ -383,11 +404,11 @@ public class SqlScriptLoader {
 					result.addFilter(new ParamFilterModel("blank", new String[] { "*" }));
 				}
 				// 限制数量的原因是存在部分代码中的sql会拼接条件参数值，导致不同的sql无限增加
-				// 非@include(:paramName)模式才可以缓存
+				// 非@include(:paramName)模式且 include 不存在方言变体时才可以缓存
 				// update 2026-11-10 超限改putBounded回收约1/4后继续写入:原size()<max守卫在写满后
 				// 永久停缓存,动态拼接SQL每次全量重新parseSqlToyConfig(性能断崖,第三处同款);
 				// 配置<=0保留旧语义(关闭缓存),避免putBounded"<=0不限制"造成无界增长
-				if (!isParamInclude && SqlToyConstants.getMaxCodeSqlCount() > 0) {
+				if (!isParamInclude && !includeDialectSensitive && SqlToyConstants.getMaxCodeSqlCount() > 0) {
 					CollectionUtil.putBounded(codeSqlCache, codeSqlKey, result, SqlToyConstants.getMaxCodeSqlCount());
 				}
 			}
@@ -496,6 +517,9 @@ public class SqlScriptLoader {
 		return hitKey;
 	}
 
+	/**
+	 * 取出 sqlId 对应的配置(原始配置,不保证 include 已展开)。
+	 */
 	public SqlToyConfig getSqlToyConfig(String sqlId) {
 		if (sqlId == null) {
 			return null;

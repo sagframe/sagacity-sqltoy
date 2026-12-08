@@ -421,7 +421,7 @@ public class SqlConfigParseUtilsTest {
 //		SqlToyResult result = SqlConfigParseUtils.processSql(sql, new String[] { "flag", "status" },
 //				new Object[] { "1", null });
 //		System.err.println(JSON.toJSONString(result));
-		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql),
+		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql, false),
 				new String[] { "flag", "flag1", "status", "flagValue", "flagValue1" },
 				new Object[] { false, "3", 1, "5", "2" });
 		System.err.println(JSON.toJSONString(result));
@@ -435,7 +435,7 @@ public class SqlConfigParseUtilsTest {
 				#[@elseif(:flag==2) and name like :name]
 				#[@else and orderType=:orderType]
 				""";
-		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql),
+		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql, false),
 				new String[] { "flag", "status", "name", "orderType", "saleType" },
 				new Object[] { 2, 1, "陈", "SALE", null });
 		System.err.println(JSON.toJSONString(result));
@@ -453,7 +453,7 @@ public class SqlConfigParseUtilsTest {
 				#[@elseif(:flag==2) and name like :name]
 				#[@else and orderType=:orderType]
 				""";
-		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql),
+		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql, false),
 				new String[] { "flag", "status", "name", "orderType", "saleType", "operateType" },
 				new Object[] { 1, 1, "张", "SALE", null, 1 });
 		System.err.println(JSON.toJSONString(result));
@@ -471,7 +471,7 @@ public class SqlConfigParseUtilsTest {
 				#[@elseif(:flag==2) and name like :name]
 				#[@else and orderType=:orderType]
 				""";
-		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql),
+		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql, false),
 				new String[] { "flag", "status", "name", "orderType", "saleType", "operateType" },
 				new Object[] { 1, 1, "张", "SALE", null, 1 });
 		System.err.println(JSON.toJSONString(result));
@@ -490,7 +490,7 @@ public class SqlConfigParseUtilsTest {
 				#[@if(:tenantId==4) and tenant=1]
 				#[@elseif(:tenantId==3) and tenant=3]
 				""";
-		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql),
+		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql, false),
 				new String[] { "flag", "status", "name", "orderType", "saleType", "operateType", "tenantId" },
 				new Object[] { 1, 1, "张", "SALE", null, 4, 3 });
 		System.err.println(JSON.toJSONString(result));
@@ -533,7 +533,7 @@ public class SqlConfigParseUtilsTest {
 				#[@elseif(:flag==2) and name like :name]
 				#[@else and orderType=:orderType]
 				""";
-		sql = SqlUtil.clearMark(sql);
+		sql = SqlUtil.clearMark(sql, false);
 		System.err.println("#[@if(:flag==1) index=" + sql.indexOf("#[@if(:flag==1)"));
 		System.err.println("A=" + sql.lastIndexOf("A"));
 		// System.err.println(StringUtil.getSymMarkReverseIndex("#[", "]", sql,
@@ -560,7 +560,7 @@ public class SqlConfigParseUtilsTest {
 				#[@else and status in (1,2)]
 
 				""";
-		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql),
+		SqlToyResult result = SqlConfigParseUtils.processSql(SqlUtil.clearMark(sql, false),
 				new String[] { "flag", "status", "type" }, new Object[] { 1, null, null });
 		System.err.println(JSON.toJSONString(result));
 	}

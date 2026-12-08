@@ -121,6 +121,17 @@ public class SqlConfigParseUtils {
 	public final static String BLANK_START_REGEX = "(?i)^\\@blank\\s*\\(\\s*\\?\\s*\\)";
 	public final static Pattern BLANK_PATTERN = Pattern.compile(BLANK_REGEX);
 	public final static Pattern BLANK_START_PATTERN = Pattern.compile(BLANK_START_REGEX);
+	/** 命名参数 SQL 中 @blank(:name) 形态,用于判断是否可走结构缓存 */
+	private final static Pattern NAMED_BLANK_PATTERN = Pattern.compile("(?i)\\@blank\\s*\\(\\s*\\:");
+	/** @if/@elseif/@else 依赖具体值,不可仅按 presence 缓存结构 */
+	private final static Pattern IF_LOGIC_EXCLUDE_PATTERN = Pattern.compile("(?i)\\@(if|elseif|else)\\b");
+	/** @loop 常把元素内联进 SQL,同 size 异值会错命中;一律不走结构缓存 */
+	private final static Pattern LOOP_EXCLUDE_PATTERN = Pattern.compile("(?i)\\@(?:secure-)?loop(?:-full)?\\b");
+	/**
+	 * {@code #[… is :x]} / {@code is not :x} 的裁剪语义与普通 presence 二分不一致(null 保留、空集合剔除;
+	 * Boolean 保留、其它 PRESENT 剔除)。保守策略:一律不走结构缓存,避免同签名错命中。
+	 */
+	private final static Pattern IS_PREDICATE_EXCLUDE_PATTERN = Pattern.compile("(?i)\\bis\\s+(not\\s+)?:");
 	public final static String VALUE_REGEX = "(?i)\\@value\\s*\\(\\s*(\\?|null)\\s*\\)";
 	public final static Pattern VALUE_PATTERN = Pattern.compile(VALUE_REGEX);
 	// update 2026-10-15 @joinFields 宏名定位:与@value同位置处理(命名参数已转成?之后),
@@ -342,9 +353,26 @@ public class SqlConfigParseUtils {
 		SqlToyResult sqlToyResult = new SqlToyResult();
 		// 是否:paramName 形式的参数模式
 		boolean isNamedArgs = StringUtil.matches(queryStr, SqlToyConstants.SQL_NAMED_PATTERN);
+		// 反斜杠转义约定影响字面量掩码与命名参数提取(processNamedParamsQuery),是结构段输入之一。
+		// dialect为null/UNDEFINE时该约定取自运行上下文(全局开关/线程档案/线程DBType),必须参与结构键,
+		// 否则同一SQL在mysql系与标准SQL上下文切换时会错命中(见ProcessSqlStructureCache)。
+		boolean backslashEscape = isBackslashEscapeDialect(resolveDbType(dialect));
 		SqlParamsModel sqlParam;
 		// 将sql中的问号临时先替换成特殊字符
 		String questionMark = "#sqltoy_qsmark_placeholder#";
+		boolean structureCacheable = isNamedArgs && isStructureCacheable(queryStr);
+		String structureCacheKey = null;
+		if (structureCacheable && ProcessSqlStructureCache.isEnabled()) {
+			structureCacheKey = buildStructureCacheKey(queryStr, paramsNamed, paramsValue, dialect, backslashEscape);
+			ProcessSqlStructureCache.Entry cached = ProcessSqlStructureCache.get(structureCacheKey);
+			if (cached != null) {
+				sqlToyResult = cached.toResult(paramsNamed, paramsValue);
+				applyValueSensitivePhases(sqlToyResult, dialect);
+				restoreQuestionMarks(sqlToyResult, isNamedArgs, questionMark);
+				return sqlToyResult;
+			}
+		}
+		List<String> structureParamNames = null;
 		if (isNamedArgs) {
 			// update 2026-9-8 单字符?的字面量替换与正则replaceAll语义等价,免每次编译Pattern
 			String sql = queryStr.replace(ARG_NAME, questionMark);
@@ -367,11 +395,10 @@ public class SqlConfigParseUtils {
 					}
 				}
 			}
-			sqlParam = processNamedParamsQuery(sql, isBackslashEscapeDialect(resolveDbType(dialect)));
+			sqlParam = processNamedParamsQuery(sql, backslashEscape);
 		} else {
 			// 将sql中的??符号替换成特殊字符,?? 符号在json场景下有特殊含义
 			String sql = queryStr.replace(ARG_DBL_NAME, DBL_QUESTMARK);
-			boolean backslashEscape = isBackslashEscapeDialect(resolveDbType(dialect));
 			// 字面量内的?替换为占位符(参数位的?保留),规避字面量?干扰#[]/in(?)/null替换等阶段的参数对位
 			sql = escapeQuestionMarkInLiterals(sql, backslashEscape);
 			int paramCnt = countArgMarks(sql);
@@ -384,38 +411,61 @@ public class SqlConfigParseUtils {
 		sqlToyResult.setSql(sqlParam.getSql());
 		// 参数和参数值进行匹配
 		sqlToyResult.setParamsValue(matchNamedParam(sqlParam.getParamsName(), paramsNamed, paramsValue));
+		if (structureCacheKey != null && sqlParam.getParamsName() != null) {
+			structureParamNames = new ArrayList<String>(Arrays.asList(sqlParam.getParamsName()));
+		}
 		// 剔除查询条件为null的sql语句和对应的参数
-		processNullConditions(sqlToyResult);
+		processNullConditions(sqlToyResult, structureParamNames);
 		// 替换@blank(?)为空白,增强sql组织能力
-		processBlank(sqlToyResult);
-		// 检查 like 对应参数部分，如果参数中不存在%符合则自动两边增加%(同时转义_和%等特殊字符)
+		processBlank(sqlToyResult, structureParamNames);
+		if (structureCacheKey != null && structureParamNames != null) {
+			ProcessSqlStructureCache.put(structureCacheKey, new ProcessSqlStructureCache.Entry(sqlToyResult.getSql(),
+					structureParamNames.toArray(new String[structureParamNames.size()])));
+		}
+		applyValueSensitivePhases(sqlToyResult, dialect);
+		restoreQuestionMarks(sqlToyResult, isNamedArgs, questionMark);
+		return sqlToyResult;
+	}
+
+	/**
+	 * 值敏感段:like / @value / @joinFields / @split / in / null 替换。结构缓存命中后仍须每请求执行。
+	 */
+	private static void applyValueSensitivePhases(SqlToyResult sqlToyResult, String dialect) {
 		processLike(sqlToyResult, dialect);
-		// update 2024-12-12 将@value(?) 参数值中不含?的提前完成处理
 		processValue(sqlToyResult, dialect, true);
-		// update 2026-10-15 @joinFields
-		// 与@value同位置处理:必须在processSplit/processIn/replaceNull之前,
-		// 否则它占用的那个?会被这些环节误当作in参数或null参数处理,导致参数错位
 		processJoinFields(sqlToyResult, dialect);
 		processSplit(sqlToyResult);
-		// in 处理策略2012-7-10 进行了修改，提供参数preparedStatement.setObject()机制，并同时兼容
-		// 用具体数据替换 in (?)中问号的处理机制
 		processIn(sqlToyResult);
-		// 参数为null的处理策略(用null直接代替变量)
 		replaceNull(sqlToyResult, 0);
-		// update 2021-4-29 放在最后，避免参数值中存在?号
-		// 替换@value(?) 为参数对应的数值
 		processValue(sqlToyResult, dialect, false);
-		// 将特殊字符替换回问号
+	}
+
+	private static void restoreQuestionMarks(SqlToyResult sqlToyResult, boolean isNamedArgs, String questionMark) {
 		if (isNamedArgs) {
 			sqlToyResult.setSql(sqlToyResult.getSql().replace(questionMark, ARG_NAME));
 		} else {
-			// 将代表json中的?? 符号换回
 			sqlToyResult.setSql(sqlToyResult.getSql().replace(DBL_QUESTMARK, ARG_DBL_NAME));
-			// update 2026-9-8 恢复字面量内的?占位符,字面量内容保真(replaceAll改replace,
-			// 占位符为纯字面量,免每次编译Pattern)
 			sqlToyResult.setSql(sqlToyResult.getSql().replace(LITERAL_QSMARK_PLACEHOLDER, ARG_NAME));
 		}
-		return sqlToyResult;
+	}
+
+	private static boolean isStructureCacheable(String queryStr) {
+		if (StringUtil.isBlank(queryStr)) {
+			return false;
+		}
+		// @if/@loop 随具体值变结构; is/:param 与 presence 二分语义不一致——一律不缓存
+		if (IF_LOGIC_EXCLUDE_PATTERN.matcher(queryStr).find() || LOOP_EXCLUDE_PATTERN.matcher(queryStr).find()
+				|| IS_PREDICATE_EXCLUDE_PATTERN.matcher(queryStr).find()) {
+			return false;
+		}
+		return queryStr.indexOf(SQL_PSEUDO_START_MARK) != -1 || NAMED_BLANK_PATTERN.matcher(queryStr).find();
+	}
+
+	private static String buildStructureCacheKey(String queryStr, String[] paramsNamed, Object[] paramsValue,
+			String dialect, boolean backslashEscape) {
+		// 可缓存子集已排除 @loop,无需再附 size;签名仅编码 presence + dialect + 反斜杠转义约定
+		String sig = ProcessSqlPresence.signature(paramsNamed, paramsValue, null, dialect);
+		return queryStr + '\u0001' + sig + '|' + (backslashEscape ? '1' : '0');
 	}
 
 	/**
@@ -742,6 +792,10 @@ public class SqlConfigParseUtils {
 	 * @param sqlToyResult
 	 */
 	private static void processNullConditions(SqlToyResult sqlToyResult) {
+		processNullConditions(sqlToyResult, null);
+	}
+
+	private static void processNullConditions(SqlToyResult sqlToyResult, List<String> paramNamesList) {
 		String queryStr = sqlToyResult.getSql();
 		int pseudoMarkStart = queryStr.indexOf(SQL_PSEUDO_START_MARK);
 		if (pseudoMarkStart == -1) {
@@ -806,8 +860,8 @@ public class SqlConfigParseUtils {
 				isEndWithAndOr = StringUtil.matches(markContentSql, SqlToyConstants.AND_OR_END);
 				paramCnt = countArgMarks(markContentSql);
 				markContentSql = (paramCnt == 0) ? BLANK
-						: processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList, preParamCnt, paramCnt,
-								true);
+						: processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList, paramNamesList,
+								preParamCnt, paramCnt, true);
 			} else {
 				isDynamicSql = isDynamicSql(markContentSql, SQL_PSEUDO_START_MARK, SQL_PSEUDO_END_MARK);
 				// #[sqlPart] 中sqlPart里面没有#[]
@@ -815,8 +869,8 @@ public class SqlConfigParseUtils {
 					isEndWithAndOr = StringUtil.matches(markContentSql, SqlToyConstants.AND_OR_END);
 					paramCnt = countArgMarks(markContentSql);
 					// 判断sqlPart中参数是否为null，决定是否剔除sqlPart
-					markContentSql = processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList, preParamCnt,
-							paramCnt, true);
+					markContentSql = processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList,
+							paramNamesList, preParamCnt, paramCnt, true);
 				} else {
 					// sqlPart中存在#[],剔除掉所有#[],再判断剩余sql中是否有动态参数
 					String clearSymMarkStr = StringUtil.clearSymMarkContent(markContentSql, SQL_PSEUDO_START_MARK,
@@ -996,6 +1050,11 @@ public class SqlConfigParseUtils {
 	 */
 	public static String processMarkContent(String markContentSql, Pattern namedPattern, List paramValuesList,
 			int preParamCnt, int paramCnt, boolean sqlMode) {
+		return processMarkContent(markContentSql, namedPattern, paramValuesList, null, preParamCnt, paramCnt, sqlMode);
+	}
+
+	public static String processMarkContent(String markContentSql, Pattern namedPattern, List paramValuesList,
+			List paramNamesList, int preParamCnt, int paramCnt, boolean sqlMode) {
 		String resultStr = markContentSql;
 		int beginIndex = 0;
 		int endIndex = 0;
@@ -1026,7 +1085,11 @@ public class SqlConfigParseUtils {
 				// sql中剔除最后部分的#[]内容
 				resultStr = BLANK;
 				for (int k = paramCnt; k > 0; k--) {
-					paramValuesList.remove(k + preParamCnt - 1);
+					int removeIndex = k + preParamCnt - 1;
+					paramValuesList.remove(removeIndex);
+					if (paramNamesList != null && removeIndex < paramNamesList.size()) {
+						paramNamesList.remove(removeIndex);
+					}
 				}
 				break;
 			}
@@ -1040,6 +1103,10 @@ public class SqlConfigParseUtils {
 	 * @param sqlToyResult
 	 */
 	private static void processBlank(SqlToyResult sqlToyResult) {
+		processBlank(sqlToyResult, null);
+	}
+
+	private static void processBlank(SqlToyResult sqlToyResult, List<String> paramNamesList) {
 		if (null == sqlToyResult.getParamsValue() || sqlToyResult.getParamsValue().length == 0) {
 			return;
 		}
@@ -1056,7 +1123,11 @@ public class SqlConfigParseUtils {
 			index = m.start();
 			paramCnt = countArgMarks(queryStr, index);
 			// 剔除参数@blank(?) 对应的参数值
-			paramValueList.remove(paramCnt - blankCnt);
+			int removeIndex = paramCnt - blankCnt;
+			paramValueList.remove(removeIndex);
+			if (paramNamesList != null && removeIndex < paramNamesList.size()) {
+				paramNamesList.remove(removeIndex);
+			}
 			blankCnt++;
 		}
 		if (blankCnt > 0) {
