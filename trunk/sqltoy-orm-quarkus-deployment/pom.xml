@@ -4,7 +4,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>1.0.1</version>
+	<version>1.0.2</version>
 	<name>sagacity-sqltoy-quarkus-deployment</name>
 	<artifactId>sagacity-sqltoy-quarkus-deployment</artifactId>
 	<description>sqltoy quarkus extension deployment: build steps (entity discovery, native reflection/resources)</description>

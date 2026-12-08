@@ -29,7 +29,6 @@ import org.sagacity.sqltoy.quarkus.QuarkusConnectionFactory;
 import org.sagacity.sqltoy.quarkus.QuarkusDataSourceResolver;
 import org.sagacity.sqltoy.quarkus.SqlToyBuildTimeConfig;
 import org.sagacity.sqltoy.quarkus.SqlToyBuildTimeInfo;
-import org.sagacity.sqltoy.quarkus.SqlToyRecorder;
 import org.sagacity.sqltoy.dao.LightDao;
 import org.sagacity.sqltoy.dao.SqlToyDao;
 import org.sagacity.sqltoy.dao.SqlToyLazyDao;
@@ -40,10 +39,9 @@ import org.slf4j.LoggerFactory;
 
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
+import io.quarkus.core.deployment.service.ServiceRegistrar;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
-import io.quarkus.deployment.annotations.ExecutionTime;
-import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.NativeImageEnableAllCharsetsBuildItem;
@@ -154,18 +152,23 @@ class SqlToyProcessor {
 	}
 
 	/**
-	 * 把构建期收集结果录制为运行期 CDI bean(RUNTIME_INIT: SqlToyContext 构建时注入使用)
+	 * 把构建期收集结果产出为运行期 CDI bean(SqlToyContext 构建时注入使用)。
+	 * 采用 Quarkus 4.0 起的 ServiceRegistrar 服务模型(替代已弃用的 @Recorder/RuntimeValue):
+	 * onStart lambda 捕获构建期 String 清单并录制进运行期字节码,serviceValue 直接由服务产出 bean。
 	 */
 	@BuildStep
-	@Record(ExecutionTime.RUNTIME_INIT)
-	SyntheticBeanBuildItem buildTimeInfoBean(SqlToyRecorder recorder, SqlToyEntityBuildItem entities,
+	SyntheticBeanBuildItem buildTimeInfoBean(ServiceRegistrar reg, SqlToyEntityBuildItem entities,
 			SqlToyNativeResourcesBuildItem resources) {
+		List<String> entityClassNames = entities.getEntityClassNames();
+		List<String> sqlXmlResources = resources.getSqlXmlResources();
+		List<String> translateConfigResources = resources.getTranslateConfigResources();
+		reg.forService(SqlToyBuildTimeInfo.class)
+				.onStart(ctx -> new SqlToyBuildTimeInfo(entityClassNames, sqlXmlResources, translateConfigResources));
 		return SyntheticBeanBuildItem.configure(SqlToyBuildTimeInfo.class)
 				.types(SqlToyBuildTimeInfo.class)
 				.scope(Singleton.class)
 				.setRuntimeInit()
-				.runtimeValue(recorder.createBuildTimeInfo(entities.getEntityClassNames(),
-						resources.getSqlXmlResources(), resources.getTranslateConfigResources()))
+				.serviceValue(SqlToyBuildTimeInfo.class)
 				.done();
 	}
 

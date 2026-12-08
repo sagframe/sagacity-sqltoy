@@ -4,15 +4,15 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>1.0.1</version>
+	<version>1.0.2</version>
 	<name>sagacity-sqltoy-quarkus</name>
 	<artifactId>sagacity-sqltoy-quarkus</artifactId>
 	<description>sqltoy quarkus extension runtime (CDI/ArC + Agroal + Narayana)</description>
 	<url>https://github.com/sagframe/sagacity-sqltoy</url>
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<!-- 依赖的 sqltoy 核心版本(quarkus 扩展自身独立版本 1.0.1,不复用 project.version) -->
-		<sqltoy.version>6.0.17</sqltoy.version>
+		<!-- 依赖的 sqltoy 核心版本(quarkus 扩展自身独立版本 1.0.2,不复用 project.version) -->
+		<sqltoy.version>6.0.18</sqltoy.version>
 		<!-- 编译基线 Quarkus 4.0.1 / Java 21:模块要求运行环境 Java 21+(Quarkus 4.x 基线);
 		     3.x LTS(Java 17)如需支持,后续以独立基线评估 -->
 		<quarkus.version>4.0.1</quarkus.version>
