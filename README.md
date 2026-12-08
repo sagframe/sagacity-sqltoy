@@ -861,6 +861,21 @@ public class StaffInfoVO extends AbstractStaffInfoVO {
 
 ## Integration Guide
 
+### Quarkus (official extension, Java 21+ / native)
+
+Adding `sagacity-sqltoy-quarkus` auto-configures `SqlToyContext` / `LightDao` / `SqlToyDao` / `SqlToyLazyDao` / `SqlToyCRUDService` (the default producers yield to your own beans of the same type). Entities (`@Entity` / `@SqlToyEntity`) are discovered at build time via Jandex with zero configuration; the `quarkus.sqltoy.*` config prefix mirrors `spring.sqltoy.*`. Built-in Lettuce distributed ID, Caffeine translate cache, and MongoDB query are included, with GraalVM native-image support.
+
+```java
+@Inject
+LightDao lightDao;   // same API as the Spring/Solon editions
+
+List<StaffInfoVO> staff = lightDao.lambdaQuery(StaffInfoVO.class)
+        .eq(StaffInfoVO::getStatus, 1)
+        .find();
+```
+
+See the [Quarkus integration reference](https://sagframe.github.io/sqltoy-docs/#/config/quarkus). Boundary: Quarkus 3.x LTS (Java 17) is not adapted.
+
 ### See the [sqltoy-quickstart](https://github.com/sagframe/sqltoy-quickstart) project and read its README.md to get started
 
 ```java

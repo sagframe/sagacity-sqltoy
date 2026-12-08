@@ -1,7 +1,7 @@
 [English](README.md) | 简体中文
 
 <p align="center">
-    <img src="https://img.shields.io/badge/SqlToy-6.0.15-blue" alt="version">
+    <img src="https://img.shields.io/badge/SqlToy-6.0.17-blue" alt="version">
     <a target="_blank" href="LICENSE"><img src="https://img.shields.io/:license-Apache%202.0-blue.svg"></a>
     <a target="_blank" href="https://github.com/sagframe/sagacity-sqltoy"><img src="https://img.shields.io/github/stars/sagframe/sagacity-sqltoy.svg?style=social"/></a>
     <a target="_blank" href="https://gitee.com/sagacity/sagacity-sqltoy"><img src="https://gitee.com/sagacity/sagacity-sqltoy/badge/star.svg?theme=white" /></a>
@@ -26,6 +26,7 @@ SqlToy 是 JPA 式对象操作与 SQL 优先查询的融合体，是简单业务
 | 🚀 课程式入门演示(quickstart) | <https://github.com/sagframe/sqltoy-quickstart> |
 | 🚀 全功能演示(showcase:分库分表/多数据源/NoSQL/脱敏/树表/FIFO缓存/native) | <https://github.com/sagframe/sqltoy-showcase> |
 | 🚀 Solon 演示 | <https://github.com/CoCoTeaNet/sqltoy-solon-demo> |
+| ⚡ Quarkus 集成参考（正式扩展，native 支持） | [在线文档·Quarkus 集成](https://sagframe.github.io/sqltoy-docs/#/config/quarkus) |
 | 🔌 quickvo 代码生成工具(官方) | <https://gitee.com/sagacity/maven-quickvo-plugin> |
 | 🔌 sqltoy-plus(Lambda增强) | Lambda 能力已于 6.0.8 并入核心（[Lambda 条件查询与更新](https://sagframe.github.io/sqltoy-docs/#/query/lambda_query)），本仓库为历史参考：<https://gitee.com/gzghde/sqltoy-plus> |
 | 🔌 管理系统脚手架 | <https://github.com/CoCoTeaNet/CyreneAdmin> |
@@ -35,7 +36,7 @@ SqlToy 是 JPA 式对象操作与 SQL 优先查询的融合体，是简单业务
 
 QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) ｜ [GitHub](https://github.com/sagframe/sagacity-sqltoy) ｜ [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
 
-## 📦 最新版本 6.0.15
+## 📦 最新版本 6.0.17
 
 ```xml
 <dependency>
@@ -45,7 +46,17 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 	<!-- 传统spring项目 <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- 单纯sqltoy <artifactId>sagacity-sqltoy</artifactId> -->
 	<!-- jdk8 对应的版本号为：5.6.100.jre8（随 6.0.x 线全量同步，同样支持 quickvo-maven-plugin 插件） -->
-	<version>6.0.15</version>
+	<version>6.0.17</version>
+</dependency>
+```
+
+Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 runtime，deployment 由构建工具链自动解析）：
+
+```xml
+<dependency>
+	<groupId>com.sagframe</groupId>
+	<artifactId>sagacity-sqltoy-quarkus</artifactId>
+	<version>1.0.1</version>
 </dependency>
 ```
 
@@ -53,7 +64,10 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 > 从 5.6.x 升级到 6.0.x 的变更点（`parallQuery→parallelQuery` 更名、连接反调 `DBProfile` 签名、包结构调整等）请参阅[《6.0 升级指南》](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0)。
 
 > [!TIP]
-> **6.0.15 新特性**：[`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/introduction/db_migration) 切库部署忽略实体上配置的 schema，统一走连接默认 schema（多租户按连接切 schema 同样适用）；[`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/primarykey/distribute_id_namespace) 为分布式 ID 计数 key 增加命名空间，多应用/多库共用 Redis 时隔离同名表计数器。默认关闭/空，升级零动作。
+> **6.0.16 新特性**：[`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/introduction/db_migration) 切库部署一键忽略实体 schema，统一走连接默认 schema（达梦/金仓/瀚高等国产库与多租户按连接切 schema 场景零改造）；[`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/primarykey/distribute_id_namespace) 为分布式 ID 计数 key 增加命名空间，多应用/多库共用 Redis 时隔离同名表计数器。默认关闭/空，升级零动作。
+
+> [!IMPORTANT]
+> **6.0.17 正确性收口（升级需注意）**：`@if` 求值失败、`cache-arg` 缓存缺失/匹配异常、翻译缓存拉取失败、热路径计算/切列失败由"静默兜底"改为默认 **fail-fast 抛异常**（cache-arg 可选 `tighten` 收紧、翻译缓存可选 `warn` 软失败）；`@if` 混用 `&&`/`||` 无回退开关，升级须实际执行相关 SQL 验证。同时新增 **Quarkus 正式扩展**、**cache-arg 等值倒排索引**（大字典查询性能数量级提升）。详见 [6.0.16/6.0.17 合并发布公告](announce-6.0.16-6.0.17.md)。
 
 ## ✨ 功能特性
 
@@ -65,7 +79,7 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 | 跨数据库 | 25 种方言（含 SAP HANA、瀚高 HighGo）、函数自动替换、虚表宏 @virtualTable()、多方言 sqlId、多库适配验证、切库部署 schema 忽略（ignore-entity-schema） |
 | 企业级 | 分库分表、多租户、数据权限与越权校验、脱敏加解密、数据版本控制、SQL 拦截、慢 SQL 处理、分布式 ID 计数命名空间（多应用共用 Redis 隔离） |
 | NoSQL | Elasticsearch（sql / json 双模式）、MongoDB（查询 / 聚合 + 缓存翻译） |
-| 工程化 | quickvo 代码生成、autoDDL 自动建表、debug 热加载、GraalVM AOT、Spring Boot / Spring / Solon / 纯 Java |
+| 工程化 | quickvo 代码生成、autoDDL 自动建表、debug 热加载、GraalVM AOT、Spring Boot / Spring / Solon / **Quarkus** / 纯 Java |
 
 <details>
 <summary><b>展开功能明细</b></summary>
@@ -844,6 +858,21 @@ public class StaffInfoVO extends AbstractStaffInfoVO {
 ```
 
 ## 集成说明
+
+### Quarkus（正式扩展，Java 21+ / native）
+
+引入 `sagacity-sqltoy-quarkus` 即自动装配 `SqlToyContext` / `LightDao` / `SqlToyDao` / `SqlToyLazyDao` / `SqlToyCRUDService`（应用自定义同类型 bean 时默认产出自动退让），构建期经 Jandex 零配置发现 `@Entity` / `@SqlToyEntity`，配置前缀 `quarkus.sqltoy.*` 与 `spring.sqltoy.*` 同语义集；内置 Lettuce 分布式 ID、Caffeine 翻译缓存、MongoDB 查询，支持 GraalVM native 镜像。
+
+```java
+@Inject
+LightDao lightDao;   // 与 Spring/Solon 版同一套 API
+
+List<StaffInfoVO> staff = lightDao.lambdaQuery(StaffInfoVO.class)
+        .eq(StaffInfoVO::getStatus, 1)
+        .find();
+```
+
+详见 [Quarkus 集成参考](https://sagframe.github.io/sqltoy-docs/#/config/quarkus)。边界：Quarkus 3.x LTS（Java 17）未适配。
 
 ### 参见 [sqltoy-quickstart](https://github.com/sagframe/sqltoy-quickstart) 演示项目,并阅读其 README.md 上手
 
