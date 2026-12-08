@@ -1,22 +1,30 @@
-trunk/sagacity-quickvo/target/
-trunk/sagacity-quickvo/.settings/
-trunk/sagacity-quickvo/.classpath
-trunk/sagacity-sqltoy-4.3/target/
-trunk/sagacity-sqltoy-4.3/.settings/
-trunk/sagacity-sqltoy-4.3/.classpath
-trunk/sagacity-quickvo/.classpath
-trunk/sagacity-sqltoy-4.3/.classpath
-trunk/sagacity-quickvo/.classpath
+# 构建产物：所有模块通用，新增模块不必再逐个登记
+target/
+build/
+out/
+*.class
+
+# 发布与签名中间产物
+dependency-reduced-pom.xml
+.flattened-pom.xml
+*.asc
+
+# 日志与 IDE / 工具
 *.log
 *.prefs
-trunk/sqltoy-orm/.settings/org.eclipse.core.resources.prefs
-trunk/sqltoy-orm/.settings/org.eclipse.wst.common.component
-trunk/sqltoy-orm/.settings/org.eclipse.wst.common.project.facet.core.xml
-trunk/sqltoy-showcase/.settings/org.eclipse.jdt.core.prefs
-bin
-trunk/sqltoy-orm/.classpath
-trunk/sqltoy-quickvo/dependency-reduced-pom.xml
 *.iml
 .idea/
 .fastRequest/
 .zcode/
+bin
+
+# 历史模块的 Eclipse 配置（沿用原有登记）
+trunk/sagacity-quickvo/.settings/
+trunk/sagacity-quickvo/.classpath
+trunk/sagacity-sqltoy-4.3/.settings/
+trunk/sagacity-sqltoy-4.3/.classpath
+trunk/sqltoy-orm/.settings/org.eclipse.core.resources.prefs
+trunk/sqltoy-orm/.settings/org.eclipse.wst.common.component
+trunk/sqltoy-orm/.settings/org.eclipse.wst.common.project.facet.core.xml
+trunk/sqltoy-orm/.classpath
+trunk/sqltoy-showcase/.settings/org.eclipse.jdt.core.prefs

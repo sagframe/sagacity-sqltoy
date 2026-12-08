@@ -42,6 +42,15 @@ public class FieldTranslateCacheHolder implements Serializable {
 	private HashMap<String, Object[]>[] cacheArray;
 
 	/**
+	 * 所属 TranslateManager(非序列化);动态单条 put 后用于失效 cache-arg 倒排
+	 */
+	private transient TranslateManager translateManager;
+
+	public void setTranslateManager(TranslateManager translateManager) {
+		this.translateManager = translateManager;
+	}
+
+	/**
 	 * 针对一行数据进行翻译
 	 * 
 	 * @param dynamicCacheFetch
@@ -70,7 +79,7 @@ public class FieldTranslateCacheHolder implements Serializable {
 			}
 			if (doTranslate) {
 				translateValue = TranslateUtils.translateKey(translateExtand, dynamicCacheFetch, dynamicCacheHolder,
-						cacheArray[i], translateValue);
+						cacheArray[i], translateValue, translateManager);
 			}
 		}
 		return translateValue;
@@ -105,7 +114,7 @@ public class FieldTranslateCacheHolder implements Serializable {
 			}
 			if (doTranslate) {
 				translateValue = TranslateUtils.translateKey(translateExtand, dynamicCacheFetch, dynamicCacheHolder,
-						cacheArray[i], translateValue);
+						cacheArray[i], translateValue, translateManager);
 			}
 		}
 		return translateValue;
@@ -137,7 +146,7 @@ public class FieldTranslateCacheHolder implements Serializable {
 			}
 			if (doTranslate) {
 				translateValue = TranslateUtils.translateKey(translateExtand, dynamicCacheFetch, dynamicCacheHolder,
-						cacheArray[i], translateValue);
+						cacheArray[i], translateValue, translateManager);
 			}
 		}
 		return translateValue;

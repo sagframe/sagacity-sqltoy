@@ -61,6 +61,8 @@ import org.sagacity.sqltoy.link.TreeTable;
 import org.sagacity.sqltoy.link.Unique;
 import org.sagacity.sqltoy.link.Update;
 import org.sagacity.sqltoy.model.CacheMatchFilter;
+import org.sagacity.sqltoy.translate.CacheArgExactMatcher;
+import org.sagacity.sqltoy.translate.CacheMatchIndex;
 import org.sagacity.sqltoy.model.ColumnMeta;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.EntityQuery;
@@ -93,6 +95,7 @@ import org.sagacity.sqltoy.plugins.datasource.DataSourceSelector;
 import org.sagacity.sqltoy.plugins.id.IdGenerator;
 import org.sagacity.sqltoy.translate.DynamicCacheFetch;
 import org.sagacity.sqltoy.translate.TranslateHandler;
+import org.sagacity.sqltoy.translate.TranslateManager;
 import org.sagacity.sqltoy.translate.model.TranslateConfigModel;
 import org.sagacity.sqltoy.utils.BeanUtil;
 import org.sagacity.sqltoy.utils.BeanWrapper;
@@ -1736,7 +1739,8 @@ public class SqlToyDaoSupport {
 					"the cache [" + cacheName + "] used for translate is not defined, please check the configuration!");
 		}
 		HashMap<String, Object[]> cacheData = sqlToyContext.getTranslateManager().getCacheData(cacheName, cacheType);
-		if (cacheData.isEmpty()) {
+		// translateFetchFailPolicy=warn、缓存未配置或拉取失败时可能返回 null,按空缓存处理
+		if (cacheData == null || cacheData.isEmpty()) {
 			return new ArrayList<T>();
 		}
 		if (null == reusltType || reusltType == Array.class) {
@@ -1851,44 +1855,13 @@ public class SqlToyDaoSupport {
 		boolean priorMatchEqual = extendArgs.priorMatchEqual;
 		boolean hasFilter = (extendArgs.cacheFilter == null) ? false : true;
 		boolean include = true;
-		// 优先匹配名称相同,名称相同直接剔除掉对比参数不再进行后续匹配
+		// 优先匹配名称相同(倒排 Hash 直查);命中后剔除参数不再参与后续 like
 		if (priorMatchEqual) {
-			String keyLow;
-			for (Object[] row : cacheDatas.values()) {
-				keyCode = row[cacheKeyIndex].toString();
-				include = true;
-				if (hasFilter) {
-					include = extendArgs.cacheFilter.doFilter(row);
-				}
-				if (include) {
-					keyLow = keyCode.toLowerCase(Locale.ROOT);
-					skipLoop: for (int i = 0; i < matchLowAry.size(); i++) {
-						matchStr = matchLowAry.get(i);
-						// 模糊查询条件直接就跟key 相同
-						if (matchStr.equals(keyLow)) {
-							matchedKeys.add(keyCode);
-							// 剔除
-							matchLowAry.remove(i);
-							break;
-						}
-						// 名称相同
-						for (int index : nameIndexes) {
-							compareValue = row[index];
-							if (compareValue != null
-									&& compareValue.toString().toLowerCase(Locale.ROOT).equals(matchStr)) {
-								matchedKeys.add(keyCode);
-								// 剔除
-								matchLowAry.remove(i);
-								break skipLoop;
-							}
-						}
-					}
-					// 完全匹配到相等、匹配量到最大量
-					if (matchLowAry.isEmpty() || matchedKeys.size() >= maxLimit) {
-						break;
-					}
-				}
-			}
+			CacheMatchIndex matchIndex = getSqlToyContext().getTranslateManager()
+					.getOrCreateMatchIndex(extendArgs.cacheName, extendArgs.cacheType, cacheDatas);
+			CacheArgExactMatcher.matchExact(cacheDatas, matchIndex, null, matchLowAry, cacheKeyIndex, nameIndexes,
+					maxLimit, 0, hasFilter ? (row -> extendArgs.cacheFilter.doFilter(row)) : null,
+					key -> matchedKeys.add(key == null ? null : key.toString()));
 		}
 		// 排除相等优先后，进行模糊like 匹配
 		if (!matchLowAry.isEmpty() && matchedKeys.size() < maxLimit) {
@@ -2011,6 +1984,9 @@ public class SqlToyDaoSupport {
 				if (cacheDatas != null && !cacheDatas.isEmpty()) {
 					// 回写缓存
 					cache.putAll(cacheDatas);
+					// 动态缓存回写新增行后必须丢弃等值倒排(与 TranslateUtils 动态 putAll 路径一致),
+					// 否则后续 cache-arg 等值匹配在下次失效前都查不到这些新 key
+					invalidateMatchIndexAfterDynamicPut(cacheName, cacheType);
 					iter = dataSet.iterator();
 					// 循环获取行数据
 					while (iter.hasNext()) {
@@ -2046,6 +2022,23 @@ public class SqlToyDaoSupport {
 					translateHandler.setName(row, (name == null) ? "" : name.toString());
 				}
 			}
+		}
+	}
+
+	/**
+	 * 动态缓存原地回写后失效 cache-arg 等值倒排:新增行不会进入旧倒排,若不失效,
+	 * 后续等值匹配在下次 clear/检测/淘汰前都查不到这些 key(只漏不误含)。
+	 *
+	 * @param cacheName 缓存名
+	 * @param cacheType 缓存分类(可为 null,表示该缓存下全部分类)
+	 */
+	private void invalidateMatchIndexAfterDynamicPut(String cacheName, String cacheType) {
+		if (cacheName == null || sqlToyContext == null) {
+			return;
+		}
+		TranslateManager translateManager = sqlToyContext.getTranslateManager();
+		if (translateManager != null) {
+			translateManager.invalidateMatchIndex(cacheName, cacheType);
 		}
 	}
 
@@ -2800,10 +2793,10 @@ public class SqlToyDaoSupport {
 			for (Future<ParallelQueryResult> result : futureResult) {
 				index++;
 				item = result.get();
-				// 存在执行异常则整体抛出
+				// 存在执行异常则整体抛出(带上 ParallelQueryResult.cause 保留根因堆栈)
 				if (item != null && !item.isSuccess()) {
-					throw new DataAccessException("the [{}]th sql execution occurs exception:{}!", index,
-							item.getMessage());
+					throw new DataAccessException(item.getCause(), "the [{}]th sql execution occurs exception:{}!",
+							index, item.getMessage());
 				}
 				results.add(item.getResult());
 			}

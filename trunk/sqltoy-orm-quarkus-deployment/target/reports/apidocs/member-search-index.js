@@ -1,1 +1,0 @@
-memberSearchIndex = [{"p":"org.sagacity.sqltoy.quarkus.deployment","c":"SqlToyEntityProxyProcessor$$accessor","l":"construct()"},{"p":"org.sagacity.sqltoy.quarkus.deployment","c":"SqlToyNativeProcessor$$accessor","l":"construct()"},{"p":"org.sagacity.sqltoy.quarkus.deployment","c":"SqlToyProcessor$$accessor","l":"construct()"}];updateSearchResults();

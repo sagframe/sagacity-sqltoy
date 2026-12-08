@@ -5,9 +5,6 @@ import java.util.Stack;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 /**
  * @project sagacity-sqltoy
  * @description 科学表达式运算（来源于网络）
@@ -16,10 +13,6 @@ import org.slf4j.LoggerFactory;
  */
 @SuppressWarnings("rawtypes")
 public class ExpressionUtil {
-	/**
-	 * 定义日志
-	 */
-	private final static Logger logger = LoggerFactory.getLogger(ExpressionUtil.class);
 
 	public static final String OPTS = "+-*/%><][!|&=#";
 
@@ -98,10 +91,9 @@ public class ExpressionUtil {
 			}
 			return Values.pop();
 		} catch (Exception e) {
-			// 计算失败返回原表达式字符串是既有契约(调用方容错),补带表达式内容的日志便于定位
-			logger.error("failed to calculate the expression:{}, returns it as is!", expression, e);
+			// 计算失败响亮报错:旧行为返回原表达式字符串,调用方(列索引计算/条件比较)会把错值当结果继续用
+			throw new IllegalArgumentException("sqltoy: failed to calculate expression: " + expression, e);
 		}
-		return expression;
 	}
 
 	protected static int getOptPriorityOut(String opt) throws Exception {

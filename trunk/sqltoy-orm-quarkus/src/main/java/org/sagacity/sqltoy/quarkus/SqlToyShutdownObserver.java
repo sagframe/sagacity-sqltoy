@@ -15,6 +15,7 @@ import jakarta.enterprise.event.Observes;
 public class SqlToyShutdownObserver {
 
 	void onShutdown(@Observes ShutdownEvent event) {
-		SqlToyResourceRegistry.closeAll();
+		// seal:关闭开始后新登记的资源立即关闭,避免应用关闭窗口内的晚登记泄漏
+		SqlToyResourceRegistry.closeAllAndSeal();
 	}
 }

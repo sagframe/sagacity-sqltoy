@@ -49,6 +49,12 @@ public class TranslateUtils {
 	 */
 	public static Object translateKey(TranslateExtend translateExtend, DynamicCacheFetch dynamicCacheFetch,
 			DynamicCacheHolder dynamicCacheHolder, HashMap<String, Object[]> cacheData, Object fieldValue) {
+		return translateKey(translateExtend, dynamicCacheFetch, dynamicCacheHolder, cacheData, fieldValue, null);
+	}
+
+	public static Object translateKey(TranslateExtend translateExtend, DynamicCacheFetch dynamicCacheFetch,
+			DynamicCacheHolder dynamicCacheHolder, HashMap<String, Object[]> cacheData, Object fieldValue,
+			TranslateManager translateManager) {
 		String fieldStr = fieldValue.toString();
 		// 单值翻译
 		if (translateExtend.splitRegex == null) {
@@ -84,6 +90,7 @@ public class TranslateUtils {
 							fieldValue = cacheValues[translateExtend.index];
 							// 放入缓存
 							cacheData.put(fieldStr, cacheValues);
+							invalidateMatchIndexAfterPut(translateManager, translateExtend.cache, realCacheType);
 						} else {
 							// 定义未匹配模板则不输出日志
 							if (translateExtend.uncached != null) {
@@ -123,6 +130,7 @@ public class TranslateUtils {
 		String realCacheNameAndType = dynamicCacheHolder.getRealCacheNameAndType(translateExtend.cacheNameAndType);
 		// 是否暂停执行动态缓存翻译
 		boolean isPauseTranslate = dynamicCacheHolder.isPauseTranslate(realCacheNameAndType);
+		boolean putAny = false;
 		for (String key : keys) {
 			if (index > 0) {
 				result.append(linkSign);
@@ -145,6 +153,7 @@ public class TranslateUtils {
 						if (cacheValues != null) {
 							result.append(cacheValues[translateExtend.index]);
 							cacheData.put(key, cacheValues);
+							putAny = true;
 						} else {
 							// 定义未匹配模板则不输出日志
 							if (translateExtend.uncached != null) {
@@ -172,7 +181,17 @@ public class TranslateUtils {
 			}
 			index++;
 		}
+		if (putAny) {
+			invalidateMatchIndexAfterPut(translateManager, translateExtend.cache, realCacheType);
+		}
 		return result.toString();
+	}
+
+	private static void invalidateMatchIndexAfterPut(TranslateManager translateManager, String cacheName,
+			String cacheType) {
+		if (translateManager != null && cacheName != null) {
+			translateManager.invalidateMatchIndex(cacheName, cacheType);
+		}
 	}
 
 	/**
@@ -252,8 +271,14 @@ public class TranslateUtils {
 					notMatchedKeyCacheData = dynamicCacheFetch.getCache(extend.cache, realCacheType, extend.cacheSid,
 							extend.cacheProperties, notMatchedKeys);
 					dynamicFetchedCaches.put(realCacheNameAndType, notMatchedKeyCacheData);
-					// 回写动态查询的缓存数据
-					translateManager.getCacheData(extend.cache, realCacheType).putAll(notMatchedKeyCacheData);
+					// 回写动态查询的缓存数据;translateFetchFailPolicy=warn 或缓存未配置时
+					// getCacheData 返回 null,不能直接 putAll(NPE)
+					HashMap<String, Object[]> targetCache = translateManager.getCacheData(extend.cache, realCacheType);
+					if (targetCache == null) {
+						targetCache = new HashMap<String, Object[]>();
+					}
+					targetCache.putAll(notMatchedKeyCacheData);
+					translateManager.invalidateMatchIndex(extend.cache, realCacheType);
 				} else {
 					notMatchedKeyCacheData = dynamicFetchedCaches.get(realCacheNameAndType);
 				}
@@ -344,8 +369,14 @@ public class TranslateUtils {
 					notMatchedKeyCacheData = dynamicCacheFetch.getCache(extend.cache, realCacheType, extend.cacheSid,
 							extend.cacheProperties, notMatchedKeys);
 					dynamicFetchedCaches.put(realCacheNameAndType, notMatchedKeyCacheData);
-					// 回写动态查询的缓存数据
-					translateManager.getCacheData(extend.cache, realCacheType).putAll(notMatchedKeyCacheData);
+					// 回写动态查询的缓存数据;translateFetchFailPolicy=warn 或缓存未配置时
+					// getCacheData 返回 null,不能直接 putAll(NPE)
+					HashMap<String, Object[]> targetCache = translateManager.getCacheData(extend.cache, realCacheType);
+					if (targetCache == null) {
+						targetCache = new HashMap<String, Object[]>();
+					}
+					targetCache.putAll(notMatchedKeyCacheData);
+					translateManager.invalidateMatchIndex(extend.cache, realCacheType);
 				} else {
 					notMatchedKeyCacheData = dynamicFetchedCaches.get(realCacheNameAndType);
 				}

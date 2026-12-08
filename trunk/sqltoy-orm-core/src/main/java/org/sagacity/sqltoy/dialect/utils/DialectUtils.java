@@ -3962,18 +3962,7 @@ public class DialectUtils {
 				} catch (Exception e) {
 					throw e;
 				} finally {
-					try {
-						if (rs != null) {
-							rs.close();
-						}
-					} catch (SQLException e) {
-					}
-					try {
-						if (callStat != null) {
-							callStat.close();
-						}
-					} catch (SQLException e) {
-					}
+					SqlUtil.closeQuietly(rs, callStat);
 				}
 			}
 		});

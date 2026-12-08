@@ -105,6 +105,8 @@ public class SqlToyContextProducer {
 	@Singleton
 	@DefaultBean
 	public SqlToyContext produceSqlToyContext(SqlToyRuntimeConfig config) throws Exception {
+		// 新应用生命周期开始:清理上一轮(测试/热部署/失败启动)残留的登记项并重新开放资源登记
+		SqlToyResourceRegistry.open();
 		SqlToyContext sqlToyContext = new SqlToyContext();
 		// 注意appContext注入非常关键(必须设置)
 		sqlToyContext.setAppContext(appContext);
@@ -194,6 +196,7 @@ public class SqlToyContextProducer {
 		c.autoDdl().ifPresent(ctx::setAutoDDL);
 		c.ddlLowerOrUpper().ifPresent(ctx::setDdlLowerOrUpper);
 		c.ignoreEntitySchema().ifPresent(ctx::setIgnoreEntitySchema);
+		c.translateFetchFailPolicy().ifPresent(ctx::setTranslateFetchFailPolicy);
 		c.defaultPageSize().ifPresent(ctx::setDefaultPageSize);
 		c.defaultPageOffset().ifPresent(ctx::setDefaultPageOffset);
 		c.humpMapResultTypeLabel().ifPresent(ctx::setHumpMapResultTypeLabel);

@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: org.sagacity.sqltoy.quarkus.deployment.ElasticRealServerTest
--------------------------------------------------------------------------------
-Tests run: 0, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.608 s -- in org.sagacity.sqltoy.quarkus.deployment.ElasticRealServerTest

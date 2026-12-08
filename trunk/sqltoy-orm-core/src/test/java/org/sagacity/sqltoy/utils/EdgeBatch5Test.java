@@ -29,6 +29,11 @@ public class EdgeBatch5Test {
 		return SqlConfigParseUtils.processSql(sql, new String[] { "bizDate" }, new Object[] { bizDate });
 	}
 
+	private static SqlToyResult processIf(String expr, String[] names, Object[] values) {
+		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]");
+		return SqlConfigParseUtils.processSql(sql, names, values);
+	}
+
 	private static SqlToyResult processIfDateType(String expr, Object bizDate) {
 		// 日期类型比较:参数直接传Date对象,MacroIfLogic按compareValueObj instanceof Date走time分支
 		String sql = SqlUtil.clearMark("select * from t where 1=1 #[@if(" + expr + ") and status=1]");
@@ -57,14 +62,22 @@ public class EdgeBatch5Test {
 	}
 
 	@Test
-	public void ifDateCompareUnparseableCompareValueIsFalseNotNpe() {
-		// Date参数 + 右侧脏值:hasCalculate为false且compareValueObj为null时type=string走字符串比较;
-		// 真正触发date分支的脏值场景是now()计算式,用日期参数+sysdate()形式覆盖time分支
+	public void ifDateCompareUnparseableCompareValueDropsSegment() {
+		// Date参数 + 右侧脏值:hasCalculate=false 且 compareValueObj=null,按字符串比较,
+		// "2025-06-15 10:00:00" > "not-a-date" 为 false → 片段剔除。这是正常求值路径(非 undefine),不抛异常
 		java.util.Date date = DateUtil.parse("2025-06-15 10:00:00", "yyyy-MM-dd HH:mm:ss");
-		// more()走time分支:右侧经ExpressionUtil计算not-a-date会抛异常→evalSimpleExpress捕获返回undefine→默认true
-		// 该场景(计算式脏值)的既有容错路径,验证不抛NPE即可
 		SqlToyResult result = processIfDateType(":bizDate>not-a-date", date);
 		org.junit.jupiter.api.Assertions.assertNotNull(result);
+		assertFalse(result.getSql().contains("status=1"), "字符串比较为 false,片段应剔除,实际:" + result.getSql());
+	}
+
+	@Test
+	public void invalidTimeCalculationThrows() {
+		// 右参数为非日期字符串且参与时间加减:DateUtil.addSecond/convertDateObject 失败,
+		// 由 evalSimpleExpress 统一转为 IllegalArgumentException(求值失败响亮报错,不静默产出片段)
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+				() -> processIf(":bizDate>:other+1s", new String[] { "bizDate", "other" },
+						new Object[] { "abc", "not-a-date" }));
 	}
 
 	@Test

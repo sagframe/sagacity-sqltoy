@@ -1,1 +1,0 @@
-packageSearchIndex = [{"l":"All Packages","u":"allpackages-index.html"},{"l":"org.sagacity.sqltoy.quarkus.deployment"}];updateSearchResults();

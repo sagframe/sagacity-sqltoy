@@ -302,6 +302,11 @@ public class SqlToyContextProperties implements Serializable {
 	 */
 	private Boolean ignoreEntitySchema;
 
+	/**
+	 * 翻译缓存拉取失败策略:fail-fast(默认)/warn
+	 */
+	private String translateFetchFailPolicy;
+
 	// ddl转小写还是大写
 	private String ddlLowerOrUpper;
 
@@ -867,6 +872,14 @@ public class SqlToyContextProperties implements Serializable {
 
 	public void setIgnoreEntitySchema(Boolean ignoreEntitySchema) {
 		this.ignoreEntitySchema = ignoreEntitySchema;
+	}
+
+	public String getTranslateFetchFailPolicy() {
+		return translateFetchFailPolicy;
+	}
+
+	public void setTranslateFetchFailPolicy(String translateFetchFailPolicy) {
+		this.translateFetchFailPolicy = translateFetchFailPolicy;
 	}
 
 	/**

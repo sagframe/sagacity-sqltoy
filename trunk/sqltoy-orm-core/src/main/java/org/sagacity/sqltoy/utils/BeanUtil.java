@@ -408,7 +408,8 @@ public class BeanUtil {
 					}
 				}
 			} catch (Exception e) {
-
+				// 枚举 getKey 反射失败仍返回 null(契约不变),补 debug 避免假空 catch 难排障
+				logger.debug("matchEnumInstance reflect getKey failed for key={}, treat as unmatched", keyStr, e);
 			}
 		}
 		return null;

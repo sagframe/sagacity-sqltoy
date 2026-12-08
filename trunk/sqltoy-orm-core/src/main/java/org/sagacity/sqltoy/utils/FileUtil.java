@@ -880,7 +880,9 @@ public class FileUtil {
 				try {
 					result = new File(url.toURI());
 				} catch (URISyntaxException e) {
-					// 根据项目日志框架记录
+					// 注释曾写记日志却空 catch;补 warn 并以 URL path 回退,避免 classpath 资源静默变 null
+					logger.warn("classpath resource URI parse failed, fallback to URL path: {}", url, e);
+					result = new File(url.getPath());
 				}
 			}
 		} else if (trimmed.toLowerCase(Locale.ROOT).startsWith("file:")) {

@@ -2762,6 +2762,56 @@
 				</xsd:documentation>
 						</xsd:annotation>
 					</xsd:attribute>
+					<xsd:attribute name="fail-policy" default="fail-fast">
+						<xsd:annotation>
+							<xsd:documentation>
+					<p>缓存缺失或匹配过程异常时的策略。fail-fast(默认)抛 IllegalArgumentException；tighten 将匹配结果置为单 null 元素哨兵（in 渲染 in (null) 恒 0 行）以收紧查询范围。二者均不再保留原参数(旧行为会扩大查询范围)。不覆盖“未匹配到key”的正常路径。注意：若同一个 #[...] 动态段内还有其它为 null 的参数，整段仍会被剔除，数据权限类条件应单独放在一个 #[...] 段内。</p>
+				</xsd:documentation>
+						</xsd:annotation>
+						<xsd:simpleType>
+							<xsd:restriction base="xsd:string">
+								<xsd:enumeration value="fail-fast">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>失败时抛异常</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:enumeration>
+								<xsd:enumeration value="tighten">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>失败时匹配结果置为单 null 元素哨兵（in 渲染 in (null) 恒 0 行），收紧查询条件</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:enumeration>
+							</xsd:restriction>
+						</xsd:simpleType>
+					</xsd:attribute>
+					<xsd:attribute name="cache-fail-policy">
+						<xsd:annotation>
+							<xsd:documentation>
+					<p>兼容旧属性名(cache-fail-policy)，语义同 fail-policy；两者同时出现时以 fail-policy 为准。缓存缺失或匹配过程异常时的策略：fail-fast(默认)抛 IllegalArgumentException；tighten 将匹配结果置为单 null 元素哨兵（in 渲染 in (null) 恒 0 行）以收紧查询范围。</p>
+				</xsd:documentation>
+						</xsd:annotation>
+						<xsd:simpleType>
+							<xsd:restriction base="xsd:string">
+								<xsd:enumeration value="fail-fast">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>失败时抛异常</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:enumeration>
+								<xsd:enumeration value="tighten">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>失败时匹配结果置为单 null 元素哨兵（in 渲染 in (null) 恒 0 行），收紧查询条件</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:enumeration>
+							</xsd:restriction>
+						</xsd:simpleType>
+					</xsd:attribute>
 					<xsd:attribute name="alias-name" type="xsd:string">
 						<xsd:annotation>
 							<xsd:documentation>

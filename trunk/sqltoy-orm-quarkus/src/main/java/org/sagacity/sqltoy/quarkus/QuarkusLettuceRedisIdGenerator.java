@@ -52,7 +52,13 @@ public class QuarkusLettuceRedisIdGenerator implements DistributeIdGenerator, Au
 	private static final ConcurrentHashMap<String, SharedRedis> SHARED = new ConcurrentHashMap<String, SharedRedis>();
 
 	/**
-	 * 共享客户端与连接及其引用计数(guarded by SHARED)
+	 * 按 URI+超时 分段的初始化/关闭锁;避免不同 Redis 实例互相阻塞。锁对象随首次使用保留,
+	 * 不同 URI 数量有限,换取并发安全与无锁清理竞态。
+	 */
+	private static final ConcurrentHashMap<String, Object> KEY_LOCKS = new ConcurrentHashMap<String, Object>();
+
+	/**
+	 * 共享客户端与连接及其引用计数(guarded by KEY_LOCKS 中对应 key 的锁)
 	 */
 	private static final class SharedRedis {
 		private final RedisClient client;
@@ -74,6 +80,10 @@ public class QuarkusLettuceRedisIdGenerator implements DistributeIdGenerator, Au
 	private volatile String sharedKey;
 
 	private volatile boolean closed = true;
+
+	private static Object keyLock(String key) {
+		return KEY_LOCKS.computeIfAbsent(key, unused -> new Object());
+	}
 
 	@Override
 	public void initialize(AppContext appContext) {
@@ -97,9 +107,10 @@ public class QuarkusLettuceRedisIdGenerator implements DistributeIdGenerator, Au
 			}
 			final long effectiveTimeout = timeoutSeconds > 0 ? timeoutSeconds : DEFAULT_TIMEOUT_SECONDS;
 			final String key = uri + "|" + effectiveTimeout;
-			SharedRedis target;
-			synchronized (SHARED) {
-				target = SHARED.get(key);
+			// 按 URI+超时 分段加锁:不同 Redis 的建连/关闭互不阻塞,同一 key 的创建与引用计数严格串行
+			Object keyLock = keyLock(key);
+			synchronized (keyLock) {
+				SharedRedis target = SHARED.get(key);
 				if (target == null) {
 					RedisURI redisURI = RedisURI.create(uri);
 					redisURI.setTimeout(Duration.ofSeconds(effectiveTimeout));
@@ -168,13 +179,18 @@ public class QuarkusLettuceRedisIdGenerator implements DistributeIdGenerator, Au
 		if (current == null) {
 			return;
 		}
+		if (key == null) {
+			return;
+		}
 		boolean lastReference = false;
-		synchronized (SHARED) {
-			if (current.references > 0) {
+		// 同一 key 的引用计数在同一把分段锁内递减;归零后从 map 移除,真正的连接关闭在锁外执行
+		synchronized (keyLock(key)) {
+			if (SHARED.get(key) == current) {
 				current.references--;
-			}
-			if (current.references == 0) {
-				lastReference = key != null && SHARED.remove(key, current);
+				if (current.references <= 0) {
+					SHARED.remove(key, current);
+					lastReference = true;
+				}
 			}
 		}
 		if (lastReference) {

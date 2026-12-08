@@ -266,6 +266,12 @@ public interface SqlToyRuntimeConfig {
 	Optional<Boolean> ignoreEntitySchema();
 
 	/**
+	 * 翻译缓存拉取失败策略:fail-fast(默认抛异常) / warn(记完整堆栈后返回空)
+	 */
+	@ConfigDocDefault("fail-fast")
+	Optional<String> translateFetchFailPolicy();
+
+	/**
 	 * 分布式 ID 计数 key 的保留天数(未配置则不过期,与 core 默认一致)
 	 */
 	Optional<Integer> distributeIdCacheExpireDays();

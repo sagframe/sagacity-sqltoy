@@ -1,7 +1,6 @@
 package org.sagacity.sqltoy.utils;
 
 import java.sql.Connection;
-import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
@@ -43,24 +42,12 @@ public class DBTransUtils {
 			conn.commit();
 			return result;
 		} catch (Exception e) {
-			// 发生异常，事务回滚
-			try {
-				if (conn != null) {
-					conn.rollback();
-				}
-			} catch (SQLException se) {
-
-			}
+			// 发生异常，事务回滚(安静关闭,失败仅 debug)
+			SqlUtil.rollbackQuietly(conn);
 			throw new DataAccessException(e);
 		} finally {
-			// 关闭连接
-			try {
-				if (conn != null) {
-					conn.close();
-				}
-			} catch (SQLException se) {
-
-			}
+			// 关闭连接(安静关闭,失败仅 debug)
+			SqlUtil.closeQuietly(conn);
 			// 清除掉当前线程中的连接，这个非常关键
 			threadLocal.remove();
 		}

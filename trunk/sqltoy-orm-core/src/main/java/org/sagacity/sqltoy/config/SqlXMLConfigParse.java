@@ -1123,6 +1123,13 @@ public class SqlXMLConfigParse {
 				filterModel.setCacheNotMatchedReturnSelf(
 						Boolean.parseBoolean(filter.getAttribute("unmatched-return-self")));
 			}
+			// 缓存缺失/匹配异常策略:fail-fast(默认抛异常)/tighten(置空匹配收紧条件)
+			if (filter.hasAttribute("fail-policy")) {
+				filterModel.setCacheFailPolicy(filter.getAttribute("fail-policy"));
+			} else if (filter.hasAttribute("cache-fail-policy")) {
+				// 兼容旧草案属性名
+				filterModel.setCacheFailPolicy(filter.getAttribute("cache-fail-policy"));
+			}
 			// 针对缓存的二级过滤,比如员工信息的缓存,过滤机构是当前人授权的
 			NodeList nodeList = filter.getElementsByTagName(local.concat("filter"));
 			if (nodeList.getLength() > 0) {

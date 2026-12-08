@@ -159,4 +159,29 @@ public class SqlToyContextFalseClaimGuardTest {
 			configured.destroy();
 		}
 	}
+
+	@Test
+	public void defaultValuedSettersMustNotClaimRuntimeConstants() throws Exception {
+		// Spring/Solon 启动时会把属性默认值也走 setter;仅"值真的变了"才允许置脏,
+		// 否则未配置的 context 仍会认领 runtimeConstants,挡住后续真正自定义的 context
+		SqlToyContext defaults = bareContext("false_claim_rt_defaults");
+		defaults.setFetchSize(-1);
+		defaults.setExecuteSqlBlankToNull(true);
+		defaults.setRealDialectFirst(false);
+		defaults.setDefaultPageSize(10);
+		defaults.setLocalDateTimeFormat("yyyy-MM-dd HH:mm:ss");
+		defaults.setLocalTimeFormat("HH:mm:ss");
+		defaults.setDefaultStatementTimeout(null);
+		defaults.setBackslashEscaping(null);
+		defaults.setDebug(false);
+		defaults.setPrintSqlTimeoutMillis(8000);
+		defaults.setSqlFormater(null);
+		defaults.setSqlHighlight(false);
+		defaults.initialize();
+		try {
+			assertFalse(owners().contains("runtimeConstants"), "默认值 setter 不得认领 runtimeConstants");
+		} finally {
+			defaults.destroy();
+		}
+	}
 }

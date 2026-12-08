@@ -209,6 +209,7 @@ public class CacheUpdateWatcher extends Thread {
 					} else {
 						translateCacheManager.clear(translateConfig.getCache(), null);
 					}
+					sqlToyContext.getTranslateManager().invalidateMatchIndex(translateConfig.getCache(), null);
 				}
 			} else {
 				for (CacheCheckResult result : results) {
@@ -221,6 +222,8 @@ public class CacheUpdateWatcher extends Thread {
 						} else {
 							translateCacheManager.clear(translateConfig.getCache(), result.getCacheType());
 						}
+						sqlToyContext.getTranslateManager().invalidateMatchIndex(translateConfig.getCache(),
+								result.getCacheType());
 					}
 				}
 			}
@@ -332,7 +335,11 @@ public class CacheUpdateWatcher extends Thread {
 				}
 			} catch (Exception e) {
 				logger.error("cache incremental update detection, updating cache:{} error occurred:{}", cacheName,
-						e.getMessage());
+						e.getMessage(), e);
+			}
+			// 原地 put / 整体 put 均可能改行内容,整包丢弃该 cache 的等值倒排
+			if (count > 0) {
+				sqlToyContext.getTranslateManager().invalidateMatchIndex(cacheName, null);
 			}
 			logger.debug("the cache actually finished updating {} records!", count);
 		}

@@ -4,7 +4,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>1.0.0</version>
+	<version>1.0.1</version>
 	<name>sagacity-sqltoy-quarkus-deployment</name>
 	<artifactId>sagacity-sqltoy-quarkus-deployment</artifactId>
 	<description>sqltoy quarkus extension deployment: build steps (entity discovery, native reflection/resources)</description>
@@ -303,7 +303,7 @@
 							<goal>jar</goal>
 						</goals>
 						<configuration>
-							<source>21</source>
+							<release>21</release> <!-- 与编译插件 release 一致(JEP 247,约束 source/target/API) -->
 							<encoding>UTF-8</encoding>
 							<additionalJOption>-Xdoclint:none</additionalJOption>
 						</configuration>

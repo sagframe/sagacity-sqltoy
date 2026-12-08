@@ -461,6 +461,18 @@ public class SqlToyContext {
 	private Boolean ignoreEntitySchema = false;
 
 	/**
+	 * 翻译缓存拉取失败策略:fail-fast(默认,抛异常) / warn(记完整堆栈后返回空,兼容旧软失败)。
+	 * 作用于 TranslateFactory.getCacheData 与 getServiceData(翻译 service 模式)。
+	 */
+	private String translateFetchFailPolicy = TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST;
+
+	/** 翻译缓存拉取失败时抛 IllegalArgumentException */
+	public static final String TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST = "fail-fast";
+
+	/** 翻译缓存拉取失败时记 error 日志并返回空结果(旧行为,但补齐完整堆栈与上下文) */
+	public static final String TRANSLATE_FETCH_FAIL_POLICY_WARN = "warn";
+
+	/**
 	 * ddl大小写
 	 */
 	private String ddlLowerOrUpper;
@@ -783,6 +795,10 @@ public class SqlToyContext {
 		} else {
 			translateManager.initialize(this, translateCacheManager, delayCheckSeconds);
 		}
+		// FIFO 动态缓存容量淘汰/clear 时失效 cache-arg 倒排
+		if (dynamicFecthCacheManager instanceof FIFODynamicFetchCacheManager) {
+			((FIFODynamicFetchCacheManager) dynamicFecthCacheManager).setTranslateManager(translateManager);
+		}
 		// 动态缓存初始化(预留)
 		if (dynamicCacheFetch != null) {
 			dynamicCacheFetch.initialize(appContext);
@@ -845,7 +861,16 @@ public class SqlToyContext {
 	}
 
 	/**
-	 * 获取service并调用其指定方法获取报表数据
+	 * 获取service并调用其指定方法获取报表数据(翻译缓存 service 模式/缓存变更检测复用)。
+	 * <p>
+	 * bean 不存在或调用失败时按 {@link #translateFetchFailPolicy} 处理:默认 fail-fast 抛
+	 * IllegalArgumentException;warn 记完整堆栈后返回 null。
+	 * </p>
+	 * <p>
+	 * 注意:本方法是公共 API,报表取数等非翻译场景也可能直接调用——这些调用方同样受
+	 * translateFetchFailPolicy 控制(默认从"返回 null"变为抛异常),不能只当作翻译内部方法看待;
+	 * beanName/method 为空白时视为未配置,直接返回 null,不触发失败策略。
+	 * </p>
 	 * 
 	 * @param beanName
 	 * @param method
@@ -864,20 +889,56 @@ public class SqlToyContext {
 				// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
 				beanDefine = appContext.getBean(BeanUtil.loadClass(beanName, null));
 			} else {
+				handleServiceDataFailure(beanName, method, "bean not found in appContext", null);
 				return null;
 			}
 			return BeanUtil.invokeMethod(beanDefine, method, args);
+		} catch (IllegalArgumentException e) {
+			// 已由本方法 fail-fast 抛出,避免二次包装
+			if (e.getMessage() != null && e.getMessage().startsWith("sqltoy: getServiceData")) {
+				throw e;
+			}
+			handleServiceDataFailure(beanName, method, e.getMessage(), e);
+			return null;
 		} catch (Exception e) {
-			logger.error("getServiceData method execution failed", e);
+			handleServiceDataFailure(beanName, method, e.getMessage(), e);
+			return null;
 		}
-		return null;
 	}
 
 	/**
-	 * 获取bean
-	 * 
-	 * @param beanName
-	 * @return
+	 * getServiceData 失败处理:fail-fast 抛异常;warn 记完整堆栈后由调用方拿到 null。
+	 *
+	 * @param beanName bean 名或类名
+	 * @param method   方法名
+	 * @param reason   原因摘要
+	 * @param cause    原始异常,可为 null
+	 */
+	private void handleServiceDataFailure(String beanName, String method, String reason, Throwable cause) {
+		String message = "sqltoy: getServiceData failed, bean=" + beanName + ", method=" + method
+				+ (reason == null || reason.isEmpty() ? "" : (", reason=" + reason));
+		if (isTranslateFetchFailFast()) {
+			if (cause == null) {
+				throw new IllegalArgumentException(message);
+			}
+			throw new IllegalArgumentException(message, cause);
+		}
+		if (cause == null) {
+			logger.error(message);
+		} else {
+			logger.error(message, cause);
+		}
+	}
+
+	/**
+	 * 从 {@link #appContext} 获取 bean。
+	 * <p>
+	 * 解析失败时记完整堆栈(含 cause)并返回 null——契约保持软失败,便于调用方按需判空;
+	 * 框架内关键路径(如实体 {@code @Id(generator="@bean(...)")} )应对 null 响亮失败,避免静默装入空生成器。
+	 * </p>
+	 *
+	 * @param beanName bean 名(String)或类型(Class)
+	 * @return bean 实例;找不到或容器抛错时返回 null
 	 */
 	public Object getBean(Object beanName) {
 		try {
@@ -886,7 +947,8 @@ public class SqlToyContext {
 			}
 			return appContext.getBean((Class) beanName);
 		} catch (Exception e) {
-			logger.error("failed to get bean:{} from springContext!{}", e.getMessage());
+			// 旧日志两处 {} 却只传 e.getMessage(),bean 名丢失且无堆栈;对齐 getServiceData warn 路径打完整 cause
+			logger.error("failed to get bean:{} from appContext!", beanName, e);
 		}
 		return null;
 	}
@@ -1045,8 +1107,10 @@ public class SqlToyContext {
 	 * @param realDialectFirst the realDialectFirst to set
 	 */
 	public void setRealDialectFirst(boolean realDialectFirst) {
+		if (this.realDialectFirst != realDialectFirst) {
+			this.realDialectFirstDirty = true;
+		}
 		this.realDialectFirst = realDialectFirst;
-		this.realDialectFirstDirty = true;
 		scriptLoader.setRealDialectFirst(realDialectFirst);
 	}
 
@@ -1275,8 +1339,10 @@ public class SqlToyContext {
 	 * @param debug the debug to set
 	 */
 	public void setDebug(boolean debug) {
+		if (this.debug != debug) {
+			this.debugDirty = true;
+		}
 		this.debug = debug;
-		this.debugDirty = true;
 	}
 
 	/**
@@ -1411,8 +1477,10 @@ public class SqlToyContext {
 	 * @param printSqlTimeoutMillis the printSqlTimeoutMillis to set
 	 */
 	public void setPrintSqlTimeoutMillis(int printSqlTimeoutMillis) {
+		if (this.printSqlTimeoutMillis != printSqlTimeoutMillis) {
+			this.printSqlTimeoutMillisDirty = true;
+		}
 		this.printSqlTimeoutMillis = printSqlTimeoutMillis;
-		this.printSqlTimeoutMillisDirty = true;
 	}
 
 	/**
@@ -1535,8 +1603,10 @@ public class SqlToyContext {
 	 * @param fetchSize the fetchSize to set
 	 */
 	public void setFetchSize(int fetchSize) {
+		if (this.fetchSize != fetchSize) {
+			this.fetchSizeDirty = true;
+		}
 		this.fetchSize = fetchSize;
-		this.fetchSizeDirty = true;
 	}
 
 	public void setDefaultDataSource(DataSource defaultDataSource) {
@@ -1628,8 +1698,10 @@ public class SqlToyContext {
 	}
 
 	public void setOverTimeSqlHandler(OverTimeSqlHandler overTimeSqlHandler) {
+		if (!java.util.Objects.equals(this.overTimeSqlHandler, overTimeSqlHandler)) {
+			this.overTimeSqlHandlerDirty = true;
+		}
 		this.overTimeSqlHandler = overTimeSqlHandler;
-		this.overTimeSqlHandlerDirty = true;
 	}
 
 	/**
@@ -1703,8 +1775,10 @@ public class SqlToyContext {
 	}
 
 	public void setExecuteSqlBlankToNull(boolean executeSqlBlankToNull) {
+		if (this.executeSqlBlankToNull != executeSqlBlankToNull) {
+			this.executeSqlBlankToNullDirty = true;
+		}
 		this.executeSqlBlankToNull = executeSqlBlankToNull;
-		this.executeSqlBlankToNullDirty = true;
 	}
 
 	public Boolean getOverPageToFirst() {
@@ -1735,8 +1809,10 @@ public class SqlToyContext {
 	 * @param sqlFormater the sqlFormater to set
 	 */
 	public void setSqlFormater(SqlFormater sqlFormater) {
+		if (!java.util.Objects.equals(this.sqlFormater, sqlFormater)) {
+			this.sqlFormaterDirty = true;
+		}
 		this.sqlFormater = sqlFormater;
-		this.sqlFormaterDirty = true;
 	}
 
 	public boolean isSqlHighlight() {
@@ -1744,13 +1820,17 @@ public class SqlToyContext {
 	}
 
 	public void setSqlHighlight(boolean sqlHighlight) {
+		if (this.sqlHighlight != sqlHighlight) {
+			this.sqlHighlightDirty = true;
+		}
 		this.sqlHighlight = sqlHighlight;
-		this.sqlHighlightDirty = true;
 	}
 
 	public void setDefaultPageSize(int defaultPageSize) {
+		if (this.defaultPageSize != defaultPageSize) {
+			this.defaultPageSizeDirty = true;
+		}
 		this.defaultPageSize = defaultPageSize;
-		this.defaultPageSizeDirty = true;
 	}
 
 	public boolean isDefaultPageOffset() {
@@ -1777,6 +1857,70 @@ public class SqlToyContext {
 		this.ignoreEntitySchema = ignoreEntitySchema;
 	}
 
+	public String getTranslateFetchFailPolicy() {
+		return translateFetchFailPolicy;
+	}
+
+	/**
+	 * 设置翻译缓存拉取失败策略。合法值:fail-fast / warn(及同义 failfast、throw /
+	 * soft、legacy);空白回落 fail-fast,无法识别的值回落 fail-fast 并告警(避免拼写错误静默变成 fail-fast)。
+	 *
+	 * @param translateFetchFailPolicy 失败策略
+	 */
+	public void setTranslateFetchFailPolicy(String translateFetchFailPolicy) {
+		String parsed = parseTranslateFetchFailPolicy(translateFetchFailPolicy);
+		if (parsed == null) {
+			logger.warn(
+					"sqltoy: unrecognized translateFetchFailPolicy [{}], fallback to fail-fast; expected fail-fast|warn (synonyms: failfast/throw, soft/legacy)",
+					translateFetchFailPolicy);
+			parsed = TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST;
+		}
+		this.translateFetchFailPolicy = parsed;
+	}
+
+	/**
+	 * 当前是否为翻译缓存拉取 fail-fast。
+	 *
+	 * @return true 表示失败应抛异常
+	 */
+	public boolean isTranslateFetchFailFast() {
+		// 策略已在 setTranslateFetchFailPolicy 归一化,直接比较,不在每次读取时重复归一
+		return TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST.equals(translateFetchFailPolicy);
+	}
+
+	/**
+	 * 归一化翻译缓存拉取失败策略。
+	 *
+	 * @param policy 原始配置
+	 * @return fail-fast 或 warn
+	 */
+	public static String normalizeTranslateFetchFailPolicy(String policy) {
+		String parsed = parseTranslateFetchFailPolicy(policy);
+		return (parsed == null) ? TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST : parsed;
+	}
+
+	/**
+	 * 解析翻译缓存拉取失败策略。
+	 *
+	 * @param policy 原始配置
+	 * @return fail-fast / warn;空白按默认 fail-fast;无法识别返回 null(由调用方决定告警/回落)
+	 */
+	private static String parseTranslateFetchFailPolicy(String policy) {
+		if (policy == null || policy.trim().isEmpty()) {
+			return TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST;
+		}
+		String normalized = policy.trim().toLowerCase(java.util.Locale.ROOT);
+		if (TRANSLATE_FETCH_FAIL_POLICY_WARN.equals(normalized) || "soft".equals(normalized)
+				|| "legacy".equals(normalized)) {
+			return TRANSLATE_FETCH_FAIL_POLICY_WARN;
+		}
+		if (TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST.equals(normalized) || "failfast".equals(normalized)
+				|| "throw".equals(normalized)) {
+			return TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST;
+		}
+		return null;
+	}
+
 	/**
 	 * @param dialectMap the dialectMap to set
 	 */
@@ -1790,16 +1934,20 @@ public class SqlToyContext {
 	 * @param localDateTimeFormat the localDateTimeFormat to set
 	 */
 	public void setLocalDateTimeFormat(String localDateTimeFormat) {
+		if (!java.util.Objects.equals(this.localDateTimeFormat, localDateTimeFormat)) {
+			this.localDateTimeFormatDirty = true;
+		}
 		this.localDateTimeFormat = localDateTimeFormat;
-		this.localDateTimeFormatDirty = true;
 	}
 
 	/**
 	 * @param localTimeFormat the localTimeFormat to set
 	 */
 	public void setLocalTimeFormat(String localTimeFormat) {
+		if (!java.util.Objects.equals(this.localTimeFormat, localTimeFormat)) {
+			this.localTimeFormatDirty = true;
+		}
 		this.localTimeFormat = localTimeFormat;
-		this.localTimeFormatDirty = true;
 	}
 
 	/**
@@ -1890,8 +2038,10 @@ public class SqlToyContext {
 	}
 
 	public void setDefaultStatementTimeout(Integer defaultStatementTimeout) {
+		if (!java.util.Objects.equals(this.defaultStatementTimeout, defaultStatementTimeout)) {
+			this.defaultStatementTimeoutDirty = true;
+		}
 		this.defaultStatementTimeout = defaultStatementTimeout;
-		this.defaultStatementTimeoutDirty = true;
 	}
 
 	public Boolean getBackslashEscaping() {
@@ -1899,8 +2049,10 @@ public class SqlToyContext {
 	}
 
 	public void setBackslashEscaping(Boolean backslashEscaping) {
+		if (!java.util.Objects.equals(this.backslashEscaping, backslashEscaping)) {
+			this.backslashEscapingDirty = true;
+		}
 		this.backslashEscaping = backslashEscaping;
-		this.backslashEscapingDirty = true;
 	}
 
 	/**

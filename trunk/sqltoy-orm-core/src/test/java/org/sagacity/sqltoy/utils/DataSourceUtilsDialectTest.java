@@ -24,6 +24,13 @@ public class DataSourceUtilsDialectTest {
 	 * 通过JDK动态代理构造仅支持元数据方法的Connection mock
 	 */
 	private static Connection mockConnection(final String productName) {
+		return mockConnection(productName, null);
+	}
+
+	/**
+	 * 带JDBC URL的Connection mock:用于验证URL schema特征优先于产品名的识别路径
+	 */
+	private static Connection mockConnection(final String productName, final String url) {
 		DatabaseMetaData metaData = (DatabaseMetaData) Proxy.newProxyInstance(
 				DataSourceUtilsDialectTest.class.getClassLoader(), new Class<?>[] { DatabaseMetaData.class },
 				(proxy, method, args) -> {
@@ -32,6 +39,9 @@ public class DataSourceUtilsDialectTest {
 					}
 					if ("getDatabaseMajorVersion".equals(method.getName())) {
 						return 0;
+					}
+					if ("getURL".equals(method.getName())) {
+						return url;
 					}
 					return defaultAnswer(method.getName(), proxy, args);
 				});
@@ -129,5 +139,31 @@ public class DataSourceUtilsDialectTest {
 			DataSourceUtils.dialectMap.clear();
 			DataSourceUtils.dialectMap.putAll(backup);
 		}
+	}
+
+	@Test
+	public void kingbaseUrlSchemaPriorityOverProductName() throws Exception {
+		// 金仓驱动为PG系魔改,个别版本/兼容模式getDatabaseProductName伪装PostgreSQL,
+		// URL特征jdbc:kingbase8:须优先纠正为kingbase(与openGauss伪装PostgreSQL同构场景);
+		// 各用例用不同URL避免URL_PROFILE_CACHE命中掩盖真实解析路径
+		assertEquals("kingbase",
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("PostgreSQL", "jdbc:kingbase8://mock-kb8:54321/db")),
+				"产品名伪装PostgreSQL时jdbc:kingbase8:应URL优先识别为kingbase");
+		// 老驱动URL schema jdbc:kingbase:同样命中
+		assertEquals("kingbase",
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("PostgreSQL", "jdbc:kingbase://mock-kb:54321/db")),
+				"jdbc:kingbase:应识别为kingbase");
+		// 未来代际jdbc:kingbase9:按kingbase前缀兜底,无需逐版本登记精确表
+		assertEquals("kingbase",
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("PostgreSQL", "jdbc:kingbase9://mock-kb9:54321/db")),
+				"jdbc:kingbase9:应按前缀识别为kingbase");
+		// 正常上报KingbaseES时URL与产品名一致,结果不变
+		assertEquals("kingbase",
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("KingbaseES", "jdbc:kingbase8://mock-kb8-normal:54321/db")),
+				"KingbaseES产品名+jdbc:kingbase8:应识别为kingbase");
 	}
 }

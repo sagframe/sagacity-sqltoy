@@ -538,7 +538,7 @@ public class DataSourceUtils {
 	 * GSE扩展可并存
 	 * (实测12.1.5容器GSE仍启用、12.1.2容器仅内置),且内置ST_GEOMETRY与db2gse.ST_GEOMETRY为不同UDT
 	 * (函数产物与列类型错配报-408),geometry参数化包装须按GSE存在性分派db2gse前缀或内置非限定形态;
-	 * 非db2为null,探测异常为TRUE(保持既有db2gse形态)。
+	 * 非db2为null;探测异常为FALSE(偏内置非限定形态,避免无GSE却误选db2gse前缀致-408),并打 warn 带完整堆栈。
 	 * 原probeSqlServerJsonType服务器级json类型探测已移除:merge/insert-ignore统一裸?+coalesce形态,
 	 * 对原生json列与nvarchar承载列双兼容,不再依赖服务器级探测
 	 */
@@ -550,7 +550,9 @@ public class DataSourceUtils {
 				ResultSet rs = st.executeQuery("select 1 from syscat.schemata where schemaname='DB2GSE'")) {
 			return rs.next() ? Boolean.TRUE : Boolean.FALSE;
 		} catch (Exception e) {
-			return Boolean.TRUE;
+			// 旧行为异常回落 TRUE 会在无 GSE 的库上误用 db2gse.ST_GeomFromText;改为 FALSE 偏内置形态
+			logger.warn("failed to probe DB2 GSE schema (DB2GSE), treat as absent and use built-in spatial form!", e);
+			return Boolean.FALSE;
 		}
 	}
 
@@ -587,6 +589,8 @@ public class DataSourceUtils {
 		// URL schema为jdbc:starrocks:(FE的9030 MySQL协议端口),产品名依旧伪装MySQL,URL特征优先
 		// 直命中starrocks方言;resolveDialect的引擎探测仅对mysql方言触发,URL命中后自动跳过
 		URL_SCHEMA_DIALECT.put("starrocks", Dialect.STARROCKS);
+		// 金仓(kingbase)URL schema带产品代际号(jdbc:kingbase8:,老驱动jdbc:kingbase:,未来可能kingbase9等),
+		// 精确表难以穷举版本号,统一在getDBDialectByUrl按"kingbase"前缀兜底识别,不在此逐版本登记
 	}
 
 	/**
@@ -599,7 +603,17 @@ public class DataSourceUtils {
 			if (jdbcUrl != null && jdbcUrl.startsWith("jdbc:")) {
 				int schemaEnd = jdbcUrl.indexOf(':', 5);
 				if (schemaEnd > 5) {
-					return URL_SCHEMA_DIALECT.get(jdbcUrl.substring(5, schemaEnd).toLowerCase(Locale.ROOT));
+					String schema = jdbcUrl.substring(5, schemaEnd).toLowerCase(Locale.ROOT);
+					String dialect = URL_SCHEMA_DIALECT.get(schema);
+					if (dialect != null) {
+						return dialect;
+					}
+					// update 2026-12-08 金仓驱动为PG系魔改,个别版本/兼容模式getDatabaseProductName()
+					// 伪装PostgreSQL,仅靠产品名会被误判postgresql(与openGauss同构场景),URL特征优先纠正;
+					// schema带产品代际号(kingbase8/kingbase9...),精确表难穷举,按kingbase前缀兜底覆盖各代际
+					if (schema.startsWith("kingbase")) {
+						return Dialect.KINGBASE;
+					}
 				}
 			}
 		} catch (Exception e) {

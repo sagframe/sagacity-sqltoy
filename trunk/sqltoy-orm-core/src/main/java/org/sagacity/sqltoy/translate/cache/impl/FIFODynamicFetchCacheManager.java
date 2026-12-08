@@ -10,6 +10,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import org.sagacity.sqltoy.model.FIFOMap;
+import org.sagacity.sqltoy.translate.TranslateManager;
 import org.sagacity.sqltoy.translate.cache.DynamicFecthCacheManager;
 import org.sagacity.sqltoy.translate.model.TranslateConfigModel;
 import org.sagacity.sqltoy.utils.StringUtil;
@@ -59,6 +60,13 @@ public class FIFODynamicFetchCacheManager implements DynamicFecthCacheManager {
 	// 本实例是否已销毁,销毁后不再启动检测线程(重新initialize可恢复)
 	private volatile boolean destroyed = false;
 
+	/** 容量淘汰时失效 cache-arg 倒排;由 SqlToyContext 注入 */
+	private volatile TranslateManager translateManager;
+
+	public void setTranslateManager(TranslateManager translateManager) {
+		this.translateManager = translateManager;
+	}
+
 	@Override
 	public HashMap<String, Object[]> getDynamicCache(TranslateConfigModel cacheModel, String cacheType) {
 		String cacheNameLower = cacheModel.getCache().toLowerCase(Locale.ROOT);
@@ -74,10 +82,18 @@ public class FIFODynamicFetchCacheManager implements DynamicFecthCacheManager {
 					registCaches.add(cacheNameLower);
 					return new ConcurrentHashMap<>();
 				});
+		final String cacheNameForIndex = cacheModel.getCache();
+		final String cacheTypeForIndex = cacheType;
 		FIFOMap<String, Object[]> cacheDatas = cacheElements.computeIfAbsent(cacheTypeLower, k -> {
 			float loadFactor = cacheModel.getDynamicCacheLoadFactor();
 			FIFOMap<String, Object[]> map = new FIFOMap(cacheModel.getDynamicCacheInitSize(),
 					cacheModel.getDynamicCacheMaxSize(), (loadFactor > 1) ? 0.75F : loadFactor, true);
+			map.setAfterEvictListener(() -> {
+				TranslateManager tm = translateManager;
+				if (tm != null) {
+					tm.invalidateMatchIndex(cacheNameForIndex, cacheTypeForIndex);
+				}
+			});
 			// 可设置<=0,则不放入过期检测，则表示长期有效
 			if (cacheModel.getKeepAlive() > 0) {
 				cacheInitTime.put(cacheKey, new Long[] { System.currentTimeMillis(), cacheModel.getKeepAlive() * 1L });
@@ -110,6 +126,10 @@ public class FIFODynamicFetchCacheManager implements DynamicFecthCacheManager {
 				cacheInitTime
 						.remove(cacheNameLower.concat(CACHE_TYPE_JOIN_SIGN).concat(cacheType.toLowerCase(Locale.ROOT)));
 				dynamicFetchCacheMap.get(cacheNameLower).remove(cacheType.toLowerCase(Locale.ROOT));
+			}
+			TranslateManager tm = translateManager;
+			if (tm != null) {
+				tm.invalidateMatchIndex(cacheName, cacheType);
 			}
 		}
 	}
@@ -203,6 +223,13 @@ public class FIFODynamicFetchCacheManager implements DynamicFecthCacheManager {
 						// 缓存可能已不存在(如clear后被清理),此时仅需清理过期登记
 						if (cacheElements != null) {
 							cacheElements.remove((cacheTypeLower == null) ? cacheNameLower : cacheTypeLower);
+						}
+						TranslateManager tm = translateManager;
+						if (tm != null) {
+							// cacheNameLower 来自 key,配置名大小写不敏感;type 用登记中的小写或 null
+							tm.invalidateMatchIndex(cacheNameLower,
+									(cacheTypeLower == null || cacheTypeLower.equals(cacheNameLower)) ? null
+											: cacheTypeLower);
 						}
 						logger.debug(
 								"cache:cacheName={}, cacheType={} data stored longer than keepAlive={} seconds is automatically cleared!",

@@ -84,10 +84,42 @@ public class TranslateManager {
 	private SqlToyContext sqlToyContext;
 
 	/**
+	 * cache-arg / cacheMatchKeys 等值倒排索引注册表(与缓存写路径同生命周期失效)
+	 */
+	private final CacheMatchIndexRegistry matchIndexRegistry = new CacheMatchIndexRegistry();
+
+	/**
 	 * @param translateConfig the translateConfig to set
 	 */
 	public void setTranslateConfig(String translateConfig) {
 		this.translateConfig = translateConfig;
+	}
+
+	/**
+	 * 获取或创建与当前缓存 map 绑定的等值倒排索引。
+	 */
+	public CacheMatchIndex getOrCreateMatchIndex(String cacheName, String cacheType,
+			HashMap<String, Object[]> cacheDataMap) {
+		String realCacheType = cacheType;
+		if (sqlToyContext != null) {
+			realCacheType = TranslateUtils.getRealCacheType(sqlToyContext, cacheType);
+		}
+		return matchIndexRegistry.getOrCreate(cacheName, realCacheType, cacheDataMap);
+	}
+
+	/**
+	 * 缓存写/清后丢弃倒排;{@code cacheType == null} 清除该 cache 下全部 type。
+	 */
+	public void invalidateMatchIndex(String cacheName, String cacheType) {
+		if (cacheType == null) {
+			matchIndexRegistry.invalidateAll(cacheName);
+			return;
+		}
+		String realCacheType = cacheType;
+		if (sqlToyContext != null) {
+			realCacheType = TranslateUtils.getRealCacheType(sqlToyContext, cacheType);
+		}
+		matchIndexRegistry.invalidate(cacheName, realCacheType);
 	}
 
 	/**
@@ -181,6 +213,7 @@ public class TranslateManager {
 			fieldTranslate = entry.getValue();
 			colName = entry.getKey();
 			FieldTranslateCacheHolder fieldTranslateHandler = new FieldTranslateCacheHolder();
+			fieldTranslateHandler.setTranslateManager(this);
 			translateSize = fieldTranslate.translates.length;
 			fieldTranslateHandler.setTranslates(fieldTranslate.translates);
 			fieldTranslateHandler.setKeyField(fieldTranslate.keyField);
@@ -369,6 +402,7 @@ public class TranslateManager {
 			} else {
 				translateCacheManager.put(cacheModel, cacheModel.getCache(), realCacheType, cacheValue);
 			}
+			invalidateMatchIndex(cacheName, realCacheType);
 		} else {
 			logger.error(
 					"cache translate is not enabled because the cache translate config file is not defined (defining concrete caches is optional), can not put cache data!");
@@ -391,6 +425,8 @@ public class TranslateManager {
 				} else {
 					translateCacheManager.clear(cacheModel.getCache(), realCacheType);
 				}
+				// cacheType 入参为 null 时底层常清整包,索引按 cacheName 全量丢弃
+				invalidateMatchIndex(cacheName, cacheType == null ? null : realCacheType);
 			}
 		}
 	}
@@ -442,6 +478,7 @@ public class TranslateManager {
 			// 清除缓存数据
 			translateCacheManager.clear(cacheModel.getCache(), null);
 		}
+		invalidateMatchIndex(cacheName, null);
 		// 移除对应缓存更新检测
 		CheckerConfigModel checker;
 		for (int i = 0; i < updateCheckers.size(); i++) {
@@ -577,5 +614,6 @@ public class TranslateManager {
 		} catch (Exception e) {
 			logger.error("exception occurred while interrupting the translate update checker thread!", e);
 		}
+		matchIndexRegistry.clear();
 	}
 }

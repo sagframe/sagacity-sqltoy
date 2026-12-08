@@ -18,8 +18,6 @@ import org.sagacity.sqltoy.utils.DateUtil;
 import org.sagacity.sqltoy.utils.ExpressionUtil;
 import org.sagacity.sqltoy.utils.NumberUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * @project sagacity-sqltoy
@@ -33,10 +31,10 @@ import org.slf4j.LoggerFactory;
  * @modify Date:2022-05-10 支持@if(1==1)无参数模式
  * @modify Date:2023-05-06 支持@if(:param1==:param2 || 1==:param3) 左右参数可都是变量的场景
  * @modify Date:2024-10-05 增加sqlParamType参数,支持?、:name、@(:name) 三种场景
+ * @modify Date:2026-12-06 求值失败(异常/不支持的&&与||混用)改为抛 IllegalArgumentException,不再静默回退
  */
 @SuppressWarnings("rawtypes")
 public class MacroIfLogic {
-	private final static Logger logger = LoggerFactory.getLogger(MacroIfLogic.class);
 
 	private final static String BLANK = " ";
 
@@ -64,6 +62,13 @@ public class MacroIfLogic {
 	 */
 	public static boolean evalLogic(String evalExpression, List paramValues, int preCount, int logicParamCnt,
 			int sqlParamType) {
+		// 规范判断符号标准(<>转为!=)
+		evalExpression = evalExpression.replaceAll("\\<\\>", "!=").replaceAll("\r|\t|\n", " ").trim();
+		// 表达式合法性先于空集合短路校验,避免写错的混用表达式被静默剔除
+		if (evalExpression.indexOf("||") != -1 && evalExpression.indexOf("&&") != -1) {
+			throw new IllegalArgumentException(
+					"sqltoy: @if 表达式不支持同时使用 && 与 ||,请拆分或改写表达式: " + evalExpression);
+		}
 		Object value;
 		for (int i = 0; i < logicParamCnt; i++) {
 			value = paramValues.get(preCount + i);
@@ -75,16 +80,11 @@ public class MacroIfLogic {
 				}
 			}
 		}
-		// 规范判断符号标准(<>转为!=)
-		evalExpression = evalExpression.replaceAll("\\<\\>", "!=").replaceAll("\r|\t|\n", " ").trim();
 		// 先通过简单表达式进行计算,格式如:@if(:name>=xxx || :name<=xxx)
-		String simpleResult = evalSimpleExpress(evalExpression, (logicParamCnt == 0) ? null : paramValues, preCount,
-				sqlParamType);
-		if (!"undefine".equals(simpleResult)) {
-			return Boolean.parseBoolean(simpleResult);
-		}
-		// 默认返回true，表示@if()模式不起作用
-		return true;
+		// 求值失败(表达式/参数不可求值)由 evalSimpleExpress 抛出明确异常,
+		// 不再静默回退:静默保留或静默剔除都会产出与编写者意图不符的 SQL
+		return Boolean.parseBoolean(evalSimpleExpress(evalExpression, (logicParamCnt == 0) ? null : paramValues, preCount,
+				sqlParamType));
 	}
 
 	/**
@@ -97,10 +97,6 @@ public class MacroIfLogic {
 	 * @return
 	 */
 	private static String evalSimpleExpress(String evalExpression, List paramValues, int preCount, int sqlParamType) {
-		// 目前只支持单一运算符,不支持同时有与和或(待强化:在其他领域已经解决此问题,将算法融入进来，供借鉴学习)
-		if (evalExpression.indexOf("||") != -1 && evalExpression.indexOf("&&") != -1) {
-			return "undefine";
-		}
 		// 2020-08-25 增加include场景
 		// 比较符号(等于用==,最后用=进行容错处理),<>符号前面已经统一规范成!=
 		String[] compareStr = { "!=", "==", ">=", "<=", ">", "<", "=", " include ", " exclude ", " in ", " out ",
@@ -237,9 +233,9 @@ public class MacroIfLogic {
 			}
 			return "false";
 		} catch (Exception e) {
-			logger.error("evalSimpleExpress method execution failed", e);
+			// 表达式或参数不可求值(如日期/数字比较遇到脏值):响亮报错,不静默产出可能错误的 SQL
+			throw new IllegalArgumentException("sqltoy: @if 表达式求值失败,请检查表达式与参数: " + evalExpression, e);
 		}
-		return "undefine";
 	}
 
 	/**
@@ -351,7 +347,10 @@ public class MacroIfLogic {
 								.calculate(firstStr + calculate + compareValueObj.toString()).toString();
 						compareValueObj = null;
 					} else {
-						originalCompareValue = ExpressionUtil.calculate(compareValue).toString();
+						// 数字开头编码字面量(如 1-A/1+A,含剥引号后的 '1-A')会误入算术求值;
+						// 字面量语境先尝试求值,失败回落原字面量比较(对齐旧契约)。
+						// 上方 compareValueObj!=null 的 5-:paramValue 属真·参数算术,保持抛错不回落。
+						originalCompareValue = calculateOrLiteral(compareValue);
 					}
 					hasCalculate = false;
 					break;
@@ -404,7 +403,16 @@ public class MacroIfLogic {
 					}
 				}
 			} else {
-				compareValue = ExpressionUtil.calculate(originalCompareValue).toString();
+				// 加减切割会误伤 'HR-01' 这类编码字面量(右段恰为数字即被当成算术式)。
+				// 左段纯数字:真算术,严格求值(失败抛错,不回落,保留 fail-fast);
+				// 左段非纯数字:可能是复合括号算术 (1+2)-3,也可能是编码字面量 HR-01,
+				// 先尝试整式求值,失败再回落字面量(对齐旧契约,避免编码字面量中止查询)。
+				String numericExpr = compareValue.replace("(", "").replace(")", "").trim();
+				if (NumberUtil.isNumber(numericExpr)) {
+					compareValue = ExpressionUtil.calculate(originalCompareValue.replaceAll("\\s+", "")).toString();
+				} else {
+					compareValue = calculateOrLiteral(originalCompareValue);
+				}
 			}
 		} else {
 			if (compareValueObj != null) {
@@ -493,6 +501,22 @@ public class MacroIfLogic {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * 字面量比较语境的算术求值:先尝试整式求值(覆盖 (1+2)-3 这类复合括号算术),
+	 * 求值失败说明是 HR-01/1-A 这类编码字面量,回落原字面量比较(对齐 calculate 旧契约)。
+	 * 仅限右侧为写死字面量(compareValueObj==null)的语境;真·参数算术失败仍应抛错,不走此方法。
+	 *
+	 * @param expr 原始比较字面量
+	 * @return 求值结果字符串;求值失败时返回原字面量
+	 */
+	private static String calculateOrLiteral(String expr) {
+		try {
+			return ExpressionUtil.calculate(expr.replaceAll("\\s+", "")).toString();
+		} catch (IllegalArgumentException e) {
+			return expr;
+		}
 	}
 
 	private static Date addTimeByType(Date date, String append, int addType) {

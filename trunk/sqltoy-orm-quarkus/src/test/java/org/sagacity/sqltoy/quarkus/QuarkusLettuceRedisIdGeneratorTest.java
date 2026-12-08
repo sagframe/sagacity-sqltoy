@@ -7,7 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -206,6 +213,127 @@ public class QuarkusLettuceRedisIdGeneratorTest {
 			assertThrows(IllegalStateException.class, () -> first.generateId("shared_resource:261203", 1, null));
 		} finally {
 			second.shutdown();
+		}
+	}
+
+	@Test
+	public void concurrentInitializeSameUriSharesOnePhysicalResource() throws Exception {
+		int workers = 16;
+		ExecutorService pool = Executors.newFixedThreadPool(workers);
+		CountDownLatch start = new CountDownLatch(1);
+		List<QuarkusLettuceRedisIdGenerator> generators = new ArrayList<>();
+		try {
+			List<Future<QuarkusLettuceRedisIdGenerator>> futures = new ArrayList<>();
+			for (int i = 0; i < workers; i++) {
+				futures.add(pool.submit(() -> {
+					start.await();
+					QuarkusLettuceRedisIdGenerator local = new QuarkusLettuceRedisIdGenerator();
+					local.initialize(null);
+					return local;
+				}));
+			}
+			start.countDown();
+			for (Future<QuarkusLettuceRedisIdGenerator> future : futures) {
+				generators.add(future.get(10, TimeUnit.SECONDS));
+			}
+			// 主 generator + 16 个并发生成器同 URI:只能有一份物理客户端/连接
+			assertEquals(1, QuarkusLettuceRedisIdGenerator.sharedResourceCount());
+			for (QuarkusLettuceRedisIdGenerator local : generators) {
+				local.shutdown();
+			}
+			generators.clear();
+			assertEquals(1, QuarkusLettuceRedisIdGenerator.sharedResourceCount(),
+					"局部实例全部关闭后主 generator 的共享资源应仍存活");
+		} finally {
+			for (QuarkusLettuceRedisIdGenerator local : generators) {
+				local.shutdown();
+			}
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	public void concurrentInitializeShutdownStressDoesNotLeak() throws Exception {
+		int rounds = 20;
+		int workers = 16;
+		ExecutorService pool = Executors.newFixedThreadPool(workers);
+		try {
+			for (int round = 0; round < rounds; round++) {
+				CountDownLatch start = new CountDownLatch(1);
+				List<Future<?>> futures = new ArrayList<>();
+				for (int i = 0; i < workers; i++) {
+					final int idx = i;
+					final int currentRound = round;
+					futures.add(pool.submit(() -> {
+						start.await();
+						QuarkusLettuceRedisIdGenerator local = new QuarkusLettuceRedisIdGenerator();
+						local.initialize(null);
+						assertTrue(local.generateId("stress_" + currentRound + "_" + idx, 1, null) > 0);
+						local.shutdown();
+						return null;
+					}));
+				}
+				start.countDown();
+				for (Future<?> future : futures) {
+					future.get(10, TimeUnit.SECONDS);
+				}
+				assertEquals(1, QuarkusLettuceRedisIdGenerator.sharedResourceCount(),
+						"压力轮次 " + round + " 后只应保留主 generator 的共享资源");
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	public void differentUriUsesSeparateSharedResource() throws Exception {
+		String originalUri = System.getProperty("quarkus.sqltoy.redis.uri");
+		RedisServer secondServer = RedisServer.newRedisServer().start();
+		QuarkusLettuceRedisIdGenerator local = null;
+		try {
+			System.setProperty("quarkus.sqltoy.redis.uri", "redis://127.0.0.1:" + secondServer.getBindPort());
+			local = new QuarkusLettuceRedisIdGenerator();
+			local.initialize(null);
+			assertEquals(2, QuarkusLettuceRedisIdGenerator.sharedResourceCount(),
+					"不同 URI 应各自持有一份共享资源");
+		} finally {
+			if (local != null) {
+				local.shutdown();
+			}
+			if (originalUri == null) {
+				System.clearProperty("quarkus.sqltoy.redis.uri");
+			} else {
+				System.setProperty("quarkus.sqltoy.redis.uri", originalUri);
+			}
+			secondServer.stop();
+		}
+		assertEquals(1, QuarkusLettuceRedisIdGenerator.sharedResourceCount());
+	}
+
+	@Test
+	public void failedConnectionDoesNotLeaveSharedResource() throws Exception {
+		String originalUri = System.getProperty("quarkus.sqltoy.redis.uri");
+		String originalTimeout = System.getProperty("quarkus.sqltoy.redis.timeout-seconds");
+		int before = QuarkusLettuceRedisIdGenerator.sharedResourceCount();
+		try {
+			System.setProperty("quarkus.sqltoy.redis.uri", "redis://127.0.0.1:1");
+			System.setProperty("quarkus.sqltoy.redis.timeout-seconds", "1");
+			QuarkusLettuceRedisIdGenerator local = new QuarkusLettuceRedisIdGenerator();
+			assertThrows(RuntimeException.class, () -> local.initialize(null));
+			assertEquals(before, QuarkusLettuceRedisIdGenerator.sharedResourceCount(),
+					"建连失败不能留下共享表项");
+			assertThrows(IllegalStateException.class, () -> local.generateId("failed_conn", 1, null));
+		} finally {
+			if (originalUri == null) {
+				System.clearProperty("quarkus.sqltoy.redis.uri");
+			} else {
+				System.setProperty("quarkus.sqltoy.redis.uri", originalUri);
+			}
+			if (originalTimeout == null) {
+				System.clearProperty("quarkus.sqltoy.redis.timeout-seconds");
+			} else {
+				System.setProperty("quarkus.sqltoy.redis.timeout-seconds", originalTimeout);
+			}
 		}
 	}
 

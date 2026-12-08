@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 
 import org.sagacity.sqltoy.config.model.CacheFilterModel;
@@ -33,6 +34,8 @@ import org.sagacity.sqltoy.model.CacheArg;
 import org.sagacity.sqltoy.model.DataAuthFilterConfig;
 import org.sagacity.sqltoy.model.ParamsFilter;
 import org.sagacity.sqltoy.plugins.IUnifyFieldsHandler;
+import org.sagacity.sqltoy.translate.CacheArgExactMatcher;
+import org.sagacity.sqltoy.translate.CacheMatchIndex;
 import org.sagacity.sqltoy.utils.BeanUtil;
 import org.sagacity.sqltoy.utils.CollectionUtil;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -66,6 +69,24 @@ public class ParamFilterProcessor {
 
 	// 空匹配列集合的共享实例,避免无比较列时反复分配
 	private static final String[] EMPTY_LOW_MATCH_VALUES = new String[0];
+
+	// tighten 失败日志限流:缓存故障期间每次查询都会失败,避免逐次输出完整堆栈(每 60 秒最多一次带堆栈)
+	private static final long TIGHTEN_ERROR_LOG_INTERVAL_MILLIS = 60_000L;
+
+	private static final AtomicLong LAST_TIGHTEN_ERROR_LOG_AT = new AtomicLong(0L);
+
+	/** 本层 cache-arg 主动 fail-fast/配置错误,与链路中其它 IAE 区分,避免靠消息前缀误判 */
+	private static final class CacheArgFailFastException extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+
+		CacheArgFailFastException(String message) {
+			super(message);
+		}
+
+		CacheArgFailFastException(String message, Throwable cause) {
+			super(message, cause);
+		}
+	}
 
 	private ParamFilterProcessor() {
 	}
@@ -154,7 +175,17 @@ public class ParamFilterProcessor {
 	}
 
 	/**
-	 * 从缓存中过滤提取值作为实际查询语句的条件
+	 * 从缓存中过滤提取值作为实际查询语句的条件。
+	 * <p>
+	 * 缓存缺失或匹配过程异常时按 fail-policy 处理:默认 fail-fast 抛
+	 * IllegalArgumentException;tighten 将匹配结果置为单 null 元素哨兵(见 {@link #emptyMatchSentinel()}),
+	 * 渲染为 {@code in (null)} 恒 0 行以收紧查询范围。二者均不再保留原参数(旧行为会扩大查询范围)。
+	 * </p>
+	 * <p>
+	 * 已知边界:哨兵只保证"该参数本身非空"。若同一个 {@code #[...]} 动态块内还有其它为 null 的参数,
+	 * 整块仍会被 {@code processMarkContent} 剔除(与 sqltoy 动态段语义一致)。数据权限类 cache-arg
+	 * 应把权限条件单独放在一个 {@code #[...]} 段内,避免与可空业务条件同段。
+	 * </p>
 	 * 
 	 * @param sqlToyContext
 	 * @param paramIndexMap
@@ -163,9 +194,10 @@ public class ParamFilterProcessor {
 	 */
 	private static void filterCache(SqlToyContext sqlToyContext, HashMap<String, Integer> paramIndexMap,
 			ParamFilterModel paramFilterModel, Object[] paramValues) {
+		String paramName = paramFilterModel.getParam() == null ? null
+				: paramFilterModel.getParam().toLowerCase(Locale.ROOT);
+		int index = (paramName == null || paramIndexMap.get(paramName) == null) ? -1 : paramIndexMap.get(paramName);
 		try {
-			String paramName = paramFilterModel.getParam().toLowerCase(Locale.ROOT);
-			int index = (paramIndexMap.get(paramName) == null) ? -1 : paramIndexMap.get(paramName);
 			// 需要转化的值,将paramValue统一转化为数组
 			List<String> paramValueAry = new ArrayList<String>();
 			if (index >= 0 && paramValues[index] != null) {
@@ -197,18 +229,17 @@ public class ParamFilterProcessor {
 				aliasName = paramFilterModel.getParam();
 			}
 			if (!paramIndexMap.containsKey(aliasName.toLowerCase(Locale.ROOT))) {
-				logger.warn(
-						"cache-arg config error: the alias:{} for getting the actual condition value from cache:{} does not exist in the actual sql!",
-						paramFilterModel.getCacheName(), aliasName);
-				return;
+				// 配置错误:响亮失败,避免别名无效时原参数原样进入SQL扩大范围
+				throw new CacheArgFailFastException(
+						"sqltoy: cache-arg config error, alias [" + aliasName + "] for cache ["
+								+ paramFilterModel.getCacheName() + "] does not exist in the actual sql params!");
 			}
 			// 获取缓存数据
 			HashMap<String, Object[]> cacheDataMap = sqlToyContext.getTranslateManager()
 					.getCacheData(paramFilterModel.getCacheName(), paramFilterModel.getCacheType());
 			if (cacheDataMap == null || cacheDataMap.isEmpty()) {
-				logger.warn(
-						"cache:{} may not exist, exception occurred while getting the query condition key from the cache, please check!",
-						paramFilterModel.getCacheName());
+				handleCacheArgFailure(paramIndexMap, paramFilterModel, paramValues, index,
+						"cache [" + paramFilterModel.getCacheName() + "] may not exist or is empty", null);
 				return;
 			}
 			IUnifyFieldsHandler unifyHandler = sqlToyContext.getUnifyFieldsHandler();
@@ -270,52 +301,14 @@ public class ParamFilterProcessor {
 			String[] matchWords;
 			// key 值
 			Object keyCode;
-			// 优先匹配查询参数跟缓存名称等直接相等，精准匹配
+			// 优先匹配查询参数跟缓存名称等直接相等，精准匹配(倒排 Hash 直查,避免全表扫)
 			if (priorMatchEqual) {
-				String keyLow;
-				for (Object[] cacheRow : cacheDataMap.values()) {
-					keyCode = cacheRow[cacheKeyIndex];
-					include = true;
-					// 对缓存进行过滤(比如过滤本人授权访问机构下面的员工或当期状态为生效的员工)
-					if (hasFilter) {
-						include = doCacheFilter(cacheFilters, cacheRow, filterValues);
-					}
-					// 过滤条件成立，且当前key没有被匹配过，开始匹配
-					if (include) {
-						keyLow = keyCode.toString().toLowerCase(Locale.ROOT);
-						// update 2026-11-11 每行只预计算一次比较列小写值,避免row×参数×列重复toString().toLowerCase()
-						String[] lowMatchValues = toLowMatchValues(cacheRow, matchIndexes);
-						skipLoop: for (int i = 0; i < paramValueAry.size(); i++) {
-							// 从转小写集合中取值，避免每次toLowcase
-							matchStr = matchLowAry.get(i);
-							// 直接等于key
-							if (matchStr.equals(keyLow)) {
-								matchedKeys.add(keyCode);
-								// 相等的剔除不再参与后续like匹配
-								matchLowAry.remove(i);
-								paramValueAry.remove(i);
-								// 进入下一个key循环
-								break;
-							}
-							// 名称跟比较列的值相同
-							for (int m = 0; m < lowMatchValues.length; m++) {
-								// 名称相同
-								if (lowMatchValues[m] != null && matchStr.equals(lowMatchValues[m])) {
-									matchedKeys.add(keyCode);
-									// 相等的剔除不再参与后续like匹配
-									matchLowAry.remove(i);
-									paramValueAry.remove(i);
-									// 进入下一个key循环
-									break skipLoop;
-								}
-							}
-						}
-						// 超出阈值、或者全部匹配到相等后跳出
-						if (paramValueAry.isEmpty() || matchedKeys.size() >= maxLimit) {
-							break;
-						}
-					}
-				}
+				CacheMatchIndex matchIndex = sqlToyContext.getTranslateManager().getOrCreateMatchIndex(
+						paramFilterModel.getCacheName(), paramFilterModel.getCacheType(), cacheDataMap);
+				CacheArgExactMatcher.matchExact(cacheDataMap, matchIndex, paramValueAry, matchLowAry, cacheKeyIndex,
+						matchIndexes, maxLimit, 0, hasFilter ? (row -> doCacheFilter(cacheFilters, row, filterValues))
+								: null,
+						matchedKeys::add);
 			}
 			// 存在未完全相等的条件参数且匹配数量小于最大匹配量，继续进行like匹配
 			if (!matchLowAry.isEmpty() && matchedKeys.size() < maxLimit) {
@@ -366,29 +359,111 @@ public class ParamFilterProcessor {
 					realMatched = new String[paramValueAry.size()];
 					paramValueAry.toArray(realMatched);
 				} else {
-					realMatched = new Object[0];
+					// 未匹配默认收紧到空结果:用单 null 哨兵而非空数组,避免 #[...] 写法剔除条件放宽查询
+					realMatched = emptyMatchSentinel();
 				}
 			} else {
 				realMatched = new Object[matchedKeys.size()];
 				matchedKeys.toArray(realMatched);
 			}
 			// 存在别名,设置别名对应的值
-			if (StringUtil.isNotBlank(paramFilterModel.getAliasName())) {
-				int aliasIndex = paramIndexMap.get(paramFilterModel.getAliasName().toLowerCase(Locale.ROOT));
-				paramValues[aliasIndex] = realMatched;
-			} else {
-				paramValues[index] = realMatched;
-			}
+			writeCacheArgMatched(paramIndexMap, paramFilterModel, paramValues, index, realMatched);
+		} catch (CacheArgFailFastException e) {
+			// 本层 cache-arg 自身 fail-fast / 配置错误已决定抛出,不再二次包装
+			throw e;
+		} catch (IllegalArgumentException e) {
+			// 翻译缓存拉取失败、匹配阶段 IAE 等仍按 cache-arg fail-policy 处理,
+			// 避免 tighten 被翻译层默认 fail-fast 抛出的 IAE 绕过(含嵌套 cache-arg 同前缀异常)
+			handleCacheArgFailure(paramIndexMap, paramFilterModel, paramValues, index,
+					"exception occurred while fetching/matching cache [" + paramFilterModel.getCacheName() + "]", e);
 		} catch (Exception e) {
-			logger.error(
-					"exception occurred in cache-arg filter processing, the query condition is processed as unfiltered in this execution (may expand the query range), cacheName:{}!",
-					paramFilterModel.getCacheName(), e);
+			handleCacheArgFailure(paramIndexMap, paramFilterModel, paramValues, index,
+					"exception occurred while matching keys from cache [" + paramFilterModel.getCacheName() + "]", e);
+		}
+	}
+
+	/**
+	 * cache-arg 失败处理:fail-fast 抛 IllegalArgumentException;tighten 将目标参数置为空匹配哨兵
+	 * (单 null 元素数组,见 {@link #emptyMatchSentinel()})并记 error 日志(收紧查询到空结果,不再保留原参数扩大范围)。
+	 *
+	 * @param paramIndexMap    参数名→下标
+	 * @param paramFilterModel 过滤模型
+	 * @param paramValues      参数值数组
+	 * @param paramIndex       源参数下标(无别名时写入目标)
+	 * @param reason           失败原因摘要
+	 * @param cause            原始异常,可为null
+	 */
+	private static void handleCacheArgFailure(HashMap<String, Integer> paramIndexMap, ParamFilterModel paramFilterModel,
+			Object[] paramValues, int paramIndex, String reason, Throwable cause) {
+		// 策略已在 setCacheFailPolicy(XML 解析期 / CacheArg 构建期)归一化,此处直接比较,不在每次执行时重复归一
+		if (ParamFilterModel.CACHE_FAIL_POLICY_TIGHTEN.equals(paramFilterModel.getCacheFailPolicy())) {
+			// 缓存故障期间每次查询都会走到这里:限流为每分钟最多一条带完整堆栈,其余仅摘要行
+			long now = System.currentTimeMillis();
+			long last = LAST_TIGHTEN_ERROR_LOG_AT.get();
+			boolean logStack = (now - last) >= TIGHTEN_ERROR_LOG_INTERVAL_MILLIS
+					&& LAST_TIGHTEN_ERROR_LOG_AT.compareAndSet(last, now);
+			String message = "cache-arg failed and fail-policy=tighten, matched keys are set to single null sentinel (renders in (null), 0 rows), cacheName:{}, reason:{}";
+			if (logStack) {
+				logger.error(message, paramFilterModel.getCacheName(), reason, cause);
+			} else {
+				logger.error(message + " (stack trace omitted: rate-limited, at most once per minute)",
+						paramFilterModel.getCacheName(), reason);
+			}
+			writeCacheArgMatched(paramIndexMap, paramFilterModel, paramValues, paramIndex, emptyMatchSentinel());
+			return;
+		}
+		String message = "sqltoy: cache-arg failed (fail-policy=fail-fast), " + reason;
+		if (cause == null) {
+			throw new CacheArgFailFastException(message);
+		}
+		throw new CacheArgFailFastException(message, cause);
+	}
+
+	/**
+	 * cache-arg "匹配为空"的哨兵:单 null 元素数组,而非空数组。
+	 * <p>
+	 * 空数组在 {@code #[...]} 动态块中会被 processMarkContent 整块剔除条件,使权限过滤消失、查询放宽
+	 * (与"收紧到空结果"的意图相反);单 null 元素数组既非空(保留 {@code #[...]} 条件),又在 in 中渲染为
+	 * {@code in (null)} 恒 0 行。普通 in 与"只含该参数的 {@code #[...]} 段"两种写法都能收紧到空结果。
+	 * </p>
+	 * <p>
+	 * 注意:同一个 {@code #[...]} 段内若还有其它 null 参数,整段仍会被剔除(动态段既有语义,本方法不改变),
+	 * 因此数据权限条件应单独成段。
+	 * </p>
+	 *
+	 * @return 单 null 元素数组
+	 */
+	private static Object[] emptyMatchSentinel() {
+		return new Object[] { null };
+	}
+
+	/**
+	 * 将 cache-arg 匹配结果写入别名参数或源参数。
+	 *
+	 * @param paramIndexMap    参数名→下标
+	 * @param paramFilterModel 过滤模型
+	 * @param paramValues      参数值数组
+	 * @param paramIndex       源参数下标
+	 * @param matched          匹配结果
+	 */
+	private static void writeCacheArgMatched(HashMap<String, Integer> paramIndexMap, ParamFilterModel paramFilterModel,
+			Object[] paramValues, int paramIndex, Object[] matched) {
+		if (StringUtil.isNotBlank(paramFilterModel.getAliasName())) {
+			Integer aliasIndex = paramIndexMap.get(paramFilterModel.getAliasName().toLowerCase(Locale.ROOT));
+			if (aliasIndex != null) {
+				paramValues[aliasIndex] = matched;
+			}
+			return;
+		}
+		if (paramIndex >= 0) {
+			paramValues[paramIndex] = matched;
 		}
 	}
 
 	/**
 	 * update 2026-11-11 预计算缓存行中参与匹配的列的小写值:每次查询、每行只计算一次, 避免 row×查询参数×比较列 级别的重复
-	 * toString().toLowerCase(); 不做跨查询索引(缓存行可被原地修改,跨查询缓存会读到过期值)
+	 * toString().toLowerCase(); like 阶段仍按行预计算。等值阶段改走 {@link CacheMatchIndex} 倒排
+	 * (只存 mapKey,写路径 invalidate;不在索引中缓存行内可变投影)
 	 * 
 	 * @param cacheRow     缓存行
 	 * @param matchIndexes 参与匹配的列下标
@@ -2118,6 +2193,9 @@ public class ParamFilterProcessor {
 				}
 				if (cacheArg.getNotMatchReturnSelf() != null) {
 					paramFilter.setCacheNotMatchedReturnSelf(cacheArg.getNotMatchReturnSelf());
+				}
+				if (cacheArg.getFailPolicy() != null) {
+					paramFilter.setCacheFailPolicy(cacheArg.getFailPolicy());
 				}
 			}
 			result.add(paramFilter);

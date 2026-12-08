@@ -1765,8 +1765,53 @@ public class SqlUtil {
 	}
 
 	/**
+	 * 安静关闭 JDBC/AutoCloseable 资源(ResultSet/Statement/Connection 等)。
+	 * <p>
+	 * 失败不向外抛:Connection 关闭失败用 warn(可能泄漏连接,必须可见);ResultSet/Statement
+	 * 关闭失败通常是连接异常的次生结果,用 debug 避免逐查询日志风暴。
+	 * </p>
+	 *
+	 * @param closeables 可关闭资源,null 元素跳过
+	 */
+	public static void closeQuietly(AutoCloseable... closeables) {
+		if (closeables == null) {
+			return;
+		}
+		for (AutoCloseable closeable : closeables) {
+			if (closeable == null) {
+				continue;
+			}
+			try {
+				closeable.close();
+			} catch (Exception e) {
+				if (closeable instanceof Connection) {
+					logger.warn("close connection failed: {}", closeable.getClass().getName(), e);
+				} else {
+					logger.debug("close resource failed: {}", closeable.getClass().getName(), e);
+				}
+			}
+		}
+	}
+
+	/**
+	 * 安静回滚连接。失败 warn 记堆栈、不向外抛(调用方通常已在抛出业务异常)。
+	 *
+	 * @param conn 数据库连接,null 跳过
+	 */
+	public static void rollbackQuietly(Connection conn) {
+		if (conn == null) {
+			return;
+		}
+		try {
+			conn.rollback();
+		} catch (SQLException e) {
+			logger.warn("rollbackQuietly failed, transaction state may be inconsistent", e);
+		}
+	}
+
+	/**
 	 * 提供统一的ResultSet, PreparedStatemenet 关闭功能
-	 * 
+	 *
 	 * @param userData                       传给回调处理器的输入数据
 	 * @param pst                            PreparedStatement预编译语句对象，执行完毕后关闭
 	 * @param rs                             ResultSet结果集对象，执行完毕后关闭
@@ -1782,24 +1827,8 @@ public class SqlUtil {
 			logger.error(se.getMessage(), se);
 			throw se;
 		} finally {
-			// update 2026-9-14 rs与pst关闭拆为独立try-catch:原合并形态下rs.close()抛SQLException会跳过
-			// pst.close(),statement未释放直至连接归还(同文件getSequenceValue已是独立关闭范式)
-			try {
-				if (rs != null) {
-					rs.close();
-					rs = null;
-				}
-			} catch (SQLException se) {
-				logger.error("failed to close the resultSet in preparedStatementProcess!", se);
-			}
-			try {
-				if (pst != null) {
-					pst.close();
-					pst = null;
-				}
-			} catch (SQLException se) {
-				logger.error("preparedStatementProcess method execution failed", se);
-			}
+			// rs与pst独立关闭:原合并形态下rs.close()抛SQLException会跳过pst.close()
+			closeQuietly(rs, pst);
 		}
 		return preparedStatementResultHandler.getResult();
 	}
@@ -1822,24 +1851,8 @@ public class SqlUtil {
 			logger.error(se.getMessage(), se);
 			throw se;
 		} finally {
-			// update 2026-9-14 与preparedStatementProcess同步:rs与pst关闭拆为独立try-catch,原合并形态下
-			// rs.close()抛SQLException会跳过pst.close(),statement未释放直至连接归还
-			try {
-				if (rs != null) {
-					rs.close();
-					rs = null;
-				}
-			} catch (SQLException se) {
-				logger.error("failed to close the resultSet in callableStatementProcess!", se);
-			}
-			try {
-				if (pst != null) {
-					pst.close();
-					pst = null;
-				}
-			} catch (SQLException se) {
-				logger.error("callableStatementProcess method execution failed", se);
-			}
+			// 与preparedStatementProcess同口径:独立安静关闭,避免 rs 失败跳过 pst
+			closeQuietly(rs, pst);
 		}
 		return callableStatementResultHandler.getResult();
 	}
@@ -2122,22 +2135,7 @@ public class SqlUtil {
 			throw new DataAccessException(
 					"failed to get the value of sequence [" + sequence + "]! error message:" + e.getMessage(), e);
 		} finally {
-			if (rs != null) {
-				try {
-					rs.close();
-				} catch (Exception e) {
-
-				}
-				rs = null;
-			}
-			if (pst != null) {
-				try {
-					pst.close();
-				} catch (Exception e) {
-
-				}
-				pst = null;
-			}
+			closeQuietly(rs, pst);
 		}
 		return id;
 	}
@@ -2185,12 +2183,7 @@ public class SqlUtil {
 		} catch (Exception e) {
 			// update 2026-11-10 setter阶段异常时关闭已创建的statement:
 			// 此前创建到收口(preparedStatementProcess的finally)之间有裸露窗口,异常路径依赖连接归还被池淘汰时兜底回收
-			if (pst != null) {
-				try {
-					pst.close();
-				} catch (Exception ignore) {
-				}
-			}
+			closeQuietly(pst);
 			throw e;
 		}
 		Integer dbType = profile.getDbType();
@@ -2502,11 +2495,7 @@ public class SqlUtil {
 			// 恢复autoCommit(true)按JDBC规范会提交当前事务,已执行的批次被静默部分提交(调用方收到异常
 			// 却已有数据落库);autoCommit=true分支无需回滚,其批次在执行时即已提交
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("batchUpdateByJdbc rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			logger.error(e.getMessage(), e);
 			throw e;
@@ -2520,14 +2509,7 @@ public class SqlUtil {
 					logger.error(se.getMessage(), se);
 				}
 			}
-			try {
-				if (pst != null) {
-					pst.close();
-					pst = null;
-				}
-			} catch (SQLException se) {
-				logger.error(se.getMessage(), se);
-			}
+			closeQuietly(pst);
 		}
 		return updateCount;
 	}
@@ -2928,22 +2910,11 @@ public class SqlUtil {
 		} catch (SQLException e) {
 			// 已切换为手动提交的场景失败必须回滚,避免悬挂事务被后续连接复用者意外提交
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("executeBatchSql rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			throw e;
 		} finally {
-			try {
-				if (stat != null) {
-					stat.close();
-					stat = null;
-				}
-			} catch (SQLException se) {
-				logger.error(se.getMessage(), se);
-			}
+			closeQuietly(stat);
 			// 恢复conn原始autoCommit默认值
 			if (hasSetAutoCommit) {
 				try {
@@ -3154,11 +3125,7 @@ public class SqlUtil {
 			// update 2026-9-18 与batchUpdateByJdbc范式对齐:已切换为手动提交的场景失败必须回滚——
 			// 否则finally中恢复autoCommit(true)按JDBC规范会提交当前事务,调用方收到异常却已有数据落库
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("executeSql rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			throw e;
 		} finally {
@@ -3219,11 +3186,7 @@ public class SqlUtil {
 			// update 2026-9-18 与executeSql/batchUpdateByJdbc范式对齐:手动提交场景失败必须回滚,
 			// 避免finally恢复autoCommit(true)时按JDBC规范隐式提交当前事务
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("insertReturnPrimaryKey rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			throw e;
 		} finally {

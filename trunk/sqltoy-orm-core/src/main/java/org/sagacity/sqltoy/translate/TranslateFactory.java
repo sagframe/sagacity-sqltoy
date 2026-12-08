@@ -70,7 +70,10 @@ public class TranslateFactory {
 			}
 			// local模式由应用自行管理
 		} catch (Exception e) {
-			logger.error("error occurred while detecting cache changes, error message:{}", e.getMessage());
+			// 后台检测线程必须吞掉并继续;补完整堆栈(原只打 message 难排障)。
+			// 即使 translateFetchFailPolicy=fail-fast,检测路径也不向外抛,避免监控线程停摆。
+			logger.error("error occurred while detecting cache changes, checker type={}, cache={}",
+					checkerConfig.getType(), checkerConfig.getCache(), e);
 		}
 
 		// 增量更新模式
@@ -259,16 +262,22 @@ public class TranslateFactory {
 	}
 
 	/**
-	 * 重新查询获取缓存数据
+	 * 重新查询获取缓存数据。
+	 * <p>
+	 * 拉取异常按 {@link SqlToyContext#getTranslateFetchFailPolicy()} 处理:默认 fail-fast 抛
+	 * IllegalArgumentException;warn 记完整堆栈后返回 null(与"成功拉取但数据集为空"的返回值一致,
+	 * 本方法不返回空 map)。成功拉取但数据集为空仍仅 warn(与拉取失败区分)。
+	 * </p>
 	 * 
 	 * @param sqlToyContext
 	 * @param cacheModel
 	 * @param cacheType
-	 * @return
+	 * @return 缓存数据;拉取失败(warn 策略)或无数据时返回 null
 	 */
 	public static HashMap<String, Object[]> getCacheData(final SqlToyContext sqlToyContext,
 			TranslateConfigModel cacheModel, String cacheType) {
 		Object result = null;
+		boolean fetchFailed = false;
 		try {
 			if ("sql".equals(cacheModel.getType())) {
 				result = getSqlCacheData(sqlToyContext, cacheModel, cacheType);
@@ -278,18 +287,39 @@ public class TranslateFactory {
 				result = getRestCacheData(sqlToyContext, cacheModel, cacheType);
 			}
 		} catch (Exception e) {
-			logger.error(
-					"failed to get cache data, the result should be List<List> or List<Object[]> or Map<String,Object[]> type, error message:{}",
-					e.getMessage());
+			fetchFailed = true;
+			handleTranslateFetchFailure(sqlToyContext, cacheModel, e);
 		}
 		HashMap<String, Object[]> cacheData = wrapCacheResult(result, cacheModel);
-		// 增加错误日志提醒
-		if (cacheData == null || cacheData.isEmpty()) {
+		// 拉取已失败时上方已记 error;此处仅提示“成功拉取但结果为空”,避免与失败混淆
+		if (!fetchFailed && (cacheData == null || cacheData.isEmpty())) {
 			logger.warn(
 					"cache cacheName={} dataset is empty, please check whether the corresponding configuration and query logic are correct!",
 					cacheModel.getCache());
 		}
 		return cacheData;
+	}
+
+	/**
+	 * 翻译缓存拉取失败处理:fail-fast 抛异常;warn 记完整堆栈后返回(调用方得到 null)。
+	 *
+	 * @param sqlToyContext 上下文(读取 fail-policy)
+	 * @param cacheModel    缓存配置
+	 * @param cause         原始异常
+	 */
+	private static void handleTranslateFetchFailure(SqlToyContext sqlToyContext, TranslateConfigModel cacheModel,
+			Throwable cause) {
+		String message = "sqltoy: failed to fetch translate cache [" + cacheModel.getCache() + "], type="
+				+ cacheModel.getType()
+				+ " (result should be List<List> / List<Object[]> / Map<String,Object[]>)";
+		if (sqlToyContext != null && sqlToyContext.isTranslateFetchFailFast()) {
+			if (cause instanceof IllegalArgumentException && cause.getMessage() != null
+					&& cause.getMessage().startsWith("sqltoy:")) {
+				throw (IllegalArgumentException) cause;
+			}
+			throw new IllegalArgumentException(message, cause);
+		}
+		logger.error(message, cause);
 	}
 
 	/**

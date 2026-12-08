@@ -174,6 +174,12 @@ public class HttpClientUtils {
 				if (jwtMode && responseCode[0] == 401 && attempt < maxAttempts - 1) {
 					continue;
 				}
+				// 4xx/5xx 即使 body 为空也必须失败:否则 REST 翻译缓存会把 500/503 空 body 当成
+				// “成功但无数据”,绕过 translateFetchFailPolicy=fail-fast 的异常路径
+				if (responseCode[0] >= 400) {
+					throw new DataAccessException(
+							"http post request failed, status code:" + responseCode[0]);
+				}
 				return body;
 			}
 			return null;

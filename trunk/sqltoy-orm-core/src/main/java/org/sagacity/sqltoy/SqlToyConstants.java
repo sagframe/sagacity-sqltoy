@@ -587,11 +587,20 @@ public class SqlToyConstants {
 		if (workerIdsInitialized) {
 			return;
 		}
-		synchronized (SqlToyConstants.class) {
-			if (workerIdsInitialized) {
-				return;
+		try {
+			synchronized (SqlToyConstants.class) {
+				if (workerIdsInitialized) {
+					return;
+				}
+				// 锁内失败只回滚常量,不在此处清 Snowflake worker:
+				// getWorker 的锁序是 SnowflakeIdGenerator -> SqlToyConstants,
+				// 若锁内再反向获取 SnowflakeIdGenerator 锁会形成 ABBA 死锁
+				setWorkerAndDataCenterId(null, null, null, false);
 			}
-			setWorkerAndDataCenterId(null, null, null);
+		} catch (RuntimeException e) {
+			// 已释放 SqlToyConstants 锁,再同步清理懒创建的 worker
+			org.sagacity.sqltoy.plugins.id.impl.SnowflakeIdGenerator.resetWorker();
+			throw e;
 		}
 	}
 
@@ -672,13 +681,30 @@ public class SqlToyConstants {
 	}
 
 	/**
-	 * 针对主键策略提前设置或计算雪花算法的worker_id,dataCenterId以及22位和26位主键对应的应用id
+	 * 针对主键策略提前设置或计算雪花算法的worker_id,dataCenterId以及22位和26位主键对应的应用id。
+	 * <p>
+	 * 失败时还原为框架默认(WORKER_ID/DATA_CENTER_ID=0、SERVER_ID=null)、保持
+	 * {@code workerIdsInitialized=false} 以便重试,并清空已懒创建的
+	 * {@code SnowflakeIdGenerator} 缓存 worker(避免常量已回滚而 idWorker
+	 * 仍固化旧 workerId),再抛 {@link IllegalArgumentException} (带完整
+	 * cause)——旧行为仅打 message 且可能留下半初始化常量,雪花路径易静默撞号。
+	 * </p>
 	 * 
 	 * @param workerId
 	 * @param dataCenterId
 	 * @param serverId
 	 */
 	public static void setWorkerAndDataCenterId(Integer workerId, Integer dataCenterId, Integer serverId) {
+		setWorkerAndDataCenterId(workerId, dataCenterId, serverId, true);
+	}
+
+	/**
+	 * @param resetCachedWorkerOnFailure true 时在当前调用线程清理 Snowflake worker;
+	 *                                   ensureWorkerAndDataCenterId 在 SqlToyConstants 锁内调用时传 false,
+	 *                                   由调用方出锁后清理,避免与 getWorker 的锁序形成 ABBA 死锁
+	 */
+	private static void setWorkerAndDataCenterId(Integer workerId, Integer dataCenterId, Integer serverId,
+			boolean resetCachedWorkerOnFailure) {
 		try {
 			ensureDefaultPropertiesLoaded();
 			String serverIdentity = IdUtil.getLastIp(2);
@@ -727,7 +753,18 @@ public class SqlToyConstants {
 			}
 			workerIdsInitialized = true;
 		} catch (Exception e) {
-			logger.error("failed to set workerId and dataCenterId: {}", e.getMessage());
+			// 回滚半写入并保持未初始化,避免雪花以脏 worker 静默撞号;打完整堆栈后响亮失败
+			WORKER_ID = 0;
+			DATA_CENTER_ID = 0;
+			SERVER_ID = null;
+			workerIdsInitialized = false;
+			// 公共 setter 失败时 Context 未必走 releaseOwnedStaticState:须同步清缓存 worker;
+			// ensure 路径在锁内传 false,由 ensure 出锁后清理
+			if (resetCachedWorkerOnFailure) {
+				org.sagacity.sqltoy.plugins.id.impl.SnowflakeIdGenerator.resetWorker();
+			}
+			logger.error("failed to set workerId and dataCenterId", e);
+			throw new IllegalArgumentException("sqltoy: failed to set workerId and dataCenterId", e);
 		}
 	}
 

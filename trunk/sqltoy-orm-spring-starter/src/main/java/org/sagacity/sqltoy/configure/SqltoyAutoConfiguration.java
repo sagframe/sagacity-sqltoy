@@ -164,6 +164,10 @@ public class SqltoyAutoConfiguration {
 		sqlToyContext.setDdlLowerOrUpper(properties.getDdlLowerOrUpper());
 		// 是否忽略实体上配置的schema(切库部署统一依赖连接默认schema)
 		sqlToyContext.setIgnoreEntitySchema(properties.getIgnoreEntitySchema());
+		// 翻译缓存拉取失败策略(fail-fast默认/warn)
+		if (StringUtil.isNotBlank(properties.getTranslateFetchFailPolicy())) {
+			sqlToyContext.setTranslateFetchFailPolicy(properties.getTranslateFetchFailPolicy());
+		}
 		// 开放设置默认单页记录数量
 		sqlToyContext.setDefaultPageSize(properties.getDefaultPageSize());
 		sqlToyContext.setDefaultPageOffset(properties.isDefaultPageOffset());

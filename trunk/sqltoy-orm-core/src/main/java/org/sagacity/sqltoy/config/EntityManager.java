@@ -1026,7 +1026,17 @@ public class EntityManager {
 		if (idGenerator.toLowerCase(Locale.ROOT).startsWith("@bean(")) {
 			String beanName = idGenerator.substring(idGenerator.indexOf("(") + 1, idGenerator.indexOf(")"))
 					.replaceAll("\"|\'", "").trim();
-			IdGeneratorsInstance.put(idGenerator, (IdGenerator) sqlToyContext.getBean(beanName));
+			Object bean = sqlToyContext.getBean(beanName);
+			// getBean 失败仅打日志返回 null;此处若仍 put null,后续取号会 NPE 且难追到配置错误
+			if (bean == null) {
+				throw new IllegalArgumentException(
+						"sqltoy: id generator @bean(" + beanName + ") not found in appContext!");
+			}
+			if (!(bean instanceof IdGenerator)) {
+				throw new IllegalArgumentException("sqltoy: id generator @bean(" + beanName + ") must implement "
+						+ IdGenerator.class.getName() + ", actual=" + bean.getClass().getName());
+			}
+			IdGeneratorsInstance.put(idGenerator, (IdGenerator) bean);
 		} else {
 			String generator = IdGeneratorsMap.get(idGenerator.toLowerCase(Locale.ROOT));
 			generator = (generator != null) ? IdGeneratorPackage.concat(generator) : idGenerator;

@@ -4,7 +4,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>6.0.16</version>
+	<version>6.0.17</version>
 	<name>sagacity-sqltoy-spring-starter</name>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
 	<description>sqltoy springboot starter</description>
@@ -246,6 +246,7 @@
 				<artifactId>maven-compiler-plugin</artifactId>
 				<version>3.13.0</version>
 				<configuration>
+					<release>17</release> <!-- 与 core/quarkus 统一:JEP 247 约束 source/target/API -->
 					<source>17</source>
 					<target>17</target>
 				</configuration>
@@ -279,6 +280,8 @@
 							<goal>jar</goal>
 						</goals>
 						<configuration>
+							<release>17</release> <!-- 与编译插件 release 一致:代码含 instanceof 模式匹配(Java 16+),默认 -source 8 会报错 -->
+							<encoding>UTF-8</encoding>
 							<additionalJOption>-Xdoclint:none</additionalJOption>
 						</configuration>
 					</execution>

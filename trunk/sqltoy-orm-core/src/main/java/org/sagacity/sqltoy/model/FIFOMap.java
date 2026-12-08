@@ -2,6 +2,9 @@ package org.sagacity.sqltoy.model;
 
 import java.util.LinkedHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * @project sagacity-sqltoy
  * @description 先进先出Map
@@ -11,6 +14,7 @@ import java.util.LinkedHashMap;
  */
 public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 	private static final long serialVersionUID = -3684763841533693522L;
+	private static final Logger logger = LoggerFactory.getLogger(FIFOMap.class);
 	private int maxCapacity;
 	// 最小初始化为1条
 	private static int defaultInitCapacity = 1;
@@ -18,6 +22,9 @@ public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 	private static int defaultMax = 2;
 
 	private static float defaultLoadFactor = 0.75f;
+
+	/** 容量淘汰时回调(如失效 cache-arg 倒排);可为 null */
+	private transient volatile Runnable afterEvictListener;
 
 	public FIFOMap(int maxSize) {
 		super((maxSize > 100) ? 16 : defaultInitCapacity, defaultLoadFactor, false);
@@ -64,9 +71,26 @@ public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 		this.maxCapacity = Math.max(maxSize, defaultMax);
 	}
 
+	public void setAfterEvictListener(Runnable afterEvictListener) {
+		this.afterEvictListener = afterEvictListener;
+	}
+
 	@Override
 	protected boolean removeEldestEntry(java.util.Map.Entry<K, V> eldest) {
-		return size() > maxCapacity;
+		boolean evict = size() > maxCapacity;
+		if (evict) {
+			Runnable listener = afterEvictListener;
+			if (listener != null) {
+				// 回调运行在 put 路径上(且持有本 map 的锁):失效动作失败不得打断缓存写入,
+				// 否则一次索引失效异常会让动态缓存回写失败(回调内可能调用租户解析等用户代码)
+				try {
+					listener.run();
+				} catch (Exception e) {
+					logger.error("FIFOMap evict listener failed, cache write continues", e);
+				}
+			}
+		}
+		return evict;
 	}
 
 	// update 2026-9-8

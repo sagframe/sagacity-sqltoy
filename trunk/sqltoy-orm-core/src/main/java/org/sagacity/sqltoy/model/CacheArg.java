@@ -46,6 +46,11 @@ public class CacheArg implements Serializable {
 	private Boolean notMatchReturnSelf;
 
 	/**
+	 * 处理失败策略:fail-fast(默认)/tighten;与 xml 的 fail-policy 同口径
+	 */
+	private String failPolicy;
+
+	/**
 	 * 过滤的cache列
 	 */
 	private int filterIndex = -1;
@@ -118,6 +123,17 @@ public class CacheArg implements Serializable {
 		return this;
 	}
 
+	/**
+	 * cache-arg 处理失败策略:fail-fast(抛异常) / tighten(匹配结果置空收紧条件)
+	 *
+	 * @param failPolicy fail-fast 或 tighten
+	 * @return this
+	 */
+	public CacheArg failPolicy(String failPolicy) {
+		this.failPolicy = failPolicy;
+		return this;
+	}
+
 	public CacheArg filterValues(String... filterValues) {
 		this.filterValues = filterValues;
 		return this;
@@ -163,6 +179,10 @@ public class CacheArg implements Serializable {
 
 	public Boolean getNotMatchReturnSelf() {
 		return notMatchReturnSelf;
+	}
+
+	public String getFailPolicy() {
+		return failPolicy;
 	}
 
 }

@@ -1,5 +1,7 @@
 # sqltoy 6.0.16 发版公告
 
+> **勘误（指向 6.0.17）**：本公告早期版本列出的 `@if` 求值抛异常、`cache-arg`/翻译缓存 fail-fast、热路径抛异常、吞异常收口等行为变更，**已发布的 6.0.16 制品（构建于 2026-12-06 19:25）实际不含**，自 **6.0.17** 起才发布，已移至 [6.0.17 发版公告](RELEASE-6.0.17.md)。
+
 ## 新配置:ignore-entity-schema(忽略实体 schema,切换数据库部署)
 
 ## 解决的问题
@@ -52,9 +54,9 @@ Solon 下为 `solon.sqltoy.ignoreEntitySchema: true`（solon 侧配置键为驼�
 - **native 支持**:构建期登记实体/父类/级联类型/主键生成器/XML 解析模型/条件集成类/按类名配置的扩展点的反射,sql.xml 与翻译配置资源,lambda 序列化镜像;`native-entity-proxies` 预生成 `updateSaveFetch` 实体代理;`native-reflection-classes` / `native-reflection-packages` 补充非实体 VO/DTO;
 - **事务超时**:Quarkus 通用 CRUD Service 写方法在 JTA 事务中执行,受 `quarkus.transaction-manager.default-transaction-timeout`(默认 60 秒)约束;Spring 版默认无事务超时,超大批量写请按需调大该配置;
 - **与 Spring 语义对齐的边界修正**:`column-label-upper-or-lower` 大小写归一;`task-executor.queue-capacity<=0` 用 `SynchronousQueue` 直接移交(对齐 `ThreadPoolTaskExecutor`);native 下 `classpath:` 密钥资源名按 core 口径归一;无默认数据源且存在多个命名数据源时不再静默取第一个、解析表改为并发安全实现;`containsBean` 改为按解析集非空判定(原经 `BeanManager.resolve`,存在多个候选 bean 时按 CDI 规范抛 `AmbiguousResolutionException`,而调用点都是"存在则取、否则回落"的布尔分支,回落分支因此不可达);事务已进入准备/提交/回滚阶段时取连接改为明确报错(原仍按"取新连接 + 注册同步"处理,抛出的异常与真实原因无关);列表型配置的构建期读取直接复用 SmallRye 集合绑定,与运行期 `@ConfigMapping` 同口径(修复索引 ≥512 被静默丢弃、逗号与索引形态混用致构建期与运行期清单不一致);
-- **验证**:runtime 43 单测 + deployment 集成测试(H2 模式 159 例:`@QuarkusTest` 真实运行时 144 + 扩展单元测试 6 + native 资源名归一及资源展开单测 9;`-Prealdb` 真库模式 166 例全绿),含构建步骤探针逐项断言 native 登记,并以本机 GraalVM CE 25.0.5.1 真实构建 12 个镜像做登记 A/B 对照(ULID、Oracle SDO、多加载器类加载、Lettuce、Mongo、资源名归一——未登记版必现失败、已登记版通过);另提供 Docker 真实服务验证环境(PostgreSQL / MongoDB / Elasticsearch,见 `sqltoy-orm-quarkus-deployment/docker/README.md`),`mvn test -Prealdb` 可把整套用例切到 PostgreSQL 并启用 PG 专项用例(jsonb、sequence 主键、批量与 saveOrUpdate、updateSaveFetch、pgvector/postgis)。
+- **验证**:runtime 43 单测 + deployment 集成测试(H2 模式 161 例:`@QuarkusTest` 真实运行时 144 + 扩展单元测试 6 + native 资源名归一及资源展开单测 9;`-Prealdb` 真库模式 166 例全绿),含构建步骤探针逐项断言 native 登记,并以本机 GraalVM CE 25.0.5.1 真实构建 12 个镜像做登记 A/B 对照(ULID、Oracle SDO、多加载器类加载、Lettuce、Mongo、资源名归一——未登记版必现失败、已登记版通过);另提供 Docker 真实服务验证环境(PostgreSQL / MongoDB / Elasticsearch,见 `sqltoy-orm-quarkus-deployment/docker/README.md`),`mvn test -Prealdb` 可把整套用例切到 PostgreSQL 并启用 PG 专项用例(jsonb、sequence 主键、批量与 saveOrUpdate、updateSaveFetch、pgvector/postgis)。
 
-边界:Quarkus 3.x LTS(Java 17)未适配;dev 模式热重启后 JVM 级静态配置需完全重启;分库分表策略的 bean 式配置不适用,可经 `data-source-selector` 扩展点实现;Elasticsearch 需应用引入 `co.elastic.clients:elasticsearch-rest5-client` 与一个 JSON provider;native 登记齐备性由构建步骤探针逐项断言,并经本机 GraalVM CE 25.0.5.1 定向构建与 mandrel 容器完整应用构建双重验证。
+边界:Quarkus 3.x LTS(Java 17)未适配;dev 模式热重启时持有者 `destroy()` 释放并还原 JVM 级静态首占、新 context 可再认领的行为自 6.0.17(core)/1.0.1(扩展)起生效(6.0.16 制品 `destroy()` 不释放首占),同 JVM 仍有其它存活 context 依赖这些全局静态时需注意瞬时跳变;分库分表策略的 bean 式配置不适用,可经 `data-source-selector` 扩展点实现;Elasticsearch 需应用引入 `co.elastic.clients:elasticsearch-rest5-client` 与一个 JSON provider;native 登记齐备性由构建步骤探针逐项断言,并经本机 GraalVM CE 25.0.5.1 定向构建与 mandrel 容器完整应用构建双重验证。
 
 ## core 侧配套修正(对 Spring/Solon 同样生效)
 
@@ -83,6 +85,8 @@ Solon 下为 `solon.sqltoy.ignoreEntitySchema: true`（solon 侧配置键为驼�
 - 变更方向是**把无界变成有界**:原先 `waitForTasksToCompleteOnShutdown=true`(默认)走 `shutdown()` 且不等待,destroy 立即返回,但池线程是非守护线程,JVM 仍会等任务跑完,实际等待无上界;现在最多等 30 秒;
 - **超时后的处理三个框架有意不同**:Quarkus / Solon 的自建池在等待超时或被中断后强制 `shutdownNow()` 中断剩余任务;Spring 侧交给 `ThreadPoolTaskExecutor`,其超时**仅告警、不中断**(见 `ExecutorConfigurationSupport.awaitTerminationIfNecessary`),任务继续跑完;
 - 影响面:关闭时仍在执行、且耗时超过 30 秒的并行查询,在 Quarkus / Solon 下会被中断。容器编排的优雅停机窗口(如 k8s `terminationGracePeriodSeconds`)小于该值时,请按部署环境调整此配置。
+
+> 以下行为变更已移至 **6.0.17**（已发布的 6.0.16 制品不含）：`@if` 宏求值失败抛异常、`cache-arg` 失败默认 fail-fast、翻译缓存拉取失败默认 fail-fast、热路径计算/切列失败抛异常、并行查询失败保留 cause / 空闲连接监测恢复中断 / 假日志空 catch 补齐。详见 [6.0.17 发版公告](RELEASE-6.0.17.md)。
 
 ## 破坏性 API 变更:SqlUtil.SQL_INJECTION_KEY_WORDS 公开字段被移除
 

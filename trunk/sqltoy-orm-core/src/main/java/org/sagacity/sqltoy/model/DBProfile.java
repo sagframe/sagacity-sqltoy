@@ -49,7 +49,7 @@ public class DBProfile {
 	 * update 2026-9-10
 	 * db2的GSE空间扩展schema(DB2GSE)是否存在:12.1起内置空间引擎(非限定SYSIBM函数)与GSE扩展可并存
 	 * (实测12.1.5容器GSE仍启用),且内置ST_GEOMETRY与db2gse.ST_GEOMETRY为不同UDT(函数产物与列类型错配报-408),
-	 * geometry参数化包装须按此探测分派db2gse前缀形态或内置非限定形态;非db2为null,db2探测异常为TRUE(保持既有db2gse形态)
+	 * geometry参数化包装须按此探测分派db2gse前缀形态或内置非限定形态;非db2为null,db2探测异常为FALSE(偏内置形态,避免误选db2gse)
 	 */
 	private final Boolean hasGseSchema;
 

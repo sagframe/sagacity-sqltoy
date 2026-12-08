@@ -1689,6 +1689,8 @@ public class ResultUtils {
 			Object wkt = MSSQL_GEO_ASTEXT.invoke(geometry);
 			return (wkt instanceof String) ? (String) wkt : null;
 		} catch (Exception e) {
+			// 解码失败仍返回 null 保留原值(契约不变),补 debug 便于区分驱动不可用与解码失败
+			logger.debug("mssql geometry bytes to WKT failed, keep original value", e);
 			return null;
 		}
 	}

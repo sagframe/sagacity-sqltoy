@@ -28,6 +28,11 @@ public class ParallelQueryResult implements Serializable {
 	private String message;
 
 	/**
+	 * 失败时的原始异常,便于调用方获取根因堆栈(对齐 ShardingResult)
+	 */
+	private Exception cause;
+
+	/**
 	 * @return the result
 	 */
 	public QueryResult getResult() {
@@ -67,6 +72,20 @@ public class ParallelQueryResult implements Serializable {
 	 */
 	public void setMessage(String message) {
 		this.message = message;
+	}
+
+	/**
+	 * @return the cause
+	 */
+	public Exception getCause() {
+		return cause;
+	}
+
+	/**
+	 * @param cause the cause to set
+	 */
+	public void setCause(Exception cause) {
+		this.cause = cause;
 	}
 
 }
