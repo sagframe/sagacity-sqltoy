@@ -1,7 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
 <p align="center">
-    <img src="https://img.shields.io/badge/SqlToy-6.0.17-blue" alt="version">
     <a target="_blank" href="LICENSE"><img src="https://img.shields.io/:license-Apache%202.0-blue.svg"></a>
     <a target="_blank" href="https://github.com/sagframe/sagacity-sqltoy"><img src="https://img.shields.io/github/stars/sagframe/sagacity-sqltoy.svg?style=social"/></a>
     <a target="_blank" href="https://gitee.com/sagacity/sagacity-sqltoy"><img src="https://gitee.com/sagacity/sagacity-sqltoy/badge/star.svg?theme=white" /></a>
@@ -15,18 +14,39 @@ English | [简体中文](README.zh-CN.md)
 
 SqlToy is a fusion of JPA-style object CRUD and SQL-first querying — the distilled and shared experience of real-world projects of many kinds: simple business apps, large SaaS-based multi-tenant ERPs, and big data analytics. Starting from an intuitive dynamic SQL authoring model, it provides high-value features such as Cache Translate, Pagination Optimize, Fast Pagination, and cross-database SQL function auto-adaptation — and it also compiles to a GraalVM Native Image for cloud-native and XinChuang (domestic-stack) deployments with instant startup and minimal memory footprint!
 
+## 🎯 How SqlToy Differs from Other ORMs
+
+SqlToy is neither a mapping framework where "every SQL must live in XML", nor a pure object framework with weak complex querying: it merges the strengths of JPA-style object CRUD and native SQL querying, and enhances both sides.
+
+| Dimension | MyBatis / MyBatis-Plus | Hibernate / JPA | SqlToy |
+| --- | --- | --- | --- |
+| Positioning | SQL mapping; strong querying, weaker object operations | Strong object operations, weaker complex querying | **Both merged**: JPA-style CRUD + native SQL querying |
+| Dynamic SQL | `<if>/<where>` tags fragment the SQL; it cannot run directly in a DB client | No native SQL authoring mode | `#[]` condition fragments: SQL keeps its native shape and **runs as-is in any DB client** |
+| Update | Hand-written SQL, or load-then-modify | Load then modify — **two database round trips** | **Elastic update**: one round trip, null fields skipped automatically |
+| Ledger / high-concurrency | Build your own locking over several round trips | No equivalent | **updateFetch / updateSaveFetch**: lock → validate → modify → return in one round trip |
+| Code-to-name display | Hand-written JOINs or extra queries | Cumbersome associations | **Cache translate**: join-free, local cache, zero network cost |
+| Pagination | Usually a plain `select count(1) from (your sql)` wrapper | Paging API, no count optimization | **Count rewriting** + cached pagination + `@fast` + parallel pagination |
+| Cross-database | SQL bound to a specific dialect | Objects port, querying weak | **25 dialects** + function auto-replacement + dialect-specific sqlId |
+| Analytics | Hand-written pivot / summary SQL | Not supported | Built-in pivot / unpivot, group summary, YoY & MoM, tree sort & rollup |
+| Result packaging | Manual ResultMap | Object mapping | Auto mapping + **parent-child hierarchy packaging** from one join SQL |
+| Condition building | `QueryWrapper` / `LambdaQueryWrapper` (extra plugin for joins) | Criteria API, verbose | Built-in `LambdaQuery` / `LambdaUpdate` / `LambdaDelete`: one builder for single-table and joins |
+
+> Key differences only — see the [full feature catalog](https://sagframe.github.io/sqltoy-docs/#/en/introduction/feature) and the side-by-side SqlToy-vs-MyBatis examples in [Best Picks](https://sagframe.github.io/sqltoy-docs/#/en/best/best_practices).
+
+Fluent-SQL frameworks (jOOQ, Fluent-MyBatis and friends) model SQL with Java objects and fail compilation when a column changes. SqlToy's take: they shine for simple single-table queries, but multi-table complex querying becomes over-wrapping — SQL debugged in a client has to be "translated" into Java, and translated back to the client to verify after every change; and SQL's function library plus `/*+ hint */` optimizer hints are hard to cover completely through a Java API.
+
 ## 📚 Documentation & Resources
 
 | Resource | Link |
 | --- | --- |
-| 📖 Online documentation (recommended) | <https://sagframe.github.io/sqltoy-docs/> |
+| 📖 Online documentation (recommended) | <https://sagframe.github.io/sqltoy-docs/#/en/> |
 | 📰 Cross-database adaptation article | [One SQL, every database: how SqlToy makes cross-database adaptation disappear](docs/multi-db-adaptation.en.md) |
-| 📄 Complete configuration of sql queries in xml | [Online docs · Dynamic SQL specification](https://sagframe.github.io/sqltoy-docs/#/query/dynamic_sql) |
-| 📄 Detailed manual (PDF, English) | [Download (PDF)](https://gitee.com/sagacity/sagacity-sqltoy/raw/6.0/docs/sqltoy-orm_en.pdf) (English manual; for 6.0 changes see the [Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0)) |
+| 📄 Complete configuration of sql queries in xml | [Online docs · Dynamic SQL specification](https://sagframe.github.io/sqltoy-docs/#/en/query/dynamic_sql) |
+| 📄 Detailed manual (PDF, English) | [Download (PDF)](https://github.com/sagframe/sagacity-sqltoy/raw/6.0/docs/sqltoy-orm_en.pdf) (English manual; for 6.0 changes see the [Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/en/introduction/upgrade_6.0)) |
 | 🚀 Lesson-style quickstart | <https://github.com/sagframe/sqltoy-quickstart> |
 | 🚀 Full-feature demos (showcase: sharding / multi-datasource / NoSQL / masking / tree table / FIFO cache / native) | <https://github.com/sagframe/sqltoy-showcase> |
 | 🚀 Solon demo | <https://github.com/CoCoTeaNet/sqltoy-solon-demo> |
-| ⚡ Quarkus integration (official extension, native support) | [Online docs · Quarkus](https://sagframe.github.io/sqltoy-docs/#/config/quarkus) |
+| ⚡ Quarkus integration (official extension, native support) | [Online docs · Quarkus](https://sagframe.github.io/sqltoy-docs/#/en/config/quarkus) |
 | 🔌 quickvo code generator (official) | <https://gitee.com/sagacity/maven-quickvo-plugin> |
 | 🔌 sqltoy-plus (Lambda enhancements) | Lambda capability merged into core since 6.0.8 ([Lambda conditions](https://sagframe.github.io/sqltoy-docs/#/en/query/lambda_query)); this repo remains as historical reference: <https://gitee.com/gzghde/sqltoy-plus> |
 | 🔌 Admin system scaffold | <https://github.com/CoCoTeaNet/CyreneAdmin> |
@@ -34,9 +54,25 @@ SqlToy is a fusion of JPA-style object CRUD and SQL-first querying — the disti
 
 ## 💬 Community
 
-QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | [GitHub](https://github.com/sagframe/sagacity-sqltoy) | [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
+[GitHub Discussions](https://github.com/sagframe/sagacity-sqltoy/discussions) · [Issues](https://github.com/sagframe/sagacity-sqltoy/issues) · [Contributing guide](CONTRIBUTING.md) · [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) · [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
 
-## 📦 Latest Version 6.0.17
+QQ group: **531812227** (Chinese, real-time chat). English questions are welcome in GitHub Discussions or Issues.
+
+## 📦 Compatibility & Installation
+
+Latest release: **6.0.17**
+
+| Item | Requirement |
+| --- | --- |
+| JDK | **17+** for the 6.0 line; **Java 21+** for the Quarkus extension; JDK 8 projects use `5.6.100.jre8` (the JDK 8 build, core synced with 6.0.14) |
+| Spring Boot | 3.x / 4.x — auto-configuration through `sagacity-sqltoy-spring-starter` |
+| Traditional Spring | `sagacity-sqltoy-spring` (XML or Java config), no Boot required |
+| Quarkus | **Quarkus 4.0.1 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.1; Quarkus 3.x LTS is not adapted) |
+| Solon | `sagacity-sqltoy-solon-plugin` |
+| Build tool | Maven 3.6+ or Gradle |
+| Database | Any JDBC database — 25 dialects built in (see [Supported Databases](#supported-databases)) |
+
+Maven:
 
 ```xml
 <dependency>
@@ -45,12 +81,23 @@ QQ group: **531812227** | [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) | 
 	<!-- solon adapter version <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
 	<!-- traditional Spring project <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- plain sqltoy only <artifactId>sagacity-sqltoy</artifactId> -->
-	<!-- for jdk8 the corresponding version is: 5.6.100.jre8 (kept in sync with the 6.0.x line; also works with the quickvo-maven-plugin) -->
+	<!-- JDK 8: use 5.6.100.jre8 (JDK 8 build, core synced with 6.0.14; works with the quickvo-maven-plugin) -->
 	<version>6.0.17</version>
 </dependency>
 ```
 
-For Quarkus, use the official extension on its own version line (Java 21+; apps depend on the runtime artifact only — deployment is resolved automatically by the Quarkus build toolchain):
+Gradle:
+
+```groovy
+// Groovy DSL
+implementation 'com.sagframe:sagacity-sqltoy-spring-starter:6.0.17'
+// Kotlin DSL
+implementation("com.sagframe:sagacity-sqltoy-spring-starter:6.0.17")
+```
+
+Swap the artifactId for the framework you use: `sagacity-sqltoy-solon-plugin` (Solon), `sagacity-sqltoy-spring` (traditional Spring), `sagacity-sqltoy` (plain Java, no framework).
+
+For Quarkus, use the official extension on its own version line (Quarkus 4.0.1 / Java 21+; apps depend on the runtime artifact only — deployment is resolved automatically by the Quarkus build toolchain):
 
 ```xml
 <dependency>
@@ -61,13 +108,13 @@ For Quarkus, use the official extension on its own version line (Java 21+; apps 
 ```
 
 > [!NOTE]
-> For the changes when upgrading from 5.6.x to 6.0.x (the `parallQuery→parallelQuery` rename, the changed `DBProfile` signature of the connection callback, package structure adjustments, etc.), see the [6.0 Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0).
+> For the changes when upgrading from 5.6.x to 6.0.x (the `parallQuery→parallelQuery` rename, the changed `DBProfile` signature of the connection callback, package structure adjustments, etc.), see the [6.0 Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/en/introduction/upgrade_6.0).
 
 > [!TIP]
-> **New in 6.0.16**: [`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/en/introduction/db_migration) — ignore entity-configured schema for cross-database deployments and multi-tenant per-connection schema switching; [`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/en/primarykey/distribute_id_namespace) — namespace the distributed-ID counter keys to isolate same-named tables when apps/databases share one Redis. Off/empty by default; zero upgrade actions.
+> **Introduced in 6.0.15**: [`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/en/introduction/db_migration) — ignore entity-configured schema for cross-database deployments and multi-tenant per-connection schema switching; [`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/en/primarykey/distribute_id_namespace) — namespace the distributed-ID counter keys to isolate same-named tables when apps/databases share one Redis. Off/empty by default; zero upgrade actions.
 
 > [!IMPORTANT]
-> **6.0.17 correctness hardening (upgrade attention)**: `@if` evaluation failures, `cache-arg` cache-miss/matching errors, translate-cache fetch failures, and hot-path calculation/column-slicing failures now **fail fast by default** (throwing exceptions) instead of silently falling back (`cache-arg` offers an optional `tighten` mode; translate cache offers an optional `warn` soft-fail). Mixing `&&`/`||` in `@if` has no fallback switch — verify by actually executing the affected SQL when upgrading. Also new: the **official Quarkus extension** and a **cache-arg inverted index for exact matching** (order-of-magnitude faster large-dictionary queries). See the [combined 6.0.16/6.0.17 announcement](announce-6.0.16-6.0.17.md).
+> **6.0.17 correctness hardening (upgrade attention)**: `@if` evaluation failures, `cache-arg` cache-miss/matching errors, translate-cache fetch failures, and hot-path calculation/column-slicing failures now **fail fast by default** (throwing exceptions) instead of silently falling back (`cache-arg` offers an optional `tighten` mode; translate cache offers an optional `warn` soft-fail). Mixing `&&`/`||` in `@if` has no fallback switch — verify by actually executing the affected SQL when upgrading. Also new: the **official Quarkus extension** and a **cache-arg inverted index for exact matching** (order-of-magnitude faster large-dictionary queries). See the [combined 6.0.16/6.0.17 announcement](announce-6.0.16-6.0.17.en.md) (the [Chinese original](announce-6.0.16-6.0.17.md) has the full item-by-item detail).
 
 ## ✨ Features
 
@@ -412,7 +459,7 @@ public void findPageByEntity() {
 
 * 1. Cache translate via `<translate>`: converts codes into names, avoiding JOIN queries, significantly simplifying SQL and improving query efficiency
 * 2. Fuzzy matching against cache names via `<cache-arg>`: obtains the exact codes as query criteria, avoiding JOIN and LIKE fuzzy queries
-* 3. Ultra-large-scale data scenarios (e.g., platform e-commerce SKUs, over a million entries): FIFO dynamic cache — the cache is not fully loaded; missed keys are dynamically fetched in batches, and only the most frequently used data is kept locally (see [Online Docs · Ultra-Large-Scale Master Data Cache](https://sagframe.github.io/sqltoy-docs/#/translate/sqltoy_FIFO_translate))
+* 3. Ultra-large-scale data scenarios (e.g., platform e-commerce SKUs, over a million entries): FIFO dynamic cache — the cache is not fully loaded; missed keys are dynamically fetched in batches, and only the most frequently used data is kept locally (see [Online Docs · Ultra-Large-Scale Master Data Cache](https://sagframe.github.io/sqltoy-docs/#/en/translate/sqltoy_FIFO_translate))
 
 ```java
 // Cache translate via object property annotations
@@ -874,7 +921,7 @@ List<StaffInfoVO> staff = lightDao.lambdaQuery(StaffInfoVO.class)
         .find();
 ```
 
-See the [Quarkus integration reference](https://sagframe.github.io/sqltoy-docs/#/config/quarkus). Boundary: Quarkus 3.x LTS (Java 17) is not adapted.
+See the [Quarkus integration reference](https://sagframe.github.io/sqltoy-docs/#/en/config/quarkus). Boundary: Quarkus 3.x LTS (Java 17) is not adapted.
 
 ### See the [sqltoy-quickstart](https://github.com/sagframe/sqltoy-quickstart) project and read its README.md to get started
 

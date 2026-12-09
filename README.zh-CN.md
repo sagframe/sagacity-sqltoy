@@ -64,7 +64,7 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 > 从 5.6.x 升级到 6.0.x 的变更点（`parallQuery→parallelQuery` 更名、连接反调 `DBProfile` 签名、包结构调整等）请参阅[《6.0 升级指南》](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0)。
 
 > [!TIP]
-> **6.0.16 新特性**：[`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/introduction/db_migration) 切库部署一键忽略实体 schema，统一走连接默认 schema（达梦/金仓/瀚高等国产库与多租户按连接切 schema 场景零改造）；[`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/primarykey/distribute_id_namespace) 为分布式 ID 计数 key 增加命名空间，多应用/多库共用 Redis 时隔离同名表计数器。默认关闭/空，升级零动作。
+> **6.0.15 新增**：[`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/introduction/db_migration) 切库部署一键忽略实体 schema，统一走连接默认 schema（达梦/金仓/瀚高等国产库与多租户按连接切 schema 场景零改造）；[`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/primarykey/distribute_id_namespace) 为分布式 ID 计数 key 增加命名空间，多应用/多库共用 Redis 时隔离同名表计数器。默认关闭/空，升级零动作。
 
 > [!IMPORTANT]
 > **6.0.17 正确性收口（升级需注意）**：`@if` 求值失败、`cache-arg` 缓存缺失/匹配异常、翻译缓存拉取失败、热路径计算/切列失败由"静默兜底"改为默认 **fail-fast 抛异常**（cache-arg 可选 `tighten` 收紧、翻译缓存可选 `warn` 软失败）；`@if` 混用 `&&`/`||` 无回退开关，升级须实际执行相关 SQL 验证。同时新增 **Quarkus 正式扩展**、**cache-arg 等值倒排索引**（大字典查询性能数量级提升）。详见 [6.0.16/6.0.17 合并发布公告](announce-6.0.16-6.0.17.md)。
