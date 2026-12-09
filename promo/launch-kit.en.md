@@ -119,6 +119,8 @@ Check the subreddit's self-promotion rules first; r/java restricts drive-by prom
 
 This is the asset that shows up in search results months later. Publish on dev.to first (canonical URL), cross-post to Medium with `rel=canonical`.
 
+**Ready-to-publish file**: `promo/devto-your-orm-shouldnt-hide-your-sql.md` (dev.to frontmatter included — set `published: true` and fill `canonical_url` after the first publish).
+
 **Title**
 > Your ORM shouldn't hide your SQL
 
@@ -231,7 +233,7 @@ Eight posts, one idea each. Attach the social card to post 1, and a screenshot o
 | --- | --- |
 | "Another ORM? Why?" | Because the two mainstream options both require a second representation of the query. This one doesn't. If your queries are simple CRUD, that's not a problem worth solving — use Spring Data JPA. |
 | "Why not jOOQ?" | jOOQ is stronger at compile-time-checked SQL and has a much deeper API. SqlToy's bet is that most complex SQL is authored and tuned in a database client, and should stay in that shape. Different bets, different costs. |
-| "Is this maintained? Bus factor?" | Primary maintainer since 2008, releases on the 6.0 line roughly every few weeks, Apache-2.0 so it can be forked. Be honest about the bus factor — pretending otherwise is worse. |
+| "Is this maintained? Bus factor?" | Primary maintainer since 2008; releases on the 6.0 line; Apache-2.0. Point them at the [Version & Support Policy](https://sagframe.github.io/sqltoy-docs/en/introduction/support_policy.html) — best-effort, no SLA, fixes land on the current 6.0.x patch. Be honest about the bus factor; pretending otherwise is worse. |
 | "Is it safe against SQL injection?" | Conditions are parsed and rendered with named parameter binding; `#[]` is not string concatenation. There is also a configurable keyword/regex guard for hand-written SQL. |
 | "Spring Boot 4? Java 25?" | Spring Boot 3.x/4.x on JDK 17+; the Quarkus extension is Quarkus 4.0.1 / Java 21. Don't claim support you haven't tested — say what's tested. |
 | "Kotlin?" | No Kotlin-specific API or test matrix. The Java API is callable from Kotlin, but don't market it as supported until there's a sample and a test. |

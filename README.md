@@ -43,6 +43,7 @@ Fluent-SQL frameworks (jOOQ, Fluent-MyBatis and friends) model SQL with Java obj
 | 📰 Cross-database adaptation article | [One SQL, every database: how SqlToy makes cross-database adaptation disappear](docs/multi-db-adaptation.en.md) |
 | 📄 Complete configuration of sql queries in xml | [Online docs · Dynamic SQL specification](https://sagframe.github.io/sqltoy-docs/#/en/query/dynamic_sql) |
 | 📄 Detailed manual (PDF, English) | [Download (PDF)](https://github.com/sagframe/sagacity-sqltoy/raw/6.0/docs/sqltoy-orm_en.pdf) (English manual; for 6.0 changes see the [Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/en/introduction/upgrade_6.0)) |
+| 🛡️ Version & support policy | [What we do — and don't — promise, per version line](https://sagframe.github.io/sqltoy-docs/en/introduction/support_policy.html) |
 | 🚀 Lesson-style quickstart | <https://github.com/sagframe/sqltoy-quickstart> |
 | 🚀 Full-feature demos (showcase: sharding / multi-datasource / NoSQL / masking / tree table / FIFO cache / native) | <https://github.com/sagframe/sqltoy-showcase> |
 | 🚀 Solon demo | <https://github.com/CoCoTeaNet/sqltoy-solon-demo> |
@@ -60,7 +61,7 @@ QQ group: **531812227** (Chinese, real-time chat). English questions are welcome
 
 ## 📦 Compatibility & Installation
 
-Latest release: **6.0.17**
+Latest release: **6.0.18**
 
 | Item | Requirement |
 | --- | --- |
@@ -82,7 +83,7 @@ Maven:
 	<!-- traditional Spring project <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- plain sqltoy only <artifactId>sagacity-sqltoy</artifactId> -->
 	<!-- JDK 8: use 5.6.100.jre8 (JDK 8 build, core synced with 6.0.14; works with the quickvo-maven-plugin) -->
-	<version>6.0.17</version>
+	<version>6.0.18</version>
 </dependency>
 ```
 
@@ -90,9 +91,9 @@ Gradle:
 
 ```groovy
 // Groovy DSL
-implementation 'com.sagframe:sagacity-sqltoy-spring-starter:6.0.17'
+implementation 'com.sagframe:sagacity-sqltoy-spring-starter:6.0.18'
 // Kotlin DSL
-implementation("com.sagframe:sagacity-sqltoy-spring-starter:6.0.17")
+implementation("com.sagframe:sagacity-sqltoy-spring-starter:6.0.18")
 ```
 
 Swap the artifactId for the framework you use: `sagacity-sqltoy-solon-plugin` (Solon), `sagacity-sqltoy-spring` (traditional Spring), `sagacity-sqltoy` (plain Java, no framework).
