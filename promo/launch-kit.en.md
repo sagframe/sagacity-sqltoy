@@ -34,7 +34,7 @@ Posting traffic onto a weak landing page wastes the one shot each channel gives 
 | GitHub repo description | `Java ORM: JPA-style CRUD + native dynamic SQL. 25 dialects, GraalVM native, Quarkus extension. Apache-2.0.` |
 | GitHub topics | `java`, `orm`, `sql`, `spring-boot`, `jpa`, `mybatis`, `quarkus`, `graalvm`, `database`, `dynamic-sql` |
 | Social preview | `promo/social-card.jpg` (1280×640) — Settings → Social preview |
-| Pinned item | The English release note `announce-6.0.16-6.0.17.en.md` |
+| Pinned item | The English release note `announce-6.0.18.en.md` |
 | Discussions | Enable, with categories: `Q&A`, `Show your project`, `Ideas`, `Migration from MyBatis` |
 | Issue templates | Already in place — keep `bug_report.yml` / `feature_request.yml` |
 | Landing docs | `https://sagframe.github.io/sqltoy-docs/#/en/` — every outbound link should use the `/en/` path, never the root |
@@ -275,4 +275,4 @@ Eight posts, one idea each. Attach the social card to post 1, and a screenshot o
 - Docs (English): https://sagframe.github.io/sqltoy-docs/#/en/
 - Quickstart: https://github.com/sagframe/sqltoy-quickstart
 - Showcase: https://github.com/sagframe/sqltoy-showcase
-- English release note: https://github.com/sagframe/sagacity-sqltoy/blob/6.0/announce-6.0.16-6.0.17.en.md
+- English release note: https://github.com/sagframe/sagacity-sqltoy/blob/6.0/announce-6.0.18.en.md

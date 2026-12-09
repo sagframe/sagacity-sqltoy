@@ -2,7 +2,7 @@
 
 **Core framework 6.0.17 + Quarkus extension 1.0.1 (independent version line)**
 
-> **Current release:** core **6.0.18** and Quarkus extension **1.0.2**. This note documents the 6.0.16 → 6.0.17 step only; for the latest coordinates use the [README](README.md).
+> **Current release:** core **6.0.18** and Quarkus extension **1.0.2**. This note documents the 6.0.16 → 6.0.17 step only; for the latest coordinates see the [6.0.18 release note](announce-6.0.18.en.md).
 
 ## Note on the 6.0.16 artifact
 
