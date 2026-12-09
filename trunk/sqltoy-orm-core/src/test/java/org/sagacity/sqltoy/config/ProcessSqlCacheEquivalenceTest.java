@@ -274,6 +274,76 @@ public class ProcessSqlCacheEquivalenceTest {
 		}
 	}
 
+	/**
+	 * 回归：无 {@code #[} 的 SQL 只有 {@code @blank(:name)} 形态可进缓存。
+	 * 缓存资格判断改为先做零正则门控(indexOf)后，该分支不得被误杀。
+	 */
+	@Test
+	public void blankOnlySqlStillCacheable() {
+		String sql = "select * from t where 1=1 and @blank(:flag) flag=:flag";
+		String[] names = { "flag" };
+		Object[] values = { "Y" };
+		ProcessSqlStructureCache.clear();
+		SqlToyResult first = SqlConfigParseUtils.processSql(sql, names, values, "mysql");
+		SqlToyResult hit = SqlConfigParseUtils.processSql(sql, names, values, "mysql");
+		assertTrue(ProcessSqlStructureCache.size() > 0, "@blank(:name) SQL 应写入结构缓存");
+		assertEquals(first.getSql(), hit.getSql());
+		assertArrayEquals(first.getParamsValue(), hit.getParamsValue());
+		assertEquals(1, hit.getParamsValue().length);
+	}
+
+	/**
+	 * 无 {@code #[} / {@code @blank} 的静态命名参数 SQL 不进入结构缓存。
+	 * 该分支由零正则门控提前返回，避免无效键与排除正则扫描；含 {@code @} 但无 {@code @blank}
+	 * 的 SQL 走同一分支(仅多一次 {@code @blank} 探测)，同样不得入缓存。
+	 */
+	@Test
+	public void staticNamedSqlNotCached() {
+		String sql = "select * from t where a=:a and b=:b";
+		ProcessSqlStructureCache.clear();
+		SqlConfigParseUtils.processSql(sql, new String[] { "a", "b" }, new Object[] { "A", "B" }, "mysql");
+		assertEquals(0, ProcessSqlStructureCache.size(), "静态命名参数 SQL 不应进入结构缓存");
+
+		String atInLiteralSql = "select * from t where c='a@b' and a=:a";
+		ProcessSqlStructureCache.clear();
+		SqlConfigParseUtils.processSql(atInLiteralSql, new String[] { "a" }, new Object[] { "A" }, "mysql");
+		assertEquals(0, ProcessSqlStructureCache.size(), "含 @ 但无 @blank 的静态 SQL 不应进入结构缓存");
+	}
+
+	/**
+	 * 门控放行 {@code @blank(:name)} 后，@if 等排除规则仍须生效(该分支不经过 #[ 的资格入口)。
+	 */
+	@Test
+	public void blankWithIfLogicStillExcluded() {
+		String sql = "select * from t where 1=1 and @blank(:flag) flag=:flag and @if(:x==1)";
+		ProcessSqlStructureCache.clear();
+		SqlConfigParseUtils.processSql(sql, new String[] { "flag", "x" }, new Object[] { "Y", 1 }, "mysql");
+		assertEquals(0, ProcessSqlStructureCache.size(), "带 @blank 的 @if SQL 不得写入结构缓存");
+	}
+
+	/**
+	 * 门控放行 {@code @blank(:name)} 后，is 谓词排除仍须生效(该分支不经过 #[ 的资格入口)。
+	 */
+	@Test
+	public void blankWithIsPredicateStillExcluded() {
+		String sql = "select * from t where 1=1 and @blank(:flag) flag=:flag and c is :c";
+		ProcessSqlStructureCache.clear();
+		SqlConfigParseUtils.processSql(sql, new String[] { "flag", "c" }, new Object[] { "Y", null }, "mysql");
+		assertEquals(0, ProcessSqlStructureCache.size(), "带 @blank 的 is 谓词 SQL 不得写入结构缓存");
+	}
+
+	/**
+	 * 门控放行 {@code @blank(:name)} 后，@loop 等排除规则仍须生效(该分支不经过 #[ 的资格入口)。
+	 */
+	@Test
+	public void blankWithLoopStillExcluded() {
+		String sql = "select * from t where 1=1 and @blank(:flag) flag=:flag and id in (@loop(:ids, ':ids[i]', ','))";
+		ProcessSqlStructureCache.clear();
+		SqlConfigParseUtils.processSql(sql, new String[] { "flag", "ids" },
+				new Object[] { "Y", Arrays.asList(1, 2) }, "mysql");
+		assertEquals(0, ProcessSqlStructureCache.size(), "带 @blank 的 @loop SQL 不得写入结构缓存");
+	}
+
 	@Test
 	public void inputArgsNotMutated() {
 		String sql = "select * from t where 1=1 #[and a=:a]";

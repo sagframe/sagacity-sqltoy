@@ -83,6 +83,46 @@ public class SqlPaginationTailIntegrationTest {
 		assertTrue(paged.trim().endsWith("limit ? offset ?"), "分页子句须独立生效: " + paged);
 	}
 
+	/**
+	 * 边界对照:经过 clearMark/parseSqlToyConfig 的 SQL 注释已被剔除(含 mysql \' 字面量场景,
+	 * 未闭合引号会降级为普通字符后继续剔注释);只有旁路 {@code new SqlToyConfig(id, rawSql)}
+	 * 未走 clearMark 时注释才会保留,此时才需要 sqlTailSeparator 兜底。
+	 */
+	@Test
+	public void clearMarkRemovesTailCommentSoRawBypassOnly() {
+		String sql = "select * from t where c='it\\'s' -- tail comment";
+		assertFalse(SqlUtil.clearMark(sql).contains("--"), "clearMark 必须剔除行注释");
+		assertFalse(SqlConfigParseUtils.parseSqlToyConfig(sql, null, SqlType.search).getSql().contains("--"),
+				"parseSqlToyConfig 必须剔除行注释");
+		assertTrue(new SqlToyConfig("raw", sql).getSql(null).contains("--"),
+				"旁路 raw SQL 未经 clearMark,注释保留,才是兜底场景");
+	}
+
+	/**
+	 * 回归:mysql 反斜杠转义("it\'s")会让标准引号语义下的奇偶错位,末尾--被误判为字面量内容;
+	 * 保守兜底须补换行,否则markOriginalSql结束标记与分页子句被注释吞掉。
+	 * 仅针对未经 clearMark 的旁路 raw SQL(见 clearMarkRemovesTailCommentSoRawBypassOnly)。
+	 */
+	@Test
+	public void mysqlEscapedLiteralTailCommentKeepsLimit() {
+		String sql = "select * from t where c='it\\'s' -- tail comment";
+		assertEquals("\n", SqlUtil.sqlTailSeparator(sql));
+		String marked = SqlUtilsExt.markOriginalSql(sql);
+		assertTrue(marked.contains("-- tail comment\n"), "结束标记须进入新行: " + marked);
+		String paged = marked + SqlUtil.sqlTailSeparator(marked) + "limit ? offset ?";
+		assertTrue(paged.trim().endsWith("limit ? offset ?"), "分页子句须独立生效: " + paged);
+	}
+
+	/**
+	 * 回归:PG dollar-quote 内偶数个单引号与 Oracle q-quote 同样会误导标准引号状态,
+	 * 末尾--须走保守兜底补换行。
+	 */
+	@Test
+	public void otherDialectLiteralsTailCommentStillSeparated() {
+		assertEquals("\n", SqlUtil.sqlTailSeparator("select $$it''s$$ -- tail"));
+		assertEquals("\n", SqlUtil.sqlTailSeparator("select q'[it's]' -- tail"));
+	}
+
 	/** 未闭合块注释本身是非法sql:保持原样交给数据库报错,不能被静默改写成有效分页 */
 	@Test
 	public void unclosedBlockCommentIsNotSilentlyFixed() {

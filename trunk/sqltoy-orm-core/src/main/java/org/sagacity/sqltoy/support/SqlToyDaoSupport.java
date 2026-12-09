@@ -942,7 +942,8 @@ public class SqlToyDaoSupport {
 						QueryExecutorBuilder.getParamValues(queryExecutor));
 				sqlToyConfig.setCountSql(countSqlConfig.getSql());
 			} else {
-				sqlToyConfig.setCountSql(countSql);
+				// update 2026-12-09 自定义countSql未经配置解析:先按方言清理注释,再交给prepareCountSql/processSql
+				sqlToyConfig.setCountSql(SqlConfigParseUtils.clearCountSql(countSql, dialect));
 			}
 		}
 		QueryResult result;

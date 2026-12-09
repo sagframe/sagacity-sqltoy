@@ -5,6 +5,7 @@ import javax.sql.DataSource;
 import org.sagacity.sqltoy.SqlToyConstants;
 import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.callback.DbAdapterHandler;
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.config.model.SqlType;
 import org.sagacity.sqltoy.exception.DataAccessException;
@@ -148,7 +149,8 @@ public class CrossDbAdapter {
 							QueryExecutorBuilder.getParamValues(queryExecutor));
 					sqlToyConfig.setCountSql(countSqlConfig.getSql());
 				} else {
-					sqlToyConfig.setCountSql(countSql);
+					// update 2026-12-09 自定义countSql未经配置解析:先按方言清理注释
+					sqlToyConfig.setCountSql(SqlConfigParseUtils.clearCountSql(countSql, dialect));
 				}
 			}
 			try {

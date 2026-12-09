@@ -2036,6 +2036,10 @@ public class SqlUtil {
 	 *              末行存在未被引号/方括号包裹的--行注释时返回"\n",避免追加内容被行注释吞掉
 	 *              (典型:旁路new SqlToyConfig(id, rawSql)未经过clearMark);其余情况返回" ",
 	 *              与历史拼接文本保持一致。只影响空白,不改变sql语义
+	 *              <p>
+	 *              对mysql \'转义、PostgreSQL $tag$、Oracle q'...'等本方法无法精确解析的方言字面量,
+	 *              只要末行含--就保守返回"\n"(多补一个换行只影响空白;漏判才会导致追加子句被注释吞掉)
+	 *              </p>
 	 * @param sql 已拼装的sql
 	 * @return "\n" 或 " "
 	 */
@@ -2097,7 +2101,37 @@ public class SqlUtil {
 				return "\n";
 			}
 		}
+		// update 2026-12-09 保守兜底:上面按标准引号语义扫描,遇到方言字面量可能把真实--误判为字面量内容
+		// (如mysql 'it\'s' -- tail 在标准语义下引号奇偶错位),此时只要末行含--就补换行;误判只多空白
+		String lastLine = sql.substring(start);
+		if (lastLine.indexOf("--") >= 0 && hasAmbiguousQuoteSyntax(lastLine)) {
+			return "\n";
+		}
 		return " ";
+	}
+
+	/**
+	 * @description 判断末行是否含本方法无法精确解析的方言字面量语法:mysql反斜杠转义、PostgreSQL
+	 *              dollar-quote($tag$)、Oracle q-quote(q'...'),或单引号总数不成对(转义会造成奇偶错位)。
+	 *              这些场景下引号状态不可信,行注释判定须保守。
+	 * @param line 末行文本
+	 * @return true表示存在方言字面量/引号奇偶异常
+	 */
+	private static boolean hasAmbiguousQuoteSyntax(String line) {
+		int singleQuotes = 0;
+		for (int i = 0; i < line.length(); i++) {
+			char c = line.charAt(i);
+			if (c == '\'') {
+				singleQuotes++;
+			} else if (c == '\\' || c == '$') {
+				// mysql \' 转义、PostgreSQL $tag$ 引用
+				return true;
+			} else if ((c == 'q' || c == 'Q') && i + 1 < line.length() && line.charAt(i + 1) == '\'') {
+				// Oracle q'[...]' 引用
+				return true;
+			}
+		}
+		return (singleQuotes & 1) == 1;
 	}
 
 	/**

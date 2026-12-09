@@ -453,12 +453,20 @@ public class SqlConfigParseUtils {
 		if (StringUtil.isBlank(queryStr)) {
 			return false;
 		}
+		// update 2026-12-9 先做零正则资格判断:无 #[ 时仅 @blank(:name) 形态可进缓存。
+		// 静态命名参数SQL(无#[且无@blank)在此直接返回,避免每次白付3条排除正则(613字符实测约7us/次)。
+		// 注意:此处硬编码了当前两种可缓存触发形态(#[/@blank(:name)),后续新增触发标记须同步放开本门控
+		if (queryStr.indexOf(SQL_PSEUDO_START_MARK) == -1) {
+			if (queryStr.indexOf('@') == -1 || !NAMED_BLANK_PATTERN.matcher(queryStr).find()) {
+				return false;
+			}
+		}
 		// @if/@loop 随具体值变结构; is/:param 与 presence 二分语义不一致——一律不缓存
 		if (IF_LOGIC_EXCLUDE_PATTERN.matcher(queryStr).find() || LOOP_EXCLUDE_PATTERN.matcher(queryStr).find()
 				|| IS_PREDICATE_EXCLUDE_PATTERN.matcher(queryStr).find()) {
 			return false;
 		}
-		return queryStr.indexOf(SQL_PSEUDO_START_MARK) != -1 || NAMED_BLANK_PATTERN.matcher(queryStr).find();
+		return true;
 	}
 
 	private static String buildStructureCacheKey(String queryStr, String[] paramsNamed, Object[] paramsValue,
@@ -466,6 +474,22 @@ public class SqlConfigParseUtils {
 		// 可缓存子集已排除 @loop,无需再附 size;签名仅编码 presence + dialect + 反斜杠转义约定
 		String sig = ProcessSqlPresence.signature(paramsNamed, paramsValue, null, dialect);
 		return queryStr + '\u0001' + sig + '|' + (backslashEscape ? '1' : '0');
+	}
+
+	/**
+	 * update 2026-12-09 清理自定义countSql中的注释:自定义countSql不经过配置解析(parseSqlToyConfig),
+	 * 直接由prepareCountSql进入processSql;残留的行注释/块注释会干扰#[]、命名参数与占位符识别
+	 * (如末尾--吞掉后续内容、注释内?/:被误识别),故在挂载到SqlToyConfig.countSql前按方言清理一次。
+	 * 
+	 * @param countSql 自定义countSql,可为null/空白(原样返回)
+	 * @param dialect  当前查询方言,null/空按标准SQL反斜杠语义
+	 * @return 清理注释后的countSql
+	 */
+	public static String clearCountSql(String countSql, String dialect) {
+		if (StringUtil.isBlank(countSql)) {
+			return countSql;
+		}
+		return SqlUtil.clearMark(countSql, isBackslashEscape(dialect));
 	}
 
 	/**
