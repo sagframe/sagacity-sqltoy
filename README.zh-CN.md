@@ -56,7 +56,7 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-quarkus</artifactId>
-	<version>1.0.1</version>
+	<version>1.0.2</version>
 </dependency>
 ```
 

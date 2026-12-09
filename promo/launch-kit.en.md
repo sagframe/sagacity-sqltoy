@@ -259,7 +259,7 @@ Eight posts, one idea each. Attach the social card to post 1, and a screenshot o
 ## 10. Facts sheet — cite only these
 
 - License: Apache-2.0. No paid tier, no CLA for bug fixes.
-- Core 6.0.18; Quarkus extension 1.0.1 on its own version line.
+- Core 6.0.18; Quarkus extension 1.0.2 on its own version line.
 - JDK 17+ for the 6.0 line; JDK 8 stays on `5.6.100.jre8`; Quarkus extension needs Java 21 and Quarkus 4.0.1 (3.x LTS not adapted).
 - 25 dialects, including SAP HANA, plus function auto-replacement and multi-database replay verification.
 - Pagination: count rewriting, cached count, `@fast`, parallel pagination.

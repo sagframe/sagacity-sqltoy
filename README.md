@@ -68,7 +68,7 @@ Latest release: **6.0.18**
 | JDK | **17+** for the 6.0 line; **Java 21+** for the Quarkus extension; JDK 8 projects use `5.6.100.jre8` (the JDK 8 build, core synced with 6.0.14) |
 | Spring Boot | 3.x / 4.x — auto-configuration through `sagacity-sqltoy-spring-starter` |
 | Traditional Spring | `sagacity-sqltoy-spring` (XML or Java config), no Boot required |
-| Quarkus | **Quarkus 4.0.1 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.1; Quarkus 3.x LTS is not adapted) |
+| Quarkus | **Quarkus 4.0.1 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.2; Quarkus 3.x LTS is not adapted) |
 | Solon | `sagacity-sqltoy-solon-plugin` |
 | Build tool | Maven 3.6+ or Gradle |
 | Database | Any JDBC database — 25 dialects built in (see [Supported Databases](#supported-databases)) |
@@ -104,7 +104,7 @@ For Quarkus, use the official extension on its own version line (Quarkus 4.0.1 /
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-quarkus</artifactId>
-	<version>1.0.1</version>
+	<version>1.0.2</version>
 </dependency>
 ```
 
