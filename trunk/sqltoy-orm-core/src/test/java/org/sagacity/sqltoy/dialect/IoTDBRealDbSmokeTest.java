@@ -1,0 +1,360 @@
+package org.sagacity.sqltoy.dialect;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.io.Serializable;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+
+import org.apache.iotdb.jdbc.IoTDBDataSource;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.sagacity.sqltoy.SqlToyContext;
+import org.sagacity.sqltoy.config.annotation.Column;
+import org.sagacity.sqltoy.config.annotation.Entity;
+import org.sagacity.sqltoy.config.annotation.Id;
+import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.dao.LightDao;
+import org.sagacity.sqltoy.dao.impl.DefaultLightDaoImpl;
+import org.sagacity.sqltoy.dialect.impl.IoTDBDialect;
+import org.sagacity.sqltoy.integration.impl.SimpleConnectionFactory;
+import org.sagacity.sqltoy.model.DBProfile;
+import org.sagacity.sqltoy.model.LockMode;
+import org.sagacity.sqltoy.model.QueryExecutor;
+import org.sagacity.sqltoy.model.QueryResult;
+import org.sagacity.sqltoy.utils.DataSourceUtils;
+import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
+
+/**
+ * Apache IoTDB 2.0 表模型真实库冒烟:
+ * 1. JDBC URL 带 sql_dialect=table 时识别为 iotdb/DBType.IOTDB;
+ * 2. 分页经 IoTDBDialect 生成 OFFSET ... LIMIT ... 并正确翻页;
+ * 3. 实体 saveAll 经 JDBC 批写落库;
+ * 4. 读操作请求锁时忽略 LockMode,不拼出 IoTDB 不支持的 for update。
+ *
+ * 连接配置从 target/iotdb-probe.properties 读取(不入库),文件不存在时整类跳过:
+ * url=jdbc:iotdb://127.0.0.1:6667/sqltoy_iotdb_probe?sql_dialect=table
+ * username=root
+ * password=root
+ * 其中 sqltoy_iotdb_probe 数据库需预先创建(CREATE DATABASE sqltoy_iotdb_probe)。
+ * 建议使用 apache/iotdb:2.0.12-standalone,与 DataX 探针相同需确认 dn_rpc_address
+ * 对容器外可达(镜像默认监听容器内 127.0.0.1 时需改为 0.0.0.0).
+ */
+public class IoTDBRealDbSmokeTest {
+
+	private static Connection conn;
+
+	private static SqlToyContext context;
+
+	private static DBProfile profile;
+
+	private static IoTDBDataSource dataSource;
+
+	private static LightDao lightDao;
+
+	private static boolean available = false;
+
+	@Entity(tableName = "sqltoy_iotdb_probe")
+	public static class ProbeVO implements Serializable {
+		private static final long serialVersionUID = 1L;
+
+		@Id
+		@Column(name = "time")
+		private Timestamp time;
+
+		@Column(name = "device_id")
+		private String deviceId;
+
+		@Column(name = "model")
+		private String model;
+
+		@Column(name = "temperature")
+		private Float temperature;
+
+		@Column(name = "humidity")
+		private Double humidity;
+
+		public Timestamp getTime() {
+			return time;
+		}
+
+		public void setTime(Timestamp time) {
+			this.time = time;
+		}
+
+		public String getDeviceId() {
+			return deviceId;
+		}
+
+		public void setDeviceId(String deviceId) {
+			this.deviceId = deviceId;
+		}
+
+		public String getModel() {
+			return model;
+		}
+
+		public void setModel(String model) {
+			this.model = model;
+		}
+
+		public Float getTemperature() {
+			return temperature;
+		}
+
+		public void setTemperature(Float temperature) {
+			this.temperature = temperature;
+		}
+
+		public Double getHumidity() {
+			return humidity;
+		}
+
+		public void setHumidity(Double humidity) {
+			this.humidity = humidity;
+		}
+	}
+
+	@BeforeAll
+	public static void init() throws Exception {
+		File cfg = new File("target/iotdb-probe.properties");
+		if (!cfg.exists()) {
+			org.junit.jupiter.api.Assumptions.abort("iotdb probe not configured, skipped: " + cfg.getPath());
+		}
+		Properties p = new Properties();
+		try (InputStream in = new FileInputStream(cfg)) {
+			p.load(in);
+		}
+		String url = p.getProperty("url");
+		if (url == null || !url.contains("sql_dialect=table")) {
+			org.junit.jupiter.api.Assumptions.abort("iotdb probe url must declare sql_dialect=table: " + url);
+		}
+		Class.forName("org.apache.iotdb.jdbc.IoTDBDriver");
+		try {
+			conn = DriverManager.getConnection(url, p.getProperty("username"), p.getProperty("password"));
+		} catch (Exception e) {
+			org.junit.jupiter.api.Assumptions.abort("iotdb not reachable, skipped: " + e.getMessage());
+		}
+		try (Statement st = conn.createStatement()) {
+			st.execute("drop table if exists sqltoy_iotdb_probe");
+			st.execute("create table sqltoy_iotdb_probe (time TIMESTAMP TIME, device_id STRING TAG, "
+					+ "model STRING ATTRIBUTE, temperature FLOAT FIELD, humidity DOUBLE FIELD)");
+			for (int i = 1; i <= 5; i++) {
+				st.execute("insert into sqltoy_iotdb_probe (time, device_id, model, temperature, humidity) values ("
+						+ "'2026-01-01 00:00:0" + i + "', 'd" + (i % 2 + 1) + "', 'm1', " + (10 + i) + ".0, "
+						+ (100 + i) + ".0)");
+			}
+		}
+		profile = DataSourceUtils.getDBProfile(conn);
+		dataSource = new IoTDBDataSource();
+		dataSource.setUrl(url);
+		dataSource.setUser(p.getProperty("username"));
+		dataSource.setPassword(p.getProperty("password"));
+		context = new SqlToyContext();
+		context.setConnectionFactory(new SimpleConnectionFactory());
+		context.setDefaultDataSource(dataSource);
+		lightDao = new DefaultLightDaoImpl(context);
+		available = true;
+	}
+
+	@AfterAll
+	public static void destroy() throws Exception {
+		if (conn != null) {
+			try (Statement st = conn.createStatement()) {
+				st.execute("drop table if exists sqltoy_iotdb_probe");
+			} catch (Exception e) {
+				// ignore
+			}
+			conn.close();
+		}
+	}
+
+	private Object querySingle(String sql) throws Exception {
+		try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+			rs.next();
+			return rs.getObject(1);
+		}
+	}
+
+	@Test
+	public void tableJdbcUrlIsDetectedAsIoTDB() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		assertEquals(DataSourceUtils.Dialect.IOTDB, DataSourceUtils.getCurrentDBDialect(conn),
+				"jdbc:iotdb: 且 sql_dialect=table 应识别为 iotdb");
+		assertEquals(DBType.IOTDB, DataSourceUtils.getDBType(conn), "dbType 应为 IOTDB");
+		assertEquals(DBType.IOTDB, profile.getDbType(), "连接档案 dbType 应为 IOTDB");
+		assertTrue(conn.getMetaData().getURL().toLowerCase().contains("sql_dialect=table"),
+				"连接元数据应保留表模型 URL 参数");
+	}
+
+	@Test
+	public void paginationUsesOffsetBeforeLimit() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String sql = "select time, device_id, temperature from sqltoy_iotdb_probe order by time";
+		SqlToyConfig config = new SqlToyConfig("iotdb");
+		config.setSql(sql);
+		QueryResult page = new IoTDBDialect().findPageBySql(context, config, new QueryExecutor(sql), null, 2L, 2, conn,
+				profile, 500, -1);
+		List<?> rows = (List<?>) page.getRows();
+		assertEquals(2, rows.size(), "第二页应返回2行");
+		// 第3、4行(1-based)按 time 升序: device_id 分别应为 d2、d1
+		assertEquals("d2", String.valueOf(((List<?>) rows.get(0)).get(1)), "第二页第1行");
+		assertEquals("d1", String.valueOf(((List<?>) rows.get(1)).get(1)), "第二页第2行");
+	}
+
+	@Test
+	public void fullPagePipelineWithCount() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String sql = "select time, device_id, temperature from sqltoy_iotdb_probe "
+				+ "where temperature < 16 order by time";
+		SqlToyConfig config = new SqlToyConfig("iotdb_page_probe", sql);
+		QueryResult page = DialectFactory.getInstance().findPage(context, new QueryExecutor(sql), config, 2L, 2,
+				Boolean.FALSE, dataSource);
+		assertEquals(5L, page.getRecordCount(), "count 查询应返回初始5行");
+		assertEquals(2, page.getRows().size(), "第二页应返回2行");
+		assertEquals(2L, page.getPageNo(), "页号应保持2");
+	}
+
+	@Test
+	public void namedParameterQueryThroughPipeline() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String sql = "select device_id, temperature from sqltoy_iotdb_probe "
+				+ "where device_id = :deviceId and temperature < 16 order by time";
+		SqlToyConfig config = new SqlToyConfig("iotdb_named_probe", sql);
+		QueryExecutor executor = new QueryExecutor(sql).names("deviceId").values("d1");
+		QueryResult result = DialectFactory.getInstance().findByQuery(context, executor, config, null, dataSource);
+		assertEquals(2, result.getRows().size(), "命名参数查询应返回d1的2行");
+	}
+
+	@Test
+	public void findTopBySql() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String sql = "select device_id, temperature from sqltoy_iotdb_probe "
+				+ "where temperature < 16 order by time";
+		SqlToyConfig config = new SqlToyConfig("iotdb_top_probe", sql);
+		QueryResult top = new IoTDBDialect().findTopBySql(context, config, new QueryExecutor(sql), null, 2, conn,
+				profile, 500, -1);
+		assertEquals(2, top.getRows().size(), "top 2 应返回2行");
+	}
+
+	@Test
+	public void findBySqlIgnoresRequestedRowLock() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		// 只取初始5行(批写用例的温度为21+),避免用例执行顺序影响断言
+		String sql = "select device_id from sqltoy_iotdb_probe where temperature < 16 order by time";
+		SqlToyConfig config = new SqlToyConfig("iotdb");
+		config.setSql(sql);
+		QueryExecutor executor = new QueryExecutor(sql);
+		QueryResult result = new IoTDBDialect().findBySql(context, config, sql, null, executor.getInnerModel(), null,
+				conn, LockMode.UPGRADE, profile, 500, -1);
+		assertNotNull(result.getRows(), "查询结果不应为空指针");
+		assertEquals(5, result.getRows().size(), "带锁查询应被降级为普通读并返回全部5行");
+	}
+
+	@Test
+	public void entitySaveAllBatchWritesRows() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		long before = ((Number) querySingle("select count(1) from sqltoy_iotdb_probe")).longValue();
+		List<ProbeVO> batch = new ArrayList<>();
+		for (int i = 1; i <= 3; i++) {
+			ProbeVO vo = new ProbeVO();
+			vo.setTime(Timestamp.valueOf("2026-01-02 00:00:0" + i));
+			vo.setDeviceId("batch" + i);
+			vo.setModel("m2");
+			vo.setTemperature(20.0f + i);
+			vo.setHumidity(200.0 + i);
+			batch.add(vo);
+		}
+		Long saved = new IoTDBDialect().saveAll(context, batch, 10, null, conn, profile, Boolean.TRUE, null);
+		assertEquals(3L, saved.longValue(), "saveAll 应返回批量写入条数");
+		long after = ((Number) querySingle("select count(1) from sqltoy_iotdb_probe")).longValue();
+		assertEquals(before + 3, after, "IoTDB 表模型应新增3行");
+	}
+
+	@Test
+	public void singleRowSaveAllReturnsOne() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		ProbeVO vo = new ProbeVO();
+		vo.setTime(Timestamp.valueOf("2026-01-04 00:00:01"));
+		vo.setDeviceId("single");
+		vo.setModel("m4");
+		vo.setTemperature(40.0f);
+		vo.setHumidity(400.0);
+		Long saved = new IoTDBDialect().saveAll(context, java.util.Collections.singletonList(vo), 10, null, conn,
+				profile, Boolean.TRUE, null);
+		assertEquals(1L, saved.longValue(), "单行saveAll应返回1(IoTDB executeUpdate恒返回0时按1行计)");
+	}
+
+	@Test
+	public void lightDaoBatchSaveAndLoad() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		List<ProbeVO> batch = new ArrayList<>();
+		for (int i = 1; i <= 2; i++) {
+			ProbeVO vo = new ProbeVO();
+			vo.setTime(Timestamp.valueOf("2026-01-03 00:00:0" + i));
+			vo.setDeviceId("dao" + i);
+			vo.setModel("m3");
+			vo.setTemperature(30.0f + i);
+			vo.setHumidity(300.0 + i);
+			batch.add(vo);
+		}
+		Long saved = lightDao.saveAll(batch);
+		assertEquals(2L, saved.longValue(), "LightDao.saveAll 应返回2");
+		ProbeVO key = new ProbeVO();
+		key.setTime(batch.get(0).getTime());
+		ProbeVO loaded = lightDao.load(key);
+		assertNotNull(loaded, "按时间主键应能加载回实体");
+		assertEquals("dao1", loaded.getDeviceId(), "加载实体设备号应一致");
+		assertEquals(31.0f, loaded.getTemperature().floatValue(), 0.0001f, "加载实体温度应一致");
+	}
+
+	@Test
+	public void lightDaoSingleSave() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		ProbeVO vo = new ProbeVO();
+		vo.setTime(Timestamp.valueOf("2026-01-06 00:00:01"));
+		vo.setDeviceId("singleDao");
+		vo.setModel("m6");
+		vo.setTemperature(60.0f);
+		vo.setHumidity(600.0);
+		lightDao.save(vo);
+		assertEquals(1L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where device_id = 'singleDao'")).longValue(),
+				"LightDao.save 单条写入应落库");
+	}
+
+	@Test
+	public void rawSqlExecuteThroughLightDao() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		lightDao.executeSql("insert into sqltoy_iotdb_probe (time, device_id, model, temperature, humidity) "
+				+ "values ('2026-01-05 00:00:01', 'raw', 'm5', 50.0, 500.0)");
+		assertEquals(1L,
+				((Number) querySingle("select count(1) from sqltoy_iotdb_probe where device_id = 'raw'")).longValue(),
+				"executeSql 原始SQL应能写入表模型");
+	}
+
+	@Test
+	public void rawDdlExecuteThroughLightDao() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		try {
+			lightDao.executeSql("drop table if exists sqltoy_iotdb_raw_ddl");
+			lightDao.executeSql("create table sqltoy_iotdb_raw_ddl (device_id STRING TAG, v FLOAT FIELD)");
+			assertEquals(0L, ((Number) querySingle("select count(1) from sqltoy_iotdb_raw_ddl")).longValue(),
+					"executeSql 原始DDL应能建表");
+		} finally {
+			lightDao.executeSql("drop table if exists sqltoy_iotdb_raw_ddl");
+		}
+	}
+}

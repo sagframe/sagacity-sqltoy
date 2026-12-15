@@ -260,7 +260,10 @@ public class SqlUtilsExt {
 		// dialectConfig设置:sqltoy.open.sqlsign=false 来关闭
 		// elasticsearch类型 不支持
 		// 增加dbType判空,避免未识别数据源场景equals抛NPE
-		if (!SqlToyConstants.openSqlSign() || dbType == null || dbType.intValue() == DBType.ES) {
+		// update 2026-12-15 IoTDB 表模型 Server端Prepare按 SQL 首词识别查询(仅SELECT/WITH),
+		// 注释前缀(/* id=xxx */)会把查询误判为非查询导致Prepare请求未发送,故对IoTDB不生成签名注释
+		if (!SqlToyConstants.openSqlSign() || dbType == null || dbType.intValue() == DBType.ES
+				|| dbType == DBType.IOTDB) {
 			return sql;
 		}
 		// 目前几乎所有数据库都支持/* xxx */ 形式的注释

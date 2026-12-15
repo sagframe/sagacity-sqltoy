@@ -78,6 +78,17 @@ public class SqlUtilGetDBTimeTest {
 		assertEquals("now()", SqlUtil.getDBTime(DBType.CLICKHOUSE, fm, set), "CH恒now()");
 	}
 
+	@Test
+	public void iotdbAlwaysUsesNowFunction() {
+		// IoTDB 2.0.12 实测不支持 current_timestamp/current_date/current_time,仅now()可用
+		FieldMeta timestamp = field(TS_FIELD, Types.TIMESTAMP, "java.time.LocalDateTime");
+		FieldMeta date = field(DATE_FIELD, Types.DATE, "java.time.LocalDate");
+		FieldMeta time = field(TIME_FIELD, Types.TIME, "java.time.LocalTime");
+		assertEquals("now()", SqlUtil.getDBTime(DBType.IOTDB, timestamp, fields(TS_FIELD)), "IoTDB timestamp");
+		assertEquals("now()", SqlUtil.getDBTime(DBType.IOTDB, date, fields(DATE_FIELD)), "IoTDB date");
+		assertEquals("now()", SqlUtil.getDBTime(DBType.IOTDB, time, fields(TIME_FIELD)), "IoTDB time");
+	}
+
 	// ---------------- localdate形态(current_date / getdate) ----------------
 
 	@Test

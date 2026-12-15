@@ -354,7 +354,10 @@ public class DialectUtils {
 		PreparedStatement pst = null;
 		// 常规单查询语句(load 查询extend为null)
 		if (extend == null || !extend.sqlSegment) {
-			pst = conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+			// update 2026-12-15 IoTDB JDBC 仅实现 prepareStatement(String),其余重载直接抛
+			// "Does not support prepareStatement"
+			pst = (dbType == DBType.IOTDB) ? conn.prepareStatement(lastSql)
+					: conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
 			if (fetchSize > 0) {
 				pst.setFetchSize(fetchSize);
 			}
