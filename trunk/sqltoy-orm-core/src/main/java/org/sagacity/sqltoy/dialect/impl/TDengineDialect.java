@@ -194,12 +194,6 @@ public class TDengineDialect extends DefaultDialect {
 	}
 
 	@Override
-	public boolean supportsSaveOrUpdate() {
-		// 无 UPSERT 语义,主键为空时的回退 save 也必须由方言能力拦下
-		return false;
-	}
-
-	@Override
 	public Long saveOrUpdate(SqlToyContext sqlToyContext, Serializable entity, String[] forceUpdateFields,
 			Connection conn, DBProfile profile, Boolean autoCommit, String tableName) throws Exception {
 		throw new UnsupportedOperationException("TDengine 无 UPDATE/UPSERT 语句,saveOrUpdate 不适用;如需覆盖写请用相同时间戳重新 INSERT!");
