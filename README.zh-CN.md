@@ -20,7 +20,7 @@ SqlToy 是 JPA 式对象操作与 SQL 优先查询的融合体，是简单业务
 | 资源 | 地址 |
 | --- | --- |
 | 📖 在线文档（推荐） | <https://sagframe.github.io/sqltoy-docs/> |
-| 📰 信创替换选型文章 | [一套 SQL，跑遍 25 种数据库：信创换库，凭什么首选 SqlToy？](docs/multi-db-adaptation.md) |
+| 📰 信创替换选型文章 | [一套 SQL，跑遍 26 种数据库：信创换库，凭什么首选 SqlToy？](docs/multi-db-adaptation.md) |
 | 📄 xml中sql查询完整配置 | [在线文档·动态SQL规范](https://sagframe.github.io/sqltoy-docs/#/query/dynamic_sql) |
 | 📄 PDF版详细手册 | [点击下载（PDF）](https://gitee.com/sagacity/sagacity-sqltoy/raw/6.0/docs/sqltoy-orm_cn.pdf)（6.0 变更见[升级指南](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0)） |
 | 🚀 课程式入门演示(quickstart) | <https://github.com/sagframe/sqltoy-quickstart> |
@@ -79,7 +79,7 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 | 对象操作 | JPA 风格 CRUD、lambda 条件查询/更新/删除（单表与多表 join 统一入口）、弹性更新、updateFetch / updateSaveFetch、级联、查询层次封装、树形表路由 |
 | SQL 查询 | 动态 SQL（`#[]` + filters）、缓存翻译（含超大规模 FIFO 动态缓存）、四层分页优化（count 优化 / 缓存 / 快速 / 并行）、并行查询、存储过程、流式查询 |
 | 数据分析 | 行转列 / 列转行、分组汇总、同比环比、树形排序汇总、分组拼接、日期数字格式化 |
-| 跨数据库 | 25 种方言（含 SAP HANA、瀚高 HighGo）、函数自动替换、虚表宏 @virtualTable()、多方言 sqlId、多库适配验证、切库部署 schema 忽略（ignore-entity-schema） |
+| 跨数据库 | 26 种方言（含 SAP HANA、瀚高 HighGo、Apache IoTDB）、函数自动替换、虚表宏 @virtualTable()、多方言 sqlId、多库适配验证、切库部署 schema 忽略（ignore-entity-schema） |
 | 企业级 | 分库分表、多租户、数据权限与越权校验、脱敏加解密、数据版本控制、SQL 拦截、慢 SQL 处理、分布式 ID 计数命名空间（多应用共用 Redis 隔离） |
 | NoSQL | Elasticsearch（sql / json 双模式）、MongoDB（查询 / 聚合 + 缓存翻译） |
 | 工程化 | quickvo 代码生成、autoDDL 自动建表、debug 热加载、GraalVM AOT、Spring Boot / Spring / Solon / **Quarkus** / 纯 Java |
@@ -114,9 +114,13 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 
 ### 支持的数据库
 * 常规的mysql、oracle、db2、postgresql、 sqlserver、dm、kingbase、hana、sqlite、h2、 oceanBase、polardb、gaussdb、tidb、oscar(神通)、瀚高、mogdb、vastbase、stardb
-* 支持分布式olap数据库: clickhouse、doris、StarRocks、greenplum、impala(kudu)、TDengine
+* 支持分布式olap数据库: clickhouse、doris、StarRocks、greenplum、impala(kudu)
+* 支持时序数据库: TDengine、Apache IoTDB(2.0 表模型,JDBC URL 必须带 `sql_dialect=table`,见 [IoTDB 说明](docs/iotdb-table-model.md))
 * 支持elasticsearch、mongodb
 * 所有基于sql和jdbc 各类数据库查询
+
+> [!NOTE]
+> Apache IoTDB 仅支持 **2.0 表模型**:JDBC URL 必须包含 `sql_dialect=table`;实体操作不提供更新、UPSERT、删除、行锁、事务和自动 DDL。完整能力边界见 [IoTDB 2.0 表模型支持](docs/iotdb-table-model.md)。
 
 ## 🚀 快速上手
 
