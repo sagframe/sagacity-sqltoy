@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.dialect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -16,6 +17,7 @@ import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.iotdb.jdbc.IoTDBDataSource;
 import org.junit.jupiter.api.AfterAll;
@@ -29,11 +31,14 @@ import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.dao.LightDao;
 import org.sagacity.sqltoy.dao.impl.DefaultLightDaoImpl;
 import org.sagacity.sqltoy.dialect.impl.IoTDBDialect;
+import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.integration.impl.SimpleConnectionFactory;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.LockMode;
+import org.sagacity.sqltoy.model.Page;
 import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.model.QueryResult;
+import org.sagacity.sqltoy.utils.DBTransUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -43,6 +48,9 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
  * 2. 分页经 IoTDBDialect 生成 OFFSET ... LIMIT ... 并正确翻页;
  * 3. 实体 saveAll 经 JDBC 批写落库;
  * 4. 读操作请求锁时忽略 LockMode,不拼出 IoTDB 不支持的 for update。
+ * 5. 实体 save/saveAll/load/loadAll(时间+设备复合主键、同毫秒多设备、毫秒精度);
+ * 6. 事务入口 DBTransUtils 与 saveOrUpdate 在回调和写入前拒绝;
+ * 7. 公共分页路径及 executeSql 原始 DDL/DML。
  *
  * 连接配置从 target/iotdb-probe.properties 读取(不入库),文件不存在时整类跳过:
  * url=jdbc:iotdb://127.0.0.1:6667/sqltoy_iotdb_probe?sql_dialect=table
@@ -74,6 +82,7 @@ public class IoTDBRealDbSmokeTest {
 		@Column(name = "time")
 		private Timestamp time;
 
+		@Id
 		@Column(name = "device_id")
 		private String deviceId;
 
@@ -314,8 +323,9 @@ public class IoTDBRealDbSmokeTest {
 		assertEquals(2L, saved.longValue(), "LightDao.saveAll 应返回2");
 		ProbeVO key = new ProbeVO();
 		key.setTime(batch.get(0).getTime());
+		key.setDeviceId("dao1");
 		ProbeVO loaded = lightDao.load(key);
-		assertNotNull(loaded, "按时间主键应能加载回实体");
+		assertNotNull(loaded, "按时间+设备复合主键应能加载回实体");
 		assertEquals("dao1", loaded.getDeviceId(), "加载实体设备号应一致");
 		assertEquals(31.0f, loaded.getTemperature().floatValue(), 0.0001f, "加载实体温度应一致");
 	}
@@ -333,6 +343,124 @@ public class IoTDBRealDbSmokeTest {
 		assertEquals(1L, ((Number) querySingle(
 				"select count(1) from sqltoy_iotdb_probe where device_id = 'singleDao'")).longValue(),
 				"LightDao.save 单条写入应落库");
+	}
+
+	@Test
+	public void compositeKeyLoadsSameMillisecondDevices() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		Timestamp ts = Timestamp.valueOf("2026-01-07 00:00:00.123");
+		ProbeVO a = new ProbeVO();
+		a.setTime(ts);
+		a.setDeviceId("sameA");
+		a.setModel("m7");
+		a.setTemperature(78.0f);
+		a.setHumidity(700.0);
+		ProbeVO b = new ProbeVO();
+		b.setTime(ts);
+		b.setDeviceId("sameB");
+		b.setModel("m7");
+		b.setTemperature(89.0f);
+		b.setHumidity(701.0);
+		lightDao.saveAll(java.util.Arrays.asList(a, b));
+		ProbeVO keyB = new ProbeVO();
+		keyB.setTime(ts);
+		keyB.setDeviceId("sameB");
+		ProbeVO loadedB = lightDao.load(keyB);
+		assertNotNull(loadedB, "完整复合主键加载应命中");
+		assertEquals("sameB", loadedB.getDeviceId(), "加载设备应一致");
+		assertEquals(89.0f, loadedB.getTemperature().floatValue(), 0.0001f, "同毫秒第二台设备温度应为89");
+		assertEquals(ts.getTime(), loadedB.getTime().getTime(), "毫秒精度应保留");
+		ProbeVO keyA = new ProbeVO();
+		keyA.setTime(ts);
+		keyA.setDeviceId("sameA");
+		List<ProbeVO> loaded = lightDao.loadAll(java.util.Arrays.asList(keyA, keyB));
+		assertEquals(2, loaded.size(), "同一毫秒两台设备应批量加载2条");
+		boolean foundA = false;
+		boolean foundB = false;
+		for (ProbeVO vo : loaded) {
+			if ("sameA".equals(vo.getDeviceId())) {
+				foundA = true;
+				assertEquals(78.0f, vo.getTemperature().floatValue(), 0.0001f, "sameA 温度应为78");
+			} else if ("sameB".equals(vo.getDeviceId())) {
+				foundB = true;
+				assertEquals(89.0f, vo.getTemperature().floatValue(), 0.0001f, "sameB 温度应为89");
+			}
+		}
+		assertTrue(foundA && foundB, "loadAll 应分别返回 sameA/sameB");
+	}
+
+	@Test
+	public void transactionEntryRejectsIoTDB() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		AtomicInteger callbackRuns = new AtomicInteger();
+		DataAccessException ex = assertThrows(DataAccessException.class, () -> DBTransUtils.doTrans(dataSource, () -> {
+			callbackRuns.incrementAndGet();
+			lightDao.executeSql("insert into sqltoy_iotdb_probe (time, device_id, model, temperature, humidity) "
+					+ "values ('2026-03-01 00:00:01', 'tx_row', 'm8', 80.0, 800.0)");
+			throw new IllegalStateException("transaction callback must not run");
+		}));
+		assertEquals(0, callbackRuns.get(), "事务回调不应执行");
+		Throwable root = ex.getRootCause() == null ? ex : ex.getRootCause();
+		assertTrue(root instanceof UnsupportedOperationException, "根因应为 UnsupportedOperationException,实际:" + root);
+		assertTrue(root.getMessage().contains("IoTDB"), "异常应说明 IoTDB 不支持事务:" + root.getMessage());
+		assertEquals(0L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where device_id = 'tx_row'")).longValue(),
+				"事务入口拒绝后不应写入数据");
+	}
+
+	@Test
+	public void saveOrUpdateRejectsCompleteAndIncompleteKeys() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		Timestamp ts = Timestamp.valueOf("2026-03-02 00:00:01");
+		ProbeVO complete = new ProbeVO();
+		complete.setTime(ts);
+		complete.setDeviceId("su_complete");
+		complete.setModel("m9");
+		complete.setTemperature(90.0f);
+		complete.setHumidity(900.0);
+		DataAccessException exComplete = assertThrows(DataAccessException.class,
+				() -> lightDao.saveOrUpdate(complete));
+		Throwable rootComplete = exComplete.getRootCause() == null ? exComplete : exComplete.getRootCause();
+		assertTrue(rootComplete.getMessage().contains("saveOrUpdate"),
+				"完整主键应命中原生方言拒绝:" + rootComplete.getMessage());
+		assertEquals(0L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where device_id = 'su_complete'")).longValue(),
+				"完整主键 saveOrUpdate 不应写入");
+		ProbeVO incomplete = new ProbeVO();
+		incomplete.setTime(ts);
+		incomplete.setDeviceId(null);
+		incomplete.setModel("m9");
+		incomplete.setTemperature(91.0f);
+		incomplete.setHumidity(900.0);
+		DataAccessException exIncomplete = assertThrows(DataAccessException.class,
+				() -> lightDao.saveOrUpdate(incomplete));
+		assertNotNull(exIncomplete.getMessage(), "缺项主键异常消息不得为空");
+		assertTrue(exIncomplete.getMessage().contains("saveOrUpdate"),
+				"缺项主键也应在回退 save 前拒绝:" + exIncomplete.getMessage());
+		assertEquals(0L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where temperature = 91.0")).longValue(),
+				"缺项主键 saveOrUpdate 不应写入");
+	}
+
+	@Test
+	public void publicPageThirdPagePositionalAndNamed() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String positionalSql = "select device_id, temperature from sqltoy_iotdb_probe "
+				+ "where temperature < ? order by time";
+		QueryExecutor positional = new QueryExecutor(positionalSql).values(16.0);
+		assertThirdPage(lightDao.findPageByQuery(new Page(2, 3), positional));
+		String namedSql = "select device_id, temperature from sqltoy_iotdb_probe "
+				+ "where temperature < :maxTemp order by time";
+		QueryExecutor named = new QueryExecutor(namedSql).names("maxTemp").values(16.0);
+		assertThirdPage(lightDao.findPageByQuery(new Page(2, 3), named));
+	}
+
+	private void assertThirdPage(QueryResult result) {
+		List<?> rows = (List<?>) result.getRows();
+		assertEquals(1, rows.size(), "第3页应只返回1行");
+		List<?> row = (List<?>) rows.get(0);
+		assertEquals("d2", String.valueOf(row.get(0)), "第5行设备应为d2");
+		assertEquals(15.0f, ((Number) row.get(1)).floatValue(), 0.0001f, "第5行温度应为15");
 	}
 
 	@Test

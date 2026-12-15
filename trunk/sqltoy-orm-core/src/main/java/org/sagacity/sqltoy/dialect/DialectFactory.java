@@ -1617,6 +1617,14 @@ public class DialectFactory {
 		validEntity(sqlToyContext, entity.getClass(), false);
 		// 主键值为空，直接调用save操作
 		if (DialectUtils.isEmptyPK(sqlToyContext, entity)) {
+			// update 2026-12-15 回退前核对目标方言是否支持 saveOrUpdate,避免主键缺项时绕过
+			// 方言(如 IoTDB/TDengine/ClickHouse)自身的 saveOrUpdate 拒绝逻辑而意外新增
+			String dialectName = StringUtil.isNotBlank(sqlToyContext.getDialect()) ? sqlToyContext.getDialect()
+					: DataSourceUtils.getDialect(sqlToyContext, dataSource);
+			if (!getDialectSqlWrapper(DataSourceUtils.getDBType(dialectName)).supportsSaveOrUpdate()) {
+				throw new DataAccessException("当前数据库方言[" + dialectName
+						+ "]不支持 saveOrUpdate(UPSERT);主键为空时不会回退为 save,请改用 save 或显式 SQL!");
+			}
 			logger.debug("the primary key field value is null, so saveOrUpdate falls back to save operation!");
 			save(sqlToyContext, entity, dataSource);
 			return 1L;

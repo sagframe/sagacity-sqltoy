@@ -163,6 +163,12 @@ public class ClickHouseDialect implements Dialect {
 	}
 
 	@Override
+	public boolean supportsSaveOrUpdate() {
+		// 无 UPSERT 语义,主键为空时的回退 save 也必须由方言能力拦下
+		return false;
+	}
+
+	@Override
 	public Long saveOrUpdate(SqlToyContext sqlToyContext, Serializable entity, String[] forceUpdateFields,
 			Connection conn, DBProfile profile, Boolean autoCommit, String tableName) throws Exception {
 		// 不支持

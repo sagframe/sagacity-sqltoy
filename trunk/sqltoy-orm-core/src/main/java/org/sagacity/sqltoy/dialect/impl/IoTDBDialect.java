@@ -46,7 +46,8 @@ import org.slf4j.LoggerFactory;
  *              引擎不提供的语义使用明确异常提示,避免静默错写:
  *              <ul>
  *              <li>表模型无关系库式多语句事务、无 SELECT ... FOR UPDATE 行锁,读操作忽略
- *              LockMode;</li>
+ *              LockMode;框架内置事务入口 DBTransUtils.doTrans 会在执行回调前拒绝 IoTDB,
+ *              外部事务管理器也无法让该库的多语句操作具备回滚语义;</li>
  *              <li>UPDATE 仅支持 ATTRIBUTE 列(WHERE 仅 TAG/ATTRIBUTE),无法映射通用实体
  *              update/updateAll,统一拒绝;</li>
  *              <li>无 UPSERT/MERGE、INSERT IGNORE、唯一约束、随机取数、存储过程;</li>
@@ -57,7 +58,9 @@ import org.slf4j.LoggerFactory;
  *              JDBC 驱动(iotdb-jdbc 2.0.12)特性与适配:仅实现 prepareStatement(String);
  *              executeUpdate 成功恒返回0、executeBatch 返回 TSStatusCode;表模型 PreparedStatement
  *              以 SQL 首词判断查询,故 SQL 签名注释对 IoTDB 不生成;不支持
- *              current_timestamp/current_date/current_time,数据库时间填充用 now()。
+ *              current_timestamp/current_date/current_time,数据库时间填充用 now();
+ *              实体时间按 JDBC Timestamp 毫秒精度绑定(已验证毫秒及同毫秒多设备读取,
+ *              微秒/纳秒未验证)。
  *              自动建表/DDL 生成不在本方言范围内,表需预建;复杂写入请通过
  *              executeSql/XML 手写 IoTDB 表模型 SQL。
  *
@@ -177,6 +180,12 @@ public class IoTDBDialect extends DefaultDialect {
 			DBProfile profile, String tableName, boolean insertIfAbsent) throws Exception {
 		throw new UnsupportedOperationException("IoTDB 无行级锁且仅支持 ATTRIBUTE 更新,"
 				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch") + " 不适用;请用 SQL 手写编辑流程!");
+	}
+
+	@Override
+	public boolean supportsSaveOrUpdate() {
+		// 表模型无 UPSERT,主键为空时的回退 save 也必须由方言能力拦下
+		return false;
 	}
 
 	@Override
