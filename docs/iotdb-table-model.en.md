@@ -24,7 +24,7 @@ Validated with IoTDB 2.0.12 and `iotdb-jdbc` 2.0.12. Tableless `SELECT` (used by
 
 ## Not supported (rejected with a clear exception)
 
-- Entity `update`/`updateAll`, `updateFetch`, `updateSaveFetch`, `saveOrUpdate*`, `saveAllIgnoreExist` and `isUnique`. IoTDB only supports `UPDATE` on ATTRIBUTE columns with TAG/ATTRIBUTE predicates, has no row locks or UPSERT, and duplicate TAG+time inserts simply overwrite. `saveOrUpdate*` is rejected whether the primary key is complete or incomplete; an empty key never falls back to `save`.
+- Entity `update`/`updateAll`, `updateFetch`, `updateSaveFetch`, `saveOrUpdate*`, `saveAllIgnoreExist` and `isUnique`. IoTDB only supports `UPDATE` on ATTRIBUTE columns with TAG/ATTRIBUTE predicates, has no row locks or UPSERT, and duplicate TAG+time inserts simply overwrite. `saveOrUpdate*` is rejected whether the primary key is complete or incomplete; an empty key never falls back to `save`. In a sharded setup the decision uses the actual target shard's dialect, so a non-IoTDB default data source does not bypass it.
 - Entity `delete`/`deleteAll`. Use an explicit `DELETE` statement with the intended `WHERE` clause instead; a generic primary-key delete based only on time could remove rows across devices.
 - `getRandomResult` (no `ORDER BY rand()`), `executeStore` (no stored procedures), row-level locks (ignored on reads), and automatic DDL generation.
 - Multi-statement transactions. The IoTDB table model has no relational rollback. SqlToy's built-in transaction entry `DBTransUtils.doTrans` rejects IoTDB before running the callback. External transaction managers such as Spring's declarative transactions cannot provide rollback semantics for multi-statement operations on this engine either (the JDBC driver's `commit`/`rollback` are no-ops); do not rely on them for atomicity. Use a single SQL statement or explicit compensation/orchestration.
@@ -60,4 +60,4 @@ CREATE TABLE device_metric (
 
 ## Verification
 
-The `IoTDBRealDbSmokeTest` in `sqltoy-orm-core` covers URL detection, pagination, lock-ignoring reads, `save`/`saveAll`/`load`/`loadAll` (including a composite time+device_id key and same-millisecond devices), rejection of transactions and `saveOrUpdate`, and raw DDL/DML. It reads connection settings from `target/iotdb-probe.properties` and is skipped when the file is absent.
+The `IoTDBRealDbSmokeTest` in `sqltoy-orm-core` covers URL detection, pagination, lock-ignoring reads, `save`/`saveAll`/`load`/`loadAll` (including a composite time+device_id key and same-millisecond devices), rejection of transactions and `saveOrUpdate` (including when the sharding target is IoTDB), and raw DDL/DML. It reads connection settings from `target/iotdb-probe.properties` and is skipped when the file is absent.
