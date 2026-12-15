@@ -24,7 +24,7 @@ jdbc:iotdb://127.0.0.1:6667/your_database?sql_dialect=table
 
 ## 不支持(会抛出明确异常)
 
-- 实体 `update`/`updateAll`、`updateFetch`、`updateSaveFetch`、`saveOrUpdate*`、`saveAllIgnoreExist`、`isUnique`:IoTDB 只支持带 TAG/ATTRIBUTE 条件的 ATTRIBUTE 列 `UPDATE`,没有行级锁、没有 UPSERT;相同 TAG+时间戳重复 `INSERT` 即覆盖写。`saveOrUpdate*` 无论主键是否完整都拒绝,主键缺项时不会回退为 `save`。
+- 实体 `update`/`updateAll`、`updateFetch`、`updateSaveFetch`、`saveOrUpdate*`、`saveAllIgnoreExist`、`isUnique`:IoTDB 只支持带 TAG/ATTRIBUTE 条件的 ATTRIBUTE 列 `UPDATE`,没有行级锁、没有 UPSERT;相同 TAG+时间戳重复 `INSERT` 即覆盖写。`saveOrUpdate*` 无论主键是否完整都拒绝,主键缺项时不会回退为 `save`;分库场景按实际目标分片的方言判断,不会因默认数据源不是 IoTDB 而绕过。
 - 实体 `delete`/`deleteAll`:请用带明确 `WHERE` 的 `DELETE` SQL;通用主键删除若只含时间条件,可能跨设备误删。
 - `getRandomResult`(无 `ORDER BY rand()`)、`executeStore`(无存储过程)、行级锁(读取时忽略)、自动 DDL 生成。
 - 多语句事务:IoTDB 表模型不支持关系库式回滚。框架内置事务入口 `DBTransUtils.doTrans` 会在执行回调前识别 IoTDB 并拒绝;Spring 等外部事务管理器也无法让该库的多语句操作具备回滚语义(驱动 `commit`/`rollback` 为空实现),请勿依赖。需要一致性的写入请使用单条 SQL 或显式补偿/编排。
@@ -60,4 +60,4 @@ CREATE TABLE device_metric (
 
 ## 验证
 
-`sqltoy-orm-core` 中的 `IoTDBRealDbSmokeTest` 覆盖 URL 识别、分页、读锁忽略、`save`/`saveAll`/`load`/`loadAll`(含 time+device_id 复合主键和同毫秒多设备)、事务入口与 `saveOrUpdate` 拒绝、原始 DDL/DML。测试从 `target/iotdb-probe.properties` 读取连接配置,文件不存在时整类跳过。
+`sqltoy-orm-core` 中的 `IoTDBRealDbSmokeTest` 覆盖 URL 识别、分页、读锁忽略、`save`/`saveAll`/`load`/`loadAll`(含 time+device_id 复合主键和同毫秒多设备)、事务入口与 `saveOrUpdate` 拒绝(含分库目标为 IoTDB)、原始 DDL/DML。测试从 `target/iotdb-probe.properties` 读取连接配置,文件不存在时整类跳过。
