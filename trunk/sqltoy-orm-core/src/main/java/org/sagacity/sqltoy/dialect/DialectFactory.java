@@ -1617,16 +1617,10 @@ public class DialectFactory {
 		validEntity(sqlToyContext, entity.getClass(), false);
 		// 主键值为空，直接调用save操作
 		if (DialectUtils.isEmptyPK(sqlToyContext, entity)) {
-			// update 2026-12-15 回退前核对目标方言是否支持 saveOrUpdate,避免主键缺项时绕过
-			// 方言(如 IoTDB/TDengine/ClickHouse)自身的 saveOrUpdate 拒绝逻辑而意外新增
-			String dialectName = StringUtil.isNotBlank(sqlToyContext.getDialect()) ? sqlToyContext.getDialect()
-					: DataSourceUtils.getDialect(sqlToyContext, dataSource);
-			if (!getDialectSqlWrapper(DataSourceUtils.getDBType(dialectName)).supportsSaveOrUpdate()) {
-				throw new DataAccessException("当前数据库方言[" + dialectName
-						+ "]不支持 saveOrUpdate(UPSERT);主键为空时不会回退为 save,请改用 save 或显式 SQL!");
-			}
-			logger.debug("the primary key field value is null, so saveOrUpdate falls back to save operation!");
-			save(sqlToyContext, entity, dataSource);
+			// update 2026-12-15 先确定分库目标,再在同一目标连接上按实际方言判断能否回退 save,
+			// 避免默认数据源与目标分片方言不一致时误判或重复路由
+			final ShardingModel shardingModel = resolveSharding(sqlToyContext, entity, dataSource);
+			saveBySharding(sqlToyContext, entity, shardingModel, true);
 			return 1L;
 		}
 		try {
@@ -1891,13 +1885,55 @@ public class DialectFactory {
 			return null;
 		}
 		validEntity(sqlToyContext, entity.getClass(), false);
+		final ShardingModel shardingModel = resolveSharding(sqlToyContext, entity, dataSource);
+		return saveBySharding(sqlToyContext, entity, shardingModel, false);
+	}
+
+	/**
+	 * 解析分库分表目标:异常统一包装为 DataAccessException,供单记录 save/saveOrUpdate 复用。
+	 *
+	 * @param sqlToyContext
+	 * @param entity
+	 * @param dataSource
+	 * @return
+	 */
+	private ShardingModel resolveSharding(final SqlToyContext sqlToyContext, final Serializable entity,
+			final DataSource dataSource) {
+		try {
+			return ShardingUtils.getSharding(sqlToyContext, entity, true, dataSource);
+		} catch (Exception e) {
+			SqlExecuteStat.error(e);
+			throw new DataAccessException(e);
+		}
+	}
+
+	/**
+	 * 已确定分库分表目标的单条保存入口:供 save 与 saveOrUpdate 空主键回退复用,避免重复路由。
+	 *
+	 * @param sqlToyContext
+	 * @param entity
+	 * @param shardingModel 已解析的目标数据源与表名
+	 * @param checkSaveOrUpdateSupport 为 true 时在目标连接上按实际方言核对 UPSERT 能力后再 save
+	 * @return
+	 */
+	private Serializable saveBySharding(final SqlToyContext sqlToyContext, final Serializable entity,
+			final ShardingModel shardingModel, final boolean checkSaveOrUpdateSupport) {
 		try {
 			SqlExecuteStat.start(BeanUtil.getEntityClass(entity.getClass()).getName(), OperateDetailType.save,
 					entity.getClass(), sqlToyContext.isDebug());
-			final ShardingModel shardingModel = ShardingUtils.getSharding(sqlToyContext, entity, true, dataSource);
 			Serializable result = (Serializable) inConnection(sqlToyContext, shardingModel.getDataSource(),
-					(conn, profile) -> getDialectSqlWrapper(profile.getDbType()).save(sqlToyContext, entity, conn,
-							profile, shardingModel.getTableName()));
+					(conn, profile) -> {
+						Dialect dialect = getDialectSqlWrapper(profile.getDbType());
+						if (checkSaveOrUpdateSupport && !dialect.supportsSaveOrUpdate()) {
+							throw new UnsupportedOperationException("当前数据库方言[" + profile.getDialect()
+									+ "]不支持 saveOrUpdate(UPSERT);主键为空时不会回退为 save,请改用 save 或显式 SQL!");
+						}
+						if (checkSaveOrUpdateSupport) {
+							logger.debug(
+									"the primary key field value is null, so saveOrUpdate falls back to save operation!");
+						}
+						return dialect.save(sqlToyContext, entity, conn, profile, shardingModel.getTableName());
+					});
 			SqlExecuteStat.debug("execution result", "single object save returned primary key:{}", result);
 			return result;
 		} catch (Exception e) {

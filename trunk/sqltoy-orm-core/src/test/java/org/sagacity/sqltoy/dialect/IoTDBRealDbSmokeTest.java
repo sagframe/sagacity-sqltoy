@@ -15,11 +15,16 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import javax.sql.DataSource;
+
 import org.apache.iotdb.jdbc.IoTDBDataSource;
+import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -27,17 +32,22 @@ import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.config.annotation.Column;
 import org.sagacity.sqltoy.config.annotation.Entity;
 import org.sagacity.sqltoy.config.annotation.Id;
+import org.sagacity.sqltoy.config.annotation.Sharding;
+import org.sagacity.sqltoy.config.annotation.Strategy;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.config.model.ShardingDBModel;
 import org.sagacity.sqltoy.dao.LightDao;
 import org.sagacity.sqltoy.dao.impl.DefaultLightDaoImpl;
 import org.sagacity.sqltoy.dialect.impl.IoTDBDialect;
 import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.integration.impl.SimpleConnectionFactory;
 import org.sagacity.sqltoy.model.DBProfile;
+import org.sagacity.sqltoy.model.IgnoreCaseLinkedMap;
 import org.sagacity.sqltoy.model.LockMode;
 import org.sagacity.sqltoy.model.Page;
 import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.model.QueryResult;
+import org.sagacity.sqltoy.plugins.sharding.ShardingStrategy;
 import org.sagacity.sqltoy.utils.DBTransUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -49,7 +59,7 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
  * 3. 实体 saveAll 经 JDBC 批写落库;
  * 4. 读操作请求锁时忽略 LockMode,不拼出 IoTDB 不支持的 for update。
  * 5. 实体 save/saveAll/load/loadAll(时间+设备复合主键、同毫秒多设备、毫秒精度);
- * 6. 事务入口 DBTransUtils 与 saveOrUpdate 在回调和写入前拒绝;
+ * 6. 事务入口 DBTransUtils 与 saveOrUpdate(含分库目标为 IoTDB)在回调和写入前拒绝;
  * 7. 公共分页路径及 executeSql 原始 DDL/DML。
  *
  * 连接配置从 target/iotdb-probe.properties 读取(不入库),文件不存在时整类跳过:
@@ -133,6 +143,48 @@ public class IoTDBRealDbSmokeTest {
 
 		public void setHumidity(Double humidity) {
 			this.humidity = humidity;
+		}
+	}
+
+	@Entity(tableName = "sqltoy_iotdb_probe")
+	@Sharding(db = @Strategy(name = "routeToIotdbByShard", fields = { "time" }))
+	public static class ShardedProbeVO extends ProbeVO {
+		private static final long serialVersionUID = 1L;
+	}
+
+	/**
+	 * 分库场景测试策略:不论决策字段值,固定路由到传入的 IoTDB 数据源。
+	 */
+	public static class RouteToIoTDBShardingStrategy implements ShardingStrategy {
+		private final DataSource target;
+
+		private final AtomicInteger routeCalls = new AtomicInteger();
+
+		public RouteToIoTDBShardingStrategy(DataSource target) {
+			this.target = target;
+		}
+
+		@Override
+		public String getShardingTable(SqlToyContext sqlToyContext, Class entityClass, String baseTableName,
+				String decisionType, IgnoreCaseLinkedMap<String, Object> paramsMap) {
+			return null;
+		}
+
+		@Override
+		public ShardingDBModel getShardingDB(SqlToyContext sqlToyContext, Class entityClass, String tableOrSql,
+				String decisionType, IgnoreCaseLinkedMap<String, Object> paramsMap) {
+			routeCalls.incrementAndGet();
+			ShardingDBModel model = new ShardingDBModel();
+			model.setDataSource(target);
+			return model;
+		}
+
+		@Override
+		public void initialize() {
+		}
+
+		public int getRouteCalls() {
+			return routeCalls.get();
 		}
 	}
 
@@ -440,6 +492,46 @@ public class IoTDBRealDbSmokeTest {
 		assertEquals(0L, ((Number) querySingle(
 				"select count(1) from sqltoy_iotdb_probe where temperature = 91.0")).longValue(),
 				"缺项主键 saveOrUpdate 不应写入");
+	}
+
+	@Test
+	public void shardedSaveOrUpdateChecksTargetDialectBeforeFallback() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		JdbcDataSource h2 = new JdbcDataSource();
+		h2.setURL("jdbc:h2:mem:iotdb_shard_guard;DB_CLOSE_DELAY=-1");
+		h2.setUser("sa");
+		h2.setPassword("");
+		try (Connection h2Conn = h2.getConnection(); Statement st = h2Conn.createStatement()) {
+			st.execute("drop table if exists sqltoy_iotdb_probe");
+			st.execute("create table sqltoy_iotdb_probe (time timestamp, device_id varchar(32), model varchar(32),"
+					+ " temperature float, humidity double)");
+		}
+		Map<String, ShardingStrategy> strategies = new HashMap<>();
+		RouteToIoTDBShardingStrategy strategy = new RouteToIoTDBShardingStrategy(dataSource);
+		strategies.put("routeToIotdbByShard", strategy);
+		SqlToyContext shardContext = new SqlToyContext();
+		shardContext.setConnectionFactory(new SimpleConnectionFactory());
+		shardContext.setDefaultDataSource(h2);
+		shardContext.setShardingStrategys(strategies);
+		ShardedProbeVO vo = new ShardedProbeVO();
+		vo.setTime(Timestamp.valueOf("2026-03-02 00:00:01"));
+		vo.setDeviceId(null);
+		vo.setModel("shard");
+		vo.setTemperature(91.0f);
+		vo.setHumidity(910.0);
+		DataAccessException ex = assertThrows(DataAccessException.class,
+				() -> DialectFactory.getInstance().saveOrUpdate(shardContext, vo, null, h2));
+		assertTrue(ex.getMessage().contains("saveOrUpdate"), "分片目标方言判断后应拒绝:" + ex.getMessage());
+		assertEquals(1, strategy.getRouteCalls(), "方言判断与执行应复用同一次分片路由");
+		assertEquals(0L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where temperature = 91.0")).longValue(),
+				"默认 H2 + 实际分片 IoTDB 时不应回退写入 IoTDB");
+		try (Connection h2Conn = h2.getConnection(); Statement st = h2Conn.createStatement();
+				ResultSet rs = st.executeQuery(
+						"select count(*) from sqltoy_iotdb_probe where temperature = 91.0")) {
+			rs.next();
+			assertEquals(0L, rs.getLong(1), "默认 H2 数据源也不应被写入");
+		}
 	}
 
 	@Test
