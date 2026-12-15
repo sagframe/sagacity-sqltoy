@@ -54,6 +54,7 @@ import org.sagacity.sqltoy.dialect.impl.H2Dialect;
 import org.sagacity.sqltoy.dialect.impl.HanaDialect;
 import org.sagacity.sqltoy.dialect.impl.HighgoDialect;
 import org.sagacity.sqltoy.dialect.impl.ImpalaDialect;
+import org.sagacity.sqltoy.dialect.impl.IoTDBDialect;
 import org.sagacity.sqltoy.dialect.impl.KingbaseDialect;
 import org.sagacity.sqltoy.dialect.impl.MogDBDialect;
 import org.sagacity.sqltoy.dialect.impl.MySqlDialect;
@@ -280,6 +281,11 @@ public class DialectFactory {
 			// tdengine
 			case DBType.TDENGINE: {
 				dialectSqlWrapper = new TDengineDialect();
+				break;
+			}
+			// update 2026-12-15 Apache IoTDB 2.0 表模型方言
+			case DBType.IOTDB: {
+				dialectSqlWrapper = new IoTDBDialect();
 				break;
 			}
 			// SAP HANA 2.0(2026-9-11增加,语法近oracle:merge into/sequence nextval/dummy虚表,
@@ -2429,8 +2435,11 @@ public class DialectFactory {
 						Object[] paramsValue = prepared.queryParam.getParamsValue();
 						// 打印sql
 						SqlExecuteStat.showSql("execute query", lastSql, paramsValue);
-						PreparedStatement pst = conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY,
-								ResultSet.CONCUR_READ_ONLY);
+						// update 2026-12-15 IoTDB JDBC 仅实现 prepareStatement(String),其余重载直接抛
+						// "Does not support prepareStatement"
+						PreparedStatement pst = (dbType == DBType.IOTDB) ? conn.prepareStatement(lastSql)
+								: conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY,
+										ResultSet.CONCUR_READ_ONLY);
 						if (extend.fetchSize != -1) {
 							pst.setFetchSize(extend.fetchSize);
 						} // mysql 有点特殊必须要设置为MIN_VALUE

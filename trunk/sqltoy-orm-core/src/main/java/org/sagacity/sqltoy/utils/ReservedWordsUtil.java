@@ -117,6 +117,10 @@ public class ReservedWordsUtil {
 				|| dbType == DBType.IMPALA || dbType == DBType.OCEANBASE) {
 			return sql.replace("[", "`").replace("]", "`");
 		}
+		// update 2026-12-15 IoTDB 标识符用双引号(官方 Identifier 规范:特殊字符须双引号包裹)
+		if (dbType == DBType.IOTDB) {
+			return sql.replace("[", "\"").replace("]", "\"");
+		}
 		// update 2026-9-14
 		// 补KINGBASE(KingbaseES基于PG,标识符用双引号):原形态落入末尾else被剔除括号,保留字字段(如[desc])会变成裸标识符导致语法错误
 		if (dbType == DBType.ORACLE || dbType == DBType.POSTGRESQL || dbType == DBType.POSTGRESQL14
@@ -158,6 +162,10 @@ public class ReservedWordsUtil {
 				|| dbType == DBType.DORIS || dbType == DBType.STARROCKS || dbType == DBType.CLICKHOUSE
 				|| dbType == DBType.IMPALA || dbType == DBType.OCEANBASE) {
 			return "`".concat(column).concat("`");
+		}
+		// update 2026-12-15 IoTDB 标识符引号族:双引号
+		if (dbType == DBType.IOTDB) {
+			return "\"".concat(column).concat("\"");
 		}
 		if (dbType == DBType.H2) {
 			return "\"".concat(column).concat("\"");
@@ -204,7 +212,8 @@ public class ReservedWordsUtil {
 					|| dbType == DBType.DB2 || dbType == DBType.KINGBASE || dbType == DBType.GAUSSDB
 					|| dbType == DBType.MOGDB || dbType == DBType.OPENGAUSS || dbType == DBType.VASTBASE
 					|| dbType == DBType.DM || dbType == DBType.ORACLE11 || dbType == DBType.STARDB
-					|| dbType == DBType.OSCAR || dbType == DBType.HANA || dbType == DBType.HIGHGO) {
+					|| dbType == DBType.OSCAR || dbType == DBType.HANA || dbType == DBType.HIGHGO
+					|| dbType == DBType.IOTDB) {
 				sqlBuff.append("\"").append(keyWord).append("\"");
 			} else if (dbType == DBType.SQLSERVER || dbType == DBType.SQLITE) {
 				sqlBuff.append("[").append(keyWord).append("]");

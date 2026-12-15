@@ -2347,8 +2347,12 @@ public class SqlUtil {
 			final Integer queryTimeout) throws Exception {
 		ResultSet rs = null;
 		PreparedStatement pst = null;
+		Integer dbType = profile.getDbType();
 		try {
-			pst = conn.prepareStatement(queryStr, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+			// update 2026-12-15 IoTDB JDBC 仅实现 prepareStatement(String),其余重载直接抛
+			// "Does not support prepareStatement"
+			pst = (dbType == DBType.IOTDB) ? conn.prepareStatement(queryStr)
+					: conn.prepareStatement(queryStr, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
 			if (fetchSize > 0) {
 				pst.setFetchSize(fetchSize);
 			}
@@ -2368,7 +2372,6 @@ public class SqlUtil {
 			closeQuietly(pst);
 			throw e;
 		}
-		Integer dbType = profile.getDbType();
 		List result = (List) preparedStatementProcess(null, pst, rs, new PreparedStatementResultHandler() {
 			@Override
 			public void execute(Object obj, PreparedStatement pst, ResultSet rs) throws Exception {
@@ -2657,19 +2660,23 @@ public class SqlUtil {
 						pst.addBatch();
 						if ((meter % realBatchSize) == 0) {
 							int[] updateRows = pst.executeBatch();
-							updateCount = updateCount + sumBatchUpdateCounts(updateRows);
+							updateCount = updateCount + sumBatchUpdateCounts(updateRows, profile);
 							pst.clearBatch();
 						}
 					} // 单条执行
 					else {
-						updateCount = pst.executeUpdate();
+						int update = pst.executeUpdate();
+						// update 2026-12-15 IoTDB JDBC executeUpdate 成功时恒返回0(不回传影响行数),
+						// 单行批量入口(saveAll 只1条时走此路径)按1行计
+						updateCount = (profile != null && profile.getDbType() == DBType.IOTDB && update == 0) ? 1
+								: update;
 					}
 				}
 			}
 			// 集合尾部为null的行不会进入循环体内的批次执行判断，未执行的尾部批次需在循环外补齐执行
 			if (useBatch && (meter % realBatchSize) != 0) {
 				int[] updateRows = pst.executeBatch();
-				updateCount = updateCount + sumBatchUpdateCounts(updateRows);
+				updateCount = updateCount + sumBatchUpdateCounts(updateRows, profile);
 				pst.clearBatch();
 			}
 		} catch (Exception e) {
@@ -2715,6 +2722,23 @@ public class SqlUtil {
 			}
 		}
 		return total;
+	}
+
+	/**
+	 * update 2026-12-15 统计批量执行影响行数(IoTDB 专用口径):
+	 * IoTDB JDBC executeBatch 返回的是 TSStatusCode(成功为 200,重定向建议为其它正数)而非
+	 * 每条语句影响行数,框架每次 addBatch 绑定一行,成功时数组长度即批内行数;若不纠正会
+	 * 把 200 当行数累计(saveAll 返回 200*行数)
+	 *
+	 * @param updateRows executeBatch 返回数组
+	 * @param profile    连接档案
+	 * @return 影响行数
+	 */
+	static long sumBatchUpdateCounts(int[] updateRows, DBProfile profile) {
+		if (profile != null && profile.getDbType() == DBType.IOTDB) {
+			return updateRows.length;
+		}
+		return sumBatchUpdateCounts(updateRows);
 	}
 
 	/**
@@ -3883,6 +3907,11 @@ public class SqlUtil {
 		if (createSqlTimeFields.contains(fieldMeta.getFieldName()) && (fieldType == java.sql.Types.DATE
 				|| fieldType == java.sql.Types.TIME || fieldType == java.sql.Types.TIME_WITH_TIMEZONE
 				|| fieldType == java.sql.Types.TIMESTAMP || fieldType == java.sql.Types.TIMESTAMP_WITH_TIMEZONE)) {
+			// update 2026-12-15 IoTDB 2.0.12 实测仅支持 now(),不支持 current_timestamp/
+			// current_date/current_time 关键字
+			if (dbType == DBType.IOTDB) {
+				return "now()";
+			}
 			// 只支持now
 			if (dbType == DBType.CLICKHOUSE) {
 				return "now()";

@@ -50,6 +50,7 @@
 		<hana.version>2.30.12</hana.version>
 		<kingbase.version>9.0.1</kingbase.version>
 		<oceanbase.version>2.4.19</oceanbase.version>
+		<iotdb.version>2.0.12</iotdb.version>
 	</properties>
 	<licenses>
 		<license>
@@ -340,6 +341,14 @@
 			<groupId>com.oceanbase</groupId>
 			<artifactId>oceanbase-client</artifactId>
 			<version>${oceanbase.version}</version>
+			<scope>test</scope>
+			<optional>true</optional>
+		</dependency>
+		<!-- 20261215 IoTDB 2.0 表模型真实库探针测试驱动(test scope,不进入发布产物;不需要可移除) -->
+		<dependency>
+			<groupId>org.apache.iotdb</groupId>
+			<artifactId>iotdb-jdbc</artifactId>
+			<version>${iotdb.version}</version>
 			<scope>test</scope>
 			<optional>true</optional>
 		</dependency>

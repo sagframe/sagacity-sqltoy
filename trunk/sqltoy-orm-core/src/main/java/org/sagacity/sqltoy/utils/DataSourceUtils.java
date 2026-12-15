@@ -122,6 +122,8 @@ public class DataSourceUtils {
 		public final static String KINGBASE = "kingbase";
 		public final static String IMPALA = "impala";
 		public final static String TDENGINE = "tdengine";
+		// update 2026-12-15 IoTDB 2.0 表模型(JDBC URL 必须携带 sql_dialect=table)
+		public final static String IOTDB = "iotdb";
 
 		// h2
 		public final static String H2 = "h2";
@@ -195,6 +197,8 @@ public class DataSourceUtils {
 		// SAP HANA 2.0
 		public final static int HANA = 230;
 		public final static int HIGHGO = 240;
+		// Apache IoTDB 2.0 表模型
+		public final static int IOTDB = 250;
 	}
 
 	static {
@@ -238,6 +242,7 @@ public class DataSourceUtils {
 		// 2020-6-7 启动增加对tidb的支持
 		DBNameTypeMap.put(Dialect.TIDB, DBType.TIDB);
 		DBNameTypeMap.put(Dialect.TDENGINE, DBType.TDENGINE);
+		DBNameTypeMap.put(Dialect.IOTDB, DBType.IOTDB);
 		DBNameTypeMap.put(Dialect.IMPALA, DBType.IMPALA);
 
 		// 20220829 增加对h2的支持
@@ -329,6 +334,9 @@ public class DataSourceUtils {
 		case DBType.TDENGINE: {
 			return Dialect.TDENGINE;
 		}
+		case DBType.IOTDB: {
+			return Dialect.IOTDB;
+		}
 		case DBType.H2: {
 			return Dialect.H2;
 		}
@@ -419,8 +427,14 @@ public class DataSourceUtils {
 				// 剔除空白
 				dbDialect = productName.replaceAll("\\s+", "");
 			}
+			// update 2026-12-15 IoTDB 表模型:树模型与表模型共用 jdbc:iotdb: 且产品名相同,
+			// 仅当 JDBC URL 带 sql_dialect=table 时才自动命中表模型方言;树模型或无法确认模式时
+			// 保持未识别,避免把表模型方言(分页/写入边界)误套到树模型;可通过 dialectMap 或显式 dialect 指定
+			if (Dialect.IOTDB.equals(urlDialect)) {
+				dilectName = Dialect.IOTDB;
+			}
 			// oracle
-			if (StringUtil.indexOfIgnoreCase(dbDialect, Dialect.ORACLE) != -1) {
+			else if (StringUtil.indexOfIgnoreCase(dbDialect, Dialect.ORACLE) != -1) {
 				dilectName = Dialect.ORACLE;
 			} // mysql以及mysql的分支数据库
 			else if (StringUtil.indexOfIgnoreCase(dbDialect, Dialect.MYSQL) != -1
@@ -611,6 +625,10 @@ public class DataSourceUtils {
 				int schemaEnd = jdbcUrl.indexOf(':', 5);
 				if (schemaEnd > 5) {
 					String schema = jdbcUrl.substring(5, schemaEnd).toLowerCase(Locale.ROOT);
+					// update 2026-12-15 IoTDB:表模型要求 URL 带 sql_dialect=table,未带参数不自动识别
+					if ("iotdb".equals(schema)) {
+						return isIoTDBTableMode(jdbcUrl) ? Dialect.IOTDB : null;
+					}
 					String dialect = URL_SCHEMA_DIALECT.get(schema);
 					if (dialect != null) {
 						return dialect;
@@ -627,6 +645,26 @@ public class DataSourceUtils {
 			// 部分驱动或连接代理场景获取url失败,回退产品名探测
 		}
 		return null;
+	}
+
+	/**
+	 * update 2026-12-15 判断 IoTDB JDBC URL 是否显式声明表模型(sql_dialect=table):
+	 * 树模型与表模型共用 jdbc:iotdb: 协议,仅表模型有完整的表/列语义可供 ORM 方言使用;
+	 * 按 URL 查询参数完整匹配参数名与值,避免把 sql_dialect=tableX 或其它参数值误判为表模型
+	 *
+	 * @param jdbcUrl JDBC URL
+	 * @return true 表示表模型
+	 */
+	private static boolean isIoTDBTableMode(String jdbcUrl) {
+		String lowerUrl = jdbcUrl.toLowerCase(Locale.ROOT);
+		int index = lowerUrl.indexOf("sql_dialect=table");
+		if (index < 0) {
+			return false;
+		}
+		int end = index + "sql_dialect=table".length();
+		boolean before = index == 0 || lowerUrl.charAt(index - 1) == '?' || lowerUrl.charAt(index - 1) == '&';
+		boolean after = end == lowerUrl.length() || lowerUrl.charAt(end) == '&' || lowerUrl.charAt(end) == '#';
+		return before && after;
 	}
 
 	/**
@@ -874,6 +912,8 @@ public class DataSourceUtils {
 			return DBType.IMPALA;
 		} else if (dbDialect.equals(Dialect.TDENGINE)) {
 			return DBType.TDENGINE;
+		} else if (dbDialect.equals(Dialect.IOTDB)) {
+			return DBType.IOTDB;
 		} else if (dbDialect.equals(Dialect.KINGBASE)) {
 			return DBType.KINGBASE;
 		} else if (dbDialect.equals(Dialect.ES)) {
