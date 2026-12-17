@@ -61,14 +61,14 @@ QQ group: **531812227** (Chinese, real-time chat). English questions are welcome
 
 ## 📦 Compatibility & Installation
 
-Latest release: **6.0.18**
+Latest release: **6.0.20**
 
 | Item | Requirement |
 | --- | --- |
 | JDK | **17+** for the 6.0 line; **Java 21+** for the Quarkus extension; JDK 8 projects use `5.6.100.jre8` (the JDK 8 build, core synced with 6.0.14) |
 | Spring Boot | 3.x / 4.x — auto-configuration through `sagacity-sqltoy-spring-starter` |
 | Traditional Spring | `sagacity-sqltoy-spring` (XML or Java config), no Boot required |
-| Quarkus | **Quarkus 4.0.1 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.2; Quarkus 3.x LTS is not adapted) |
+| Quarkus | **Quarkus 4.0.2 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.4; Quarkus 3.x LTS is not adapted) |
 | Solon | `sagacity-sqltoy-solon-plugin` |
 | Build tool | Maven 3.6+ or Gradle |
 | Database | Any JDBC database — 25 dialects built in (see [Supported Databases](#supported-databases)) |
@@ -83,7 +83,7 @@ Maven:
 	<!-- traditional Spring project <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- plain sqltoy only <artifactId>sagacity-sqltoy</artifactId> -->
 	<!-- JDK 8: use 5.6.100.jre8 (JDK 8 build, core synced with 6.0.14; works with the quickvo-maven-plugin) -->
-	<version>6.0.18</version>
+	<version>6.0.20</version>
 </dependency>
 ```
 
@@ -91,31 +91,34 @@ Gradle:
 
 ```groovy
 // Groovy DSL
-implementation 'com.sagframe:sagacity-sqltoy-spring-starter:6.0.18'
+implementation 'com.sagframe:sagacity-sqltoy-spring-starter:6.0.20'
 // Kotlin DSL
-implementation("com.sagframe:sagacity-sqltoy-spring-starter:6.0.18")
+implementation("com.sagframe:sagacity-sqltoy-spring-starter:6.0.20")
 ```
 
 Swap the artifactId for the framework you use: `sagacity-sqltoy-solon-plugin` (Solon), `sagacity-sqltoy-spring` (traditional Spring), `sagacity-sqltoy` (plain Java, no framework).
 
-For Quarkus, use the official extension on its own version line (Quarkus 4.0.1 / Java 21+; apps depend on the runtime artifact only — deployment is resolved automatically by the Quarkus build toolchain):
+For Quarkus, use the official extension on its own version line (Quarkus 4.0.2 / Java 21+; apps depend on the runtime artifact only — deployment is resolved automatically by the Quarkus build toolchain):
 
 ```xml
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-quarkus</artifactId>
-	<version>1.0.2</version>
+	<version>1.0.4</version>
 </dependency>
 ```
 
 > [!NOTE]
 > For the changes when upgrading from 5.6.x to 6.0.x (the `parallQuery→parallelQuery` rename, the changed `DBProfile` signature of the connection callback, package structure adjustments, etc.), see the [6.0 Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/en/introduction/upgrade_6.0).
 
+> [!IMPORTANT]
+> **Latest — 6.0.19 / 6.0.20 (upgrade attention)**: combines 6.0.19 (published 2026-12-14) and 6.0.20. Highlights: date-function parameter typing verified across real-DB matrices for the PG family (openGauss/GaussDB/Vastbase/HighGo/Kingbase), DB2 and DM; custom count SQL unified through dialect function adaptation; Oracle native identity (12c+) key retrieval; fixes for `instr/charindex/locate(?,?)` positional silent mis-binding, DM `dateadd` integer division, union-all-count grouped-branch totals, and tenant-filter bypass via subqueries (security-grade); Spring Redis distributed-ID hot-path optimization. **Behavior changes**: SQL Server floor raised to **2016+** (second/millisecond differences return Long); XML `<count-sql>` + `QueryExecutor.countSql()` coexistence now throws; tenant SQL with `UNION/INTERSECT/EXCEPT/MINUS` now throws; invalid cache-arg aliases fail loudly; Oracle/DM date parameters require `Date/Timestamp` or explicit `to_date`. Quarkus extension **1.0.4** (baseline 4.0.2, mongo driver 5.17.0 four-artifact alignment). See the [combined 6.0.19/6.0.20 announcement](announce-6.0.19-6.0.20.en.md) (the [Chinese original](announce-6.0.19-6.0.20.md) has the full item-by-item detail).
+
 > [!TIP]
 > **Introduced in 6.0.15**: [`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/en/introduction/db_migration) — ignore entity-configured schema for cross-database deployments and multi-tenant per-connection schema switching; [`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/en/primarykey/distribute_id_namespace) — namespace the distributed-ID counter keys to isolate same-named tables when apps/databases share one Redis. Off/empty by default; zero upgrade actions.
 
 > [!TIP]
-> **Latest — 6.0.18**: a **`processSql` structural cache** (on by default: the pruning/parameter-extraction result is cached per expanded SQL + presence signature + dialect, live values are rebound on every hit); a fix for the **comment-stripping regression from 6.0.8** (`#[...]` segments containing `@loop` with `[:ids[i]]` closed early, so comments after the segment — and a trailing `--` that swallowed pagination's `limit` — leaked into the SQL sent to the database); and **`@include` now re-expands per query dialect** instead of freezing the first dialect's fragment. No API or breaking change. See the [6.0.18 release note](announce-6.0.18.en.md).
+> **6.0.18**: a **`processSql` structural cache** (on by default: the pruning/parameter-extraction result is cached per expanded SQL + presence signature + dialect, live values are rebound on every hit); a fix for the **comment-stripping regression from 6.0.8** (`#[...]` segments containing `@loop` with `[:ids[i]]` closed early, so comments after the segment — and a trailing `--` that swallowed pagination's `limit` — leaked into the SQL sent to the database); and **`@include` now re-expands per query dialect** instead of freezing the first dialect's fragment. No API or breaking change. See the [6.0.18 release note](announce-6.0.18.en.md).
 
 > [!IMPORTANT]
 > **6.0.17 correctness hardening (upgrade attention)**: `@if` evaluation failures, `cache-arg` cache-miss/matching errors, translate-cache fetch failures, and hot-path calculation/column-slicing failures now **fail fast by default** (throwing exceptions) instead of silently falling back (`cache-arg` offers an optional `tighten` mode; translate cache offers an optional `warn` soft-fail). Mixing `&&`/`||` in `@if` has no fallback switch — verify by actually executing the affected SQL when upgrading. Also new: the **official Quarkus extension** and a **cache-arg inverted index for exact matching** (order-of-magnitude faster large-dictionary queries). See the [combined 6.0.16/6.0.17 announcement](announce-6.0.16-6.0.17.en.md) (the [Chinese original](announce-6.0.16-6.0.17.md) has the full item-by-item detail).
