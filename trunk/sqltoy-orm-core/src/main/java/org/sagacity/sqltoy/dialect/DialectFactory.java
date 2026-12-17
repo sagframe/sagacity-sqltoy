@@ -72,6 +72,7 @@ import org.sagacity.sqltoy.dialect.impl.VastbaseDialect;
 import org.sagacity.sqltoy.dialect.utils.ClickHouseDialectUtils;
 import org.sagacity.sqltoy.dialect.utils.DefaultDialectUtils;
 import org.sagacity.sqltoy.dialect.utils.DialectUtils;
+import org.sagacity.sqltoy.dialect.utils.CountSqlUtils;
 import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.model.ColumnMeta;
 import org.sagacity.sqltoy.model.DBProfile;
@@ -1537,10 +1538,9 @@ public class DialectFactory {
 				String countPart = dbType.equals(DBType.ES) ? " count(*) " : " count(1) ";
 				for (int i = 0; i < unionSqlSize; i++) {
 					String branch = unionSqls.get(i);
-					// distinct分支的行数≠count(1) from分支表(违反选配契约),该分支回退为整体包裹计数,
-					// 其余分支仍走from裁剪的最优count;distinct判定在掩码串上进行,规避字面量干扰
-					if (StringUtil.matches(SqlConfigParseUtils.maskLiterals(branch, backslashEscape).trim(),
-							DialectUtils.DISTINCT_PATTERN)) {
+					// distinct/group by/having/limit/聚合/集合返回函数等分支的行数不由 FROM 行数决定,
+					// 该分支回退为整体包裹计数;其余简单分支仍走 from 裁剪的最优 count。
+					if (!CountSqlUtils.isBranchCountOptimizable(branch, backslashEscape)) {
 						countSql.append(" select ").append(countPart).append(" row_count from (").append(branch)
 								.append(") sag_union_count_").append(i).append(" ");
 					} else {

@@ -121,6 +121,23 @@ public class SqlConfigParseUtils {
 	public final static String BLANK_START_REGEX = "(?i)^\\@blank\\s*\\(\\s*\\?\\s*\\)";
 	public final static Pattern BLANK_PATTERN = Pattern.compile(BLANK_REGEX);
 	public final static Pattern BLANK_START_PATTERN = Pattern.compile(BLANK_START_REGEX);
+	/** 命名参数 SQL 中 @blank(:name) 形态,用于判断是否可走结构缓存 */
+	private final static Pattern NAMED_BLANK_PATTERN = Pattern.compile("(?i)\\@blank\\s*\\(\\s*\\:");
+	/** @if/@elseif/@else 依赖具体值,不可仅按 presence 缓存结构 */
+	private final static Pattern IF_LOGIC_EXCLUDE_PATTERN = Pattern.compile("(?i)\\@(if|elseif|else)\\b");
+	/** @loop 常把元素内联进 SQL,同 size 异值会错命中;一律不走结构缓存 */
+	private final static Pattern LOOP_EXCLUDE_PATTERN = Pattern.compile("(?i)\\@(?:secure-)?loop(?:-full)?\\b");
+	/**
+	 * {@code #[… is :x]} / {@code is not :x} 的裁剪语义与普通 presence 二分不一致(null 保留、空集合剔除;
+	 * Boolean 保留、其它 PRESENT 剔除)。保守策略:一律不走结构缓存,避免同签名错命中。
+	 */
+	private final static Pattern IS_PREDICATE_EXCLUDE_PATTERN = Pattern.compile("(?i)\\bis\\s+(not\\s+)?:");
+	/**
+	 * 带下标的命名参数(如 {@code :ids[0]})可能由调用方按基名传值:presence 签名只记录基名参数是否为空,
+	 * 但结构裁剪还取决于元素是否为 null/空;保守策略:含此类参数的 SQL 整句不走结构缓存,避免同签名错命中。
+	 */
+	private final static Pattern INDEXED_NAMED_PARAM_PATTERN = Pattern.compile(
+			":[a-zA-Z\\u4e00-\\u9fa5][a-zA-Z0-9_\\u4e00-\\u9fa5]*(\\.[\\w\\u4e00-\\u9fa5]+)*\\s*\\[\\s*\\d+\\s*\\]");
 	public final static String VALUE_REGEX = "(?i)\\@value\\s*\\(\\s*(\\?|null)\\s*\\)";
 	public final static Pattern VALUE_PATTERN = Pattern.compile(VALUE_REGEX);
 	// update 2026-10-15 @joinFields 宏名定位:与@value同位置处理(命名参数已转成?之后),
@@ -174,8 +191,15 @@ public class SqlConfigParseUtils {
 	public final static Pattern UPDATE_SET_PATTERN = Pattern.compile("(?i)\\Wset\\s*$");
 
 	// update 2026-11-11 括号组内悬挂and/or清理(预编译复用,原每轮replaceAll隐式编译)
-	private final static Pattern DANGLING_CONNECTOR_LEFT = Pattern.compile("(?i)\\(\\s*(and|or)\\b");
-	private final static Pattern DANGLING_CONNECTOR_RIGHT = Pattern.compile("(?i)\\b(and|or)\\s*\\)");
+	// update 2026-12-05 词边界显式用Unicode字符类(与isWordChar同口径):Java正则默认\b的词字符口径随JDK变化
+	// (JDK17按Unicode判词字符,JDK21起默认ASCII,17/21/25实测;加UNICODE_CHARACTER_CLASS才恒为Unicode),
+	// JDK21+下与isWordChar的Unicode判定不一致,清理全局执行时字符串字面量内CJK紧邻的"(and中)"会被误清,
+	// 故改用显式Unicode字符类锁定口径,跨JDK稳定
+	private final static String WORD_CHAR = "[_\\p{L}\\p{Nd}]";
+	private final static Pattern DANGLING_CONNECTOR_LEFT = Pattern
+			.compile("(?i)\\(\\s*(and|or)(?!" + WORD_CHAR + ")");
+	private final static Pattern DANGLING_CONNECTOR_RIGHT = Pattern
+			.compile("(?i)(?<!" + WORD_CHAR + ")(and|or)\\s*\\)");
 	// update 2026-11-11 大小写不敏感的起始匹配版本:WHERE_CLOSE_PATTERN需先toLowerCase整串再匹配,
 	// 多条件动态sql会对整个尾部反复做小写拷贝
 	private final static Pattern WHERE_CLOSE_START_PATTERN = Pattern
@@ -335,9 +359,27 @@ public class SqlConfigParseUtils {
 		SqlToyResult sqlToyResult = new SqlToyResult();
 		// 是否:paramName 形式的参数模式
 		boolean isNamedArgs = StringUtil.matches(queryStr, SqlToyConstants.SQL_NAMED_PATTERN);
+		// 反斜杠转义约定影响字面量掩码与命名参数提取(processNamedParamsQuery),是结构段输入之一。
+		// dialect为null/UNDEFINE时该约定取自运行上下文(全局开关/线程档案/线程DBType),必须参与结构键,
+		// 否则同一SQL在mysql系与标准SQL上下文切换时会错命中(见ProcessSqlStructureCache)。
+		int dbType = resolveDbType(dialect);
+		boolean backslashEscape = isBackslashEscapeDialect(dbType);
 		SqlParamsModel sqlParam;
 		// 将sql中的问号临时先替换成特殊字符
 		String questionMark = "#sqltoy_qsmark_placeholder#";
+		boolean structureCacheable = isNamedArgs && isStructureCacheable(queryStr);
+		String structureCacheKey = null;
+		if (structureCacheable && ProcessSqlStructureCache.isEnabled()) {
+			structureCacheKey = buildStructureCacheKey(queryStr, paramsNamed, paramsValue, dialect, backslashEscape);
+			ProcessSqlStructureCache.Entry cached = ProcessSqlStructureCache.get(structureCacheKey);
+			if (cached != null) {
+				sqlToyResult = cached.toResult(paramsNamed, paramsValue);
+				applyValueSensitivePhases(sqlToyResult, dialect, dbType);
+				restoreQuestionMarks(sqlToyResult, isNamedArgs, questionMark);
+				return sqlToyResult;
+			}
+		}
+		List<String> structureParamNames = null;
 		if (isNamedArgs) {
 			// update 2026-9-8 单字符?的字面量替换与正则replaceAll语义等价,免每次编译Pattern
 			String sql = queryStr.replace(ARG_NAME, questionMark);
@@ -360,11 +402,10 @@ public class SqlConfigParseUtils {
 					}
 				}
 			}
-			sqlParam = processNamedParamsQuery(sql, isBackslashEscapeDialect(resolveDbType(dialect)));
+			sqlParam = processNamedParamsQuery(sql, backslashEscape);
 		} else {
 			// 将sql中的??符号替换成特殊字符,?? 符号在json场景下有特殊含义
 			String sql = queryStr.replace(ARG_DBL_NAME, DBL_QUESTMARK);
-			boolean backslashEscape = isBackslashEscapeDialect(resolveDbType(dialect));
 			// 字面量内的?替换为占位符(参数位的?保留),规避字面量?干扰#[]/in(?)/null替换等阶段的参数对位
 			sql = escapeQuestionMarkInLiterals(sql, backslashEscape);
 			int paramCnt = countArgMarks(sql);
@@ -377,38 +418,95 @@ public class SqlConfigParseUtils {
 		sqlToyResult.setSql(sqlParam.getSql());
 		// 参数和参数值进行匹配
 		sqlToyResult.setParamsValue(matchNamedParam(sqlParam.getParamsName(), paramsNamed, paramsValue));
+		if (structureCacheKey != null && sqlParam.getParamsName() != null) {
+			structureParamNames = new ArrayList<String>(Arrays.asList(sqlParam.getParamsName()));
+		}
 		// 剔除查询条件为null的sql语句和对应的参数
-		processNullConditions(sqlToyResult);
+		processNullConditions(sqlToyResult, structureParamNames);
 		// 替换@blank(?)为空白,增强sql组织能力
-		processBlank(sqlToyResult);
-		// 检查 like 对应参数部分，如果参数中不存在%符合则自动两边增加%(同时转义_和%等特殊字符)
+		processBlank(sqlToyResult, structureParamNames);
+		if (structureCacheKey != null && structureParamNames != null) {
+			ProcessSqlStructureCache.put(structureCacheKey, new ProcessSqlStructureCache.Entry(sqlToyResult.getSql(),
+					structureParamNames.toArray(new String[structureParamNames.size()])));
+		}
+		applyValueSensitivePhases(sqlToyResult, dialect, dbType);
+		restoreQuestionMarks(sqlToyResult, isNamedArgs, questionMark);
+		return sqlToyResult;
+	}
+
+	/**
+	 * 值敏感段:like / @value / @joinFields / @split / in / null 替换。结构缓存命中后仍须每请求执行。
+	 */
+	private static void applyValueSensitivePhases(SqlToyResult sqlToyResult, String dialect, int dbType) {
+		if (dbType == DBType.POSTGRESQL || dbType == DBType.POSTGRESQL14 || dbType == DBType.KINGBASE
+				|| dbType == DBType.OPENGAUSS || dbType == DBType.HIGHGO || dbType == DBType.GAUSSDB
+				|| dbType == DBType.MOGDB || dbType == DBType.VASTBASE || dbType == DBType.STARDB
+				|| dbType == DBType.OSCAR) {
+			FunctionUtils.resolvePgDateArguments(sqlToyResult);
+		}
 		processLike(sqlToyResult, dialect);
-		// update 2024-12-12 将@value(?) 参数值中不含?的提前完成处理
 		processValue(sqlToyResult, dialect, true);
-		// update 2026-10-15 @joinFields
-		// 与@value同位置处理:必须在processSplit/processIn/replaceNull之前,
-		// 否则它占用的那个?会被这些环节误当作in参数或null参数处理,导致参数错位
 		processJoinFields(sqlToyResult, dialect);
 		processSplit(sqlToyResult);
-		// in 处理策略2012-7-10 进行了修改，提供参数preparedStatement.setObject()机制，并同时兼容
-		// 用具体数据替换 in (?)中问号的处理机制
 		processIn(sqlToyResult);
-		// 参数为null的处理策略(用null直接代替变量)
 		replaceNull(sqlToyResult, 0);
-		// update 2021-4-29 放在最后，避免参数值中存在?号
-		// 替换@value(?) 为参数对应的数值
 		processValue(sqlToyResult, dialect, false);
-		// 将特殊字符替换回问号
+	}
+
+	private static void restoreQuestionMarks(SqlToyResult sqlToyResult, boolean isNamedArgs, String questionMark) {
 		if (isNamedArgs) {
 			sqlToyResult.setSql(sqlToyResult.getSql().replace(questionMark, ARG_NAME));
 		} else {
-			// 将代表json中的?? 符号换回
 			sqlToyResult.setSql(sqlToyResult.getSql().replace(DBL_QUESTMARK, ARG_DBL_NAME));
-			// update 2026-9-8 恢复字面量内的?占位符,字面量内容保真(replaceAll改replace,
-			// 占位符为纯字面量,免每次编译Pattern)
 			sqlToyResult.setSql(sqlToyResult.getSql().replace(LITERAL_QSMARK_PLACEHOLDER, ARG_NAME));
 		}
-		return sqlToyResult;
+	}
+
+	private static boolean isStructureCacheable(String queryStr) {
+		if (StringUtil.isBlank(queryStr)) {
+			return false;
+		}
+		// update 2026-12-9 先做零正则资格判断:无 #[ 时仅 @blank(:name) 形态可进缓存。
+		// 静态命名参数SQL(无#[且无@blank)在此直接返回,避免每次白付3条排除正则(613字符实测约7us/次)。
+		// 注意:此处硬编码了当前两种可缓存触发形态(#[/@blank(:name)),后续新增触发标记须同步放开本门控
+		if (queryStr.indexOf(SQL_PSEUDO_START_MARK) == -1) {
+			if (queryStr.indexOf('@') == -1 || !NAMED_BLANK_PATTERN.matcher(queryStr).find()) {
+				return false;
+			}
+		}
+		if (queryStr.indexOf('[') != -1 && INDEXED_NAMED_PARAM_PATTERN.matcher(queryStr).find()) {
+			return false;
+		}
+		// @if/@loop 随具体值变结构; is/:param 与 presence 二分语义不一致——一律不缓存
+		if (IF_LOGIC_EXCLUDE_PATTERN.matcher(queryStr).find() || LOOP_EXCLUDE_PATTERN.matcher(queryStr).find()
+				|| IS_PREDICATE_EXCLUDE_PATTERN.matcher(queryStr).find()) {
+			return false;
+		}
+		return true;
+	}
+
+	private static String buildStructureCacheKey(String queryStr, String[] paramsNamed, Object[] paramsValue,
+			String dialect, boolean backslashEscape) {
+		// 可缓存子集已排除 @loop,无需再附 size;签名仅编码 presence + dialect + 反斜杠转义约定
+		String sig = ProcessSqlPresence.signature(paramsNamed, paramsValue, null, dialect);
+		return queryStr + '\u0001' + sig + '|' + (backslashEscape ? '1' : '0');
+	}
+
+	/**
+	 * update 2026-12-09 清理自定义countSql中的注释:自定义countSql不经过配置解析(parseSqlToyConfig),
+	 * 直接由prepareCountSql进入processSql;残留的行注释/块注释会干扰#[]、命名参数与占位符识别
+	 * (如末尾--吞掉后续内容、注释内?/:被误识别),故在挂载到SqlToyConfig.countSql前按方言清理一次。
+	 * 
+	 * @param countSql 自定义countSql,可为null/空白(原样返回)
+	 * @param dialect  当前查询方言,null/空按标准SQL反斜杠语义
+	 * @return 清理注释后的countSql
+	 */
+	public static String clearCountSql(String countSql, String dialect) {
+		if (StringUtil.isBlank(countSql)) {
+			return countSql;
+		}
+		int dbType = resolveDbType(dialect);
+		return SqlUtil.clearMark(countSql, isBackslashEscapeDialect(dbType), dbType);
 	}
 
 	/**
@@ -735,6 +833,10 @@ public class SqlConfigParseUtils {
 	 * @param sqlToyResult
 	 */
 	private static void processNullConditions(SqlToyResult sqlToyResult) {
+		processNullConditions(sqlToyResult, null);
+	}
+
+	private static void processNullConditions(SqlToyResult sqlToyResult, List<String> paramNamesList) {
 		String queryStr = sqlToyResult.getSql();
 		int pseudoMarkStart = queryStr.indexOf(SQL_PSEUDO_START_MARK);
 		if (pseudoMarkStart == -1) {
@@ -799,8 +901,8 @@ public class SqlConfigParseUtils {
 				isEndWithAndOr = StringUtil.matches(markContentSql, SqlToyConstants.AND_OR_END);
 				paramCnt = countArgMarks(markContentSql);
 				markContentSql = (paramCnt == 0) ? BLANK
-						: processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList, preParamCnt, paramCnt,
-								true);
+						: processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList, paramNamesList,
+								preParamCnt, paramCnt, true);
 			} else {
 				isDynamicSql = isDynamicSql(markContentSql, SQL_PSEUDO_START_MARK, SQL_PSEUDO_END_MARK);
 				// #[sqlPart] 中sqlPart里面没有#[]
@@ -808,8 +910,8 @@ public class SqlConfigParseUtils {
 					isEndWithAndOr = StringUtil.matches(markContentSql, SqlToyConstants.AND_OR_END);
 					paramCnt = countArgMarks(markContentSql);
 					// 判断sqlPart中参数是否为null，决定是否剔除sqlPart
-					markContentSql = processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList, preParamCnt,
-							paramCnt, true);
+					markContentSql = processMarkContent(markContentSql, ARG_NAME_PATTERN, paramValuesList,
+							paramNamesList, preParamCnt, paramCnt, true);
 				} else {
 					// sqlPart中存在#[],剔除掉所有#[],再判断剩余sql中是否有动态参数
 					String clearSymMarkStr = StringUtil.clearSymMarkContent(markContentSql, SQL_PSEUDO_START_MARK,
@@ -917,9 +1019,8 @@ public class SqlConfigParseUtils {
 		return c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\f' || c == '\r';
 	}
 
-	// update 2026-11-11
-	// 与Java正则\b口径一致:Java的\b按Character.isLetterOrDigit(Unicode)判定词字符
-	// (与\w的ASCII口径不同),故CJK/重音字母均视为词内字符,等价性由SqlConfigParseUtilsEquivalenceTest锁定
+	// 词字符按Unicode判定(_/字母/数字),清理正则用显式Unicode字符类与之同口径:
+	// Java正则默认\b在JDK21+按ASCII判词字符(JDK17为Unicode),直接用\b会在部分JDK下与探测口径不一致而误清CJK紧邻连接符
 	private static boolean isWordChar(char c) {
 		return Character.isLetterOrDigit(c) || c == '_';
 	}
@@ -990,6 +1091,11 @@ public class SqlConfigParseUtils {
 	 */
 	public static String processMarkContent(String markContentSql, Pattern namedPattern, List paramValuesList,
 			int preParamCnt, int paramCnt, boolean sqlMode) {
+		return processMarkContent(markContentSql, namedPattern, paramValuesList, null, preParamCnt, paramCnt, sqlMode);
+	}
+
+	public static String processMarkContent(String markContentSql, Pattern namedPattern, List paramValuesList,
+			List paramNamesList, int preParamCnt, int paramCnt, boolean sqlMode) {
 		String resultStr = markContentSql;
 		int beginIndex = 0;
 		int endIndex = 0;
@@ -1020,7 +1126,11 @@ public class SqlConfigParseUtils {
 				// sql中剔除最后部分的#[]内容
 				resultStr = BLANK;
 				for (int k = paramCnt; k > 0; k--) {
-					paramValuesList.remove(k + preParamCnt - 1);
+					int removeIndex = k + preParamCnt - 1;
+					paramValuesList.remove(removeIndex);
+					if (paramNamesList != null && removeIndex < paramNamesList.size()) {
+						paramNamesList.remove(removeIndex);
+					}
 				}
 				break;
 			}
@@ -1034,6 +1144,10 @@ public class SqlConfigParseUtils {
 	 * @param sqlToyResult
 	 */
 	private static void processBlank(SqlToyResult sqlToyResult) {
+		processBlank(sqlToyResult, null);
+	}
+
+	private static void processBlank(SqlToyResult sqlToyResult, List<String> paramNamesList) {
 		if (null == sqlToyResult.getParamsValue() || sqlToyResult.getParamsValue().length == 0) {
 			return;
 		}
@@ -1050,7 +1164,11 @@ public class SqlConfigParseUtils {
 			index = m.start();
 			paramCnt = countArgMarks(queryStr, index);
 			// 剔除参数@blank(?) 对应的参数值
-			paramValueList.remove(paramCnt - blankCnt);
+			int removeIndex = paramCnt - blankCnt;
+			paramValueList.remove(removeIndex);
+			if (paramNamesList != null && removeIndex < paramNamesList.size()) {
+				paramNamesList.remove(removeIndex);
+			}
 			blankCnt++;
 		}
 		if (blankCnt > 0) {
@@ -1404,48 +1522,7 @@ public class SqlConfigParseUtils {
 	 * @return 掩码串;sql不含单引号时原样返回(快速通道,常规sql零开销)
 	 */
 	public static String maskLiterals(String sql, boolean backslashEscape) {
-		int quoteIndex = sql.indexOf('\'');
-		if (quoteIndex == -1) {
-			return sql;
-		}
-		char[] chars = sql.toCharArray();
-		char[] result = chars.clone();
-		int n = chars.length;
-		boolean inString = false;
-		int i = quoteIndex;
-		while (i < n) {
-			char c = chars[i];
-			if (!inString) {
-				if (c == '\'') {
-					inString = true;
-				}
-				i++;
-				continue;
-			}
-			if (c == '\'') {
-				// \'转义引号(backslashEscape=true时),字面量未终结,引号属字面量内容
-				if (backslashEscape && isEscapedQuote(chars, i)) {
-					result[i] = ' ';
-					i++;
-					continue;
-				}
-				// ''成对转义:两个引号均为字面量内容
-				if (i + 1 < n && chars[i + 1] == '\'') {
-					result[i] = ' ';
-					result[i + 1] = ' ';
-					i += 2;
-					continue;
-				}
-				// 终结引号,保留
-				inString = false;
-				i++;
-				continue;
-			}
-			// 字面量内容置为空白
-			result[i] = ' ';
-			i++;
-		}
-		return new String(result);
+		return SqlUtil.maskSqlLiterals(sql, backslashEscape);
 	}
 
 	/**
@@ -2090,14 +2167,19 @@ public class SqlConfigParseUtils {
 		// 2025-2-3 增加SqlUtil.uniformFastMarks逻辑,通过/*@fast_start*/注释方式代替@fast便于sql调试
 		// 清理sql中的一些注释、以及特殊的符号;字面量转义约定须在clearMark/clearMistyChars前解析,
 		// 避免mysql系\'字面量内的注释标记/换行被误处理
-		boolean backslashEscape = isBackslashEscape(dialect);
+		int dbType = resolveDbType(dialect);
+		boolean backslashEscape = isBackslashEscapeDialect(dbType);
 		String originalSql = SqlUtil
-				.clearMistyChars(SqlUtil.clearMark(SqlUtil.uniformFastMarks(querySql), backslashEscape), BLANK,
+				.clearMistyChars(SqlUtil.clearMark(SqlUtil.uniformFastMarks(querySql), backslashEscape, dbType), BLANK,
 						backslashEscape)
 				.concat(BLANK);
 		// update 2026-10-13 虚表宏@virtualTable()按方言展开为伪表或剔除(须在函数/保留字转换前,
 		// 展开后的from dual参与后续统一处理;解析期随SqlToyConfig固化,realDialectFirst惰性层
 		// 只做函数/保留字形态转换不还原宏,宏形态仅在解析方言下生效)
+		// 保留展开宏前的转换输入,供其他方言从同一语句重新适配:
+		// @virtualTable 的展开结果依赖目标方言(伪表族from dual/空from),若先按源方言展开再缓存
+		// sourceSql,后续切到其它方言会残留向源方言的dual或缺少from;转换产物不可逆,如to_char→strftime
+		String sourceSql = originalSql;
 		originalSql = expandVirtualTable(originalSql, dialect);
 		// 对sql中的函数进行特定数据库方言转换
 		originalSql = FunctionUtils.getDialectSql(originalSql, dialect);
@@ -2111,42 +2193,104 @@ public class SqlConfigParseUtils {
 		sqlToyConfig.setHasWith(hasWith(originalSql, backslashEscape));
 		// 判定是否有union语句(先验证有union 然后再精确判断union 是否有效,在括号内的局部union 不起作用)
 		sqlToyConfig.setHasUnion(SqlUtil.hasUnion(originalSql, false, backslashEscape));
-		// 只有在查询模式前提下才支持fastPage机制
-		if (SqlType.search.equals(sqlType)) {
-			// 判断是否有快速分页@fast 宏
-			Matcher matcher = FAST_PATTERN.matcher(originalSql);
-			if (matcher.find()) {
-				int start = matcher.start();
-				String preSql = originalSql.substring(0, start);
-				String matchedFastSql = matcher.group();
-				int endMarkIndex = StringUtil.getSymMarkIndexSkipQuoted("(", ")", matchedFastSql, 0);
-				// 得到分页宏处理器中的sql
-				String fastSql = matchedFastSql.substring(matchedFastSql.indexOf("(") + 1, endMarkIndex);
-				String tailSql = originalSql.substring(start + endMarkIndex + 1);
-				// sql剔除掉快速分页宏,在分页查询时再根据presql和tailsql、fastsql自行组装，从而保障正常的非分页查询直接提取sql
-				if (preSql.trim().endsWith("(") && tailSql.trim().startsWith(")")) {
-					sqlToyConfig.setSql(preSql.concat(fastSql).concat(tailSql));
-					sqlToyConfig.setIgnoreBracket(true);
-				} else {
-					sqlToyConfig.setSql(preSql.concat(" (").concat(fastSql).concat(") ").concat(tailSql));
-				}
-				sqlToyConfig.setFastSql(fastSql);
-				sqlToyConfig.setFastPreSql(preSql);
-				sqlToyConfig.setFastTailSql(tailSql);
-				// 判断是否有快速分页
-				sqlToyConfig.setHasFast(true);
-			} else {
-				sqlToyConfig.setSql(originalSql);
-			}
-		} else {
+		FastSqlParts fast = SqlType.search.equals(sqlType) ? splitFastSql(originalSql) : null;
+		if (fast == null) {
 			sqlToyConfig.setSql(originalSql);
+		} else {
+			sqlToyConfig.setSql(fast.unwrap());
+			sqlToyConfig.setIgnoreBracket(fast.hasOuterBrackets());
+			sqlToyConfig.setFastSql(fast.innerSql());
+			sqlToyConfig.setFastPreSql(fast.preSql());
+			sqlToyConfig.setFastTailSql(fast.tailSql());
+			sqlToyConfig.setHasFast(true);
 		}
 		sqlToyConfig.setSqlType(sqlType);
 		// 提取with fast查询语句
 		processFastWith(sqlToyConfig, dialect);
 		// 提取sql中的参数名称(按方言转义规则掩码,mysql系\'字面量后的真参数不被掩掉)
 		sqlToyConfig.setParamsName(getSqlParamsName(sqlToyConfig.getSql(dialect), true, backslashEscape));
+		sqlToyConfig.setSourceSql(sourceSql);
 		return sqlToyConfig;
+	}
+
+	private static FastSqlParts splitFastSql(String sql) {
+		Matcher matcher = FAST_PATTERN.matcher(sql);
+		if (!matcher.find()) {
+			return null;
+		}
+		String matched = matcher.group();
+		int closing = StringUtil.getSymMarkIndexSkipQuoted("(", ")", matched, 0);
+		String preSql = sql.substring(0, matcher.start());
+		String innerSql = matched.substring(matched.indexOf('(') + 1, closing);
+		String tailSql = sql.substring(matcher.start() + closing + 1);
+		boolean hasOuterBrackets = preSql.trim().endsWith("(") && tailSql.trim().startsWith(")");
+		return new FastSqlParts(preSql, innerSql, tailSql, hasOuterBrackets);
+	}
+
+	// jre8同步适配:6.0为record,改写为普通不可变类,保留组件方法名以兼容既有调用
+	private static final class FastSqlParts {
+		private final String preSql;
+		private final String innerSql;
+		private final String tailSql;
+		private final boolean hasOuterBrackets;
+
+		FastSqlParts(String preSql, String innerSql, String tailSql, boolean hasOuterBrackets) {
+			this.preSql = preSql;
+			this.innerSql = innerSql;
+			this.tailSql = tailSql;
+			this.hasOuterBrackets = hasOuterBrackets;
+		}
+
+		String preSql() {
+			return preSql;
+		}
+
+		String innerSql() {
+			return innerSql;
+		}
+
+		String tailSql() {
+			return tailSql;
+		}
+
+		boolean hasOuterBrackets() {
+			return hasOuterBrackets;
+		}
+
+		String unwrap() {
+			return hasOuterBrackets ? preSql.concat(innerSql).concat(tailSql)
+					: preSql.concat(" (").concat(innerSql).concat(") ").concat(tailSql);
+		}
+	}
+
+	/** 将快分页片段还原为可引用的 SQL，保留已有的外围括号。 */
+	public static String unwrapFastSql(String sql) {
+		FastSqlParts fast = splitFastSql(sql);
+		return fast == null ? sql : fast.unwrap();
+	}
+
+	/**
+	 * count sql统一解析入口:保留源码供跨方言重新适配,产物按当前方言清注释/函数/保留字/embed转换
+	 */
+	public static void configureCountSql(SqlToyConfig config, String sql, String dialect) {
+		if (StringUtil.isBlank(sql)) {
+			config.setCountSql(sql);
+			return;
+		}
+		config.setCountSql(parseCountSql(sql, dialect));
+		config.setSourceCountSql(sql);
+	}
+
+	public static String parseCountSql(String sql, String dialect) {
+		int dbType = resolveDbType(dialect);
+		boolean backslashEscape = isBackslashEscapeDialect(dbType);
+		String cleaned = SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape, dbType), BLANK, backslashEscape)
+				.concat(BLANK);
+		// count-sql与主sql保持同一虚表宏展开口径(按目标方言生成from dual或剔除from)
+		cleaned = expandVirtualTable(cleaned, dialect);
+		cleaned = ReservedWordsUtil.convertSql(FunctionUtils.getDialectSql(cleaned, dialect),
+				DataSourceUtils.getDBType(dialect));
+		return SqlUtil.replaceEmbedSqlParams(cleaned);
 	}
 
 	/**

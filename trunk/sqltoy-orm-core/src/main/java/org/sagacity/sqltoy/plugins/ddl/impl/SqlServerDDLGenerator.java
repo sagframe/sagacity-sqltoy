@@ -54,7 +54,7 @@ public class SqlServerDDLGenerator implements DialectDDLGenerator {
 				tableSql.append(",").append(NEWLINE);
 			}
 			// 字段名
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			// 类型:SQLServer VARCHAR/NVARCHAR上限4000(8000仅限VARCHAR),超长降级(MAX);VECTOR见下方说明
 			String colType = DDLUtils.convertType(colMeta, dbType);
 			// update 2026-11-22 同时兼容NVARCHAR(unicode)与(MAX)形态:此前只识别VARCHAR且上限按8000,
@@ -151,8 +151,10 @@ public class SqlServerDDLGenerator implements DialectDDLGenerator {
 							.append(nLiteral(colMeta.getComments())).append(",");
 					tableSql.append("N'SCHEMA',").append(nLiteral(realSchema)).append(",");
 					tableSql.append("N'TABLE',").append(nLiteral(tableName)).append(",");
+					// update 2026-12-05 扩展属性按名称匹配列,传不带引用符的列名:保留字列建成后实际列名是comment而非[comment],
+					// 传N'[comment]'时sp_addextendedproperty报"Object is invalid",且整批DDL在此中止,其后的索引/外键不再执行
 					tableSql.append("N'COLUMN',")
-							.append(nLiteral(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower)));
+							.append(nLiteral(DDLUtils.unquoteIdentifier(DDLUtils.foldColName(colMeta, upperOrLower))));
 				}
 			}
 		}
@@ -183,8 +185,9 @@ public class SqlServerDDLGenerator implements DialectDDLGenerator {
 			return null;
 		}
 		for (ColumnMeta colMeta : tableMeta.getColumns()) {
-			if (colMeta.getColName().equalsIgnoreCase(columns[0])) {
-				return StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower);
+			// 保留字列名已加引号,比较时去引号(否则与裸 @Partition 列名匹配不上,分区 DDL 静默丢失)
+			if (DDLUtils.unquoteIdentifier(colMeta.getColName()).equalsIgnoreCase(columns[0])) {
+				return DDLUtils.foldColName(colMeta, upperOrLower);
 			}
 		}
 		return null;
@@ -200,7 +203,8 @@ public class SqlServerDDLGenerator implements DialectDDLGenerator {
 		// 分区键列类型:CREATE PARTITION FUNCTION须声明键类型
 		String keyType = null;
 		for (ColumnMeta colMeta : tableMeta.getColumns()) {
-			if (colMeta.getColName().equalsIgnoreCase(partitionColumn)) {
+			if (DDLUtils.unquoteIdentifier(colMeta.getColName())
+					.equalsIgnoreCase(DDLUtils.unquoteIdentifier(partitionColumn))) {
 				keyType = DDLUtils.convertType(colMeta, DBType.SQLSERVER);
 				break;
 			}
@@ -208,7 +212,8 @@ public class SqlServerDDLGenerator implements DialectDDLGenerator {
 		if (StringUtil.isBlank(keyType)) {
 			return null;
 		}
-		String baseName = (tableName + "_" + partitionColumn).toLowerCase(Locale.ROOT);
+		// update 2026-12-05 分区键列名可能带引用符(保留字列如[comment]),函数/方案名是标识符,以去引号后的列名派生
+		String baseName = (tableName + "_" + DDLUtils.unquoteIdentifier(partitionColumn)).toLowerCase(Locale.ROOT);
 		String functionName = StringUtil.toLowerOrUpper("pf_" + baseName, upperOrLower);
 		String schemeName = StringUtil.toLowerOrUpper("ps_" + baseName, upperOrLower);
 		String direction = partitionMeta.getStrategy().toUpperCase(Locale.ROOT).contains("LEFT") ? "LEFT" : "RIGHT";
@@ -245,7 +250,7 @@ public class SqlServerDDLGenerator implements DialectDDLGenerator {
 				if (primaryKeys.length() > 0) {
 					primaryKeys.append(",");
 				}
-				primaryKeys.append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+				primaryKeys.append(DDLUtils.foldColName(colMeta, upperOrLower));
 			}
 		}
 		return primaryKeys.length() == 0 ? null : primaryKeys.toString();

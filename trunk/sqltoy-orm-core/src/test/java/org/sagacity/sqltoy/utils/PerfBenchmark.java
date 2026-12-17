@@ -238,6 +238,27 @@ public class PerfBenchmark {
 	}
 
 	/**
+	 * clearSymMarkContent 对称标记剔除基准:多片段+嵌套场景,验证单遍扫描相对旧O(n^2)实现的收益
+	 */
+	@Test
+	public void clearSymMarkContent() {
+		StringBuilder sql = new StringBuilder("select * from t_order t where 1=1 ");
+		for (int i = 0; i < 40; i++) {
+			sql.append(" and t.col").append(i).append(" in (select id from t_ref").append(i)
+					.append(" where (status = 1 and (type = 2 or level = 3)))");
+		}
+		sql.append(" #[ and t.name like :name ]");
+		String sqlStr = sql.toString();
+		int iterations = 20000;
+		long start = System.nanoTime();
+		for (int i = 0; i < iterations; i++) {
+			StringUtil.clearSymMarkContent(sqlStr, "(", ")");
+			StringUtil.clearSymMarkContent(sqlStr, "#[", "]");
+		}
+		print("clearSymMarkContent(40 nested pairs)", iterations, System.nanoTime() - start);
+	}
+
+	/**
 	 * 供JFR采样使用:持续执行多条件动态sql解析
 	 */
 	public static void main(String[] args) throws Exception {

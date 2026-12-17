@@ -4,7 +4,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>5.6.100.jre8</version>
+	<version>5.6.101.jre8</version>
 	<name>sagacity-sqltoy-spring-starter</name>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
 	<description>sqltoy springboot starter</description>
@@ -14,7 +14,9 @@
 		<spring-boot.version>2.7.18</spring-boot.version>
 		<spring-data-redis.version>2.7.18</spring-data-redis.version>
 		<spring-data-mongo.version>3.4.18</spring-data-mongo.version>
-		<mongo.version>5.14.0</mongo.version>
+		<mongo.version>5.17.0</mongo.version>
+		<!-- 测试:与Spring Boot BOM中的spring-data-redis版本保持一致 -->
+		<spring-data-keyvalue.version>2.7.18</spring-data-keyvalue.version>
 		<caffeine.version>2.9.3</caffeine.version>
 	</properties>
 	<licenses>
@@ -47,6 +49,19 @@
 				<version>${spring-boot.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<!-- update 2026-12-14 (同步自6.0) mongo 驱动须整套同版本:spring-boot-dependencies 托管的 driver-core/bson
+				会覆盖显式声明的 driver-sync 的传递版本,混版运行期报NoClassDefFoundError;本 POM 声明优先于导入 BOM,
+				使传递依赖与 ${mongo.version} 对齐(jre8同步适配:bson-record-codec 为 JDK16+ record 专用,不引入) -->
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>mongodb-driver-core</artifactId>
+				<version>${mongo.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>bson</artifactId>
+				<version>${mongo.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
@@ -129,6 +144,25 @@
 		<dependency>
 			<groupId>org.junit.jupiter</groupId>
 			<artifactId>junit-jupiter-engine</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- 测试:纯Java嵌入式Redis(jedis-mock)与Lettuce客户端,验证分布式id计数key的命名空间前缀 -->
+		<dependency>
+			<groupId>io.lettuce</groupId>
+			<artifactId>lettuce-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.github.fppt</groupId>
+			<artifactId>jedis-mock</artifactId>
+			<version>1.1.22</version>
+			<scope>test</scope>
+		</dependency>
+		<!-- spring-data-redis 在本模块以 provided+排除传递依赖引入,测试时补回RedisTemplate初始化所需的keyvalue -->
+		<dependency>
+			<groupId>org.springframework.data</groupId>
+			<artifactId>spring-data-keyvalue</artifactId>
+			<version>${spring-data-keyvalue.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

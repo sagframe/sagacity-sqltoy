@@ -3,6 +3,8 @@ package org.sagacity.sqltoy.solon.configure;
 import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadPoolExecutor;
 
+import org.sagacity.sqltoy.SqlToyConstants;
+
 /**
  * SqlToyContext 任务线程池配置属性
  *
@@ -41,13 +43,14 @@ public class SqlToyContextTaskPoolProperties {
 	 */
 	private Integer keepAliveSeconds = 60;
 	/**
-	 * 决定使用ThreadPool的shutdown()还是shutdownNow()方法来关闭，默认为false
+	 * 决定使用ThreadPool的shutdown()还是shutdownNow()方法来关闭，默认true(不中断执行中任务)
 	 */
 	private Boolean waitForTasksToCompleteOnShutdown = Boolean.TRUE;
 	/**
-	 * 超时中断时间
+	 * 关闭时等待任务结束的秒数,默认 30;<=0 表示不等待;超时或被中断后强制 shutdownNow。
+	 * 与 Spring 侧有意不同:Spring 的 ThreadPoolTaskExecutor 超时仅告警、不中断剩余任务
 	 */
-	private Integer awaitTerminationSeconds = -1;
+	private Integer awaitTerminationSeconds = SqlToyConstants.DEFAULT_AWAIT_TERMINATION_SECONDS;
 	/**
 	 * 拒绝策略
 	 */

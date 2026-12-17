@@ -1,5 +1,6 @@
 package org.sagacity.sqltoy.dialect;
 
+import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -215,5 +216,60 @@ public class ClickHouseRealDbSmokeTest {
 			return ((List<?>) row).get(0);
 		}
 		return row;
+	}
+
+	@Test
+	public void dateDiffTimeUnitsUseElapsedDifference() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "clickhouse probe not available");
+		String hour = convert("select datediff(hour,'2026-01-15 10:30:00','2026-01-15 12:00:00')",
+				"clickhouse");
+		assertTrue(hour.contains("toUnixTimestamp") && hour.contains("intDiv"), hour);
+		assertEquals(1, ((Number) querySingle(hour)).intValue());
+		assertEquals(-1, ((Number) querySingle(
+				convert("select datediff(hour,'2026-01-15 12:00:00','2026-01-15 10:30:00')", "clickhouse")))
+				.intValue());
+		assertEquals(90, ((Number) querySingle(
+				convert("select datediff(minute,'2026-01-15 10:30:00','2026-01-15 12:00:00')", "clickhouse")))
+				.intValue());
+		assertEquals(5400, ((Number) querySingle(
+				convert("select datediff(second,'2026-01-15 10:30:00','2026-01-15 12:00:00')", "clickhouse")))
+				.intValue());
+		assertEquals(5, ((Number) querySingle(
+				convert("select datediff(day,'2026-01-15 10:30:00','2026-01-20 09:00:00')", "clickhouse")))
+				.intValue());
+		assertEquals(hour, convert(hour, "clickhouse"));
+	}
+
+	@Test
+	public void bareCurrentDateUsesToday() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "clickhouse probe not available");
+		String bare = convert("select current_date from sqltoy_probe_t1 where id=1", "clickhouse");
+		assertTrue(bare.contains("today()"), bare);
+		assertTrue(querySingle(bare).toString().matches("\\d{4}-\\d{2}-\\d{2}"));
+		String call = convert("select current_date() from sqltoy_probe_t1 where id=1", "clickhouse");
+		assertTrue(call.toLowerCase().contains("current_date()"), call);
+		assertTrue(querySingle(call).toString().matches("\\d{4}-\\d{2}-\\d{2}"));
+	}
+
+	@Test
+	public void typedDateArgumentsExecute() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "clickhouse probe not available");
+		assertEquals(2026, ((Number) querySingle(
+				convert("select year(toDateTime('2026-01-15 10:30:00'))", "clickhouse"))).intValue());
+		assertEquals(3, ((Number) querySingle(
+				convert("select month(toDateTime('2026-03-20 14:00:00'))", "clickhouse"))).intValue());
+		assertEquals(20, ((Number) querySingle(
+				convert("select day(toDateTime('2026-03-20 14:00:00'))", "clickhouse"))).intValue());
+		assertEquals(10, ((Number) querySingle(
+				convert("select hour(toDateTime('2026-01-15 10:30:45'))", "clickhouse"))).intValue());
+		assertEquals(30, ((Number) querySingle(
+				convert("select minute(toDateTime('2026-01-15 10:30:45'))", "clickhouse"))).intValue());
+		assertEquals(45, ((Number) querySingle(
+				convert("select second(toDateTime('2026-01-15 10:30:45'))", "clickhouse"))).intValue());
+		assertEquals("2026-03-01",
+				querySingle(convert("select date_trunc('month',toDateTime('2026-03-20 14:30:45'))", "clickhouse"))
+						.toString());
+		assertEquals("2026-02-28",
+				querySingle(convert("select last_day(toDate('2026-02-10'))", "clickhouse")).toString());
 	}
 }

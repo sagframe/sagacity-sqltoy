@@ -129,6 +129,10 @@ public class Truncate extends IFunction {
 			}
 			return "truncate(" + num + "," + scale + ")";
 		}
+		// PG双参trunc仅有numeric重载,double precision实参须显式定型,否则运行时报function does not exist
+		if ((dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14) && "truncate".equals(funLow)) {
+			return "trunc(cast(" + num + " as numeric)," + scale + ")";
+		}
 		// Oracle/DM/PG 系/DB2/H2:trunc 为原生数值截断函数(OB Oracle模式同Oracle)
 		boolean truncNative = dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
 				|| dialect == DBType.OCEANBASE || dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14

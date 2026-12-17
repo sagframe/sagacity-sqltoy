@@ -6,6 +6,7 @@ import org.sagacity.sqltoy.model.TableMeta;
 import org.sagacity.sqltoy.plugins.ddl.DDLUtils;
 import org.sagacity.sqltoy.plugins.ddl.DialectDDLGenerator;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
+import org.sagacity.sqltoy.utils.ReservedWordsUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
 
 /**
@@ -72,7 +73,8 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 		java.util.Set<String> keyColumnSet = new java.util.HashSet<>();
 		if (dbType == DBType.STARROCKS && "PRIMARY".equals(keyModel) && keyColumns != null) {
 			for (String key : keyColumns) {
-				keyColumnSet.add(key.toLowerCase(java.util.Locale.ROOT));
+				// 键列来自pkColumns()时已是引号形态,与列定义比较时同样去引号
+				keyColumnSet.add(DDLUtils.unquoteIdentifier(key).toLowerCase(java.util.Locale.ROOT));
 			}
 		}
 		StringBuilder tableSql = new StringBuilder();
@@ -84,10 +86,11 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 			if (index > 0) {
 				tableSql.append(",").append(NEWLINE);
 			}
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			tableSql.append(" ").append(mppType(colMeta, dbType));
 			if (!colMeta.isNullable()
-					|| keyColumnSet.contains(colMeta.getColName().toLowerCase(java.util.Locale.ROOT))) {
+					// 保留字列名已加引号,比较时去引号(否则与裸键列名匹配不上,键列 NOT NULL 漏加)
+					|| keyColumnSet.contains(DDLUtils.unquoteIdentifier(colMeta.getColName()).toLowerCase(java.util.Locale.ROOT))) {
 				tableSql.append(" NOT NULL");
 			}
 			// 默认值(计算列场景defaultValue为表达式)
@@ -120,7 +123,7 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 		}
 		// 键模型(UNIQUE/PRIMARY/DUPLICATE/AGGREGATE KEY)
 		if (keyModel != null && keyColumns != null) {
-			tableSql.append(NEWLINE).append(keyModel).append(" KEY(").append(joinColumns(keyColumns, upperOrLower))
+			tableSql.append(NEWLINE).append(keyModel).append(" KEY(").append(joinColumns(keyColumns, upperOrLower, dbType))
 					.append(")");
 		}
 		// 表注释(Doris/SR语法:COMMENT须在partition子句之前)
@@ -143,7 +146,7 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 			distributedBy = keyColumns;
 		}
 		if (distributedBy != null) {
-			tableSql.append(NEWLINE).append("DISTRIBUTED BY HASH(").append(joinColumns(distributedBy, upperOrLower))
+			tableSql.append(NEWLINE).append("DISTRIBUTED BY HASH(").append(joinColumns(distributedBy, upperOrLower, dbType))
 					.append(")");
 			if (mpp != null && mpp.getBuckets() > 0) {
 				tableSql.append(" BUCKETS ").append(mpp.getBuckets());
@@ -196,7 +199,10 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 				for (ColumnMeta colMeta : columns) {
 					// update 2026-11-11 大小写不敏感:注解orderBy是用户原文,列名是实体映射(驼峰转下划线),
 					// 大小写错配时键列漏前置会被Doris/SR以"非有序前缀"拒表
-					if (colMeta.getColName().equalsIgnoreCase(key) && !result.contains(colMeta)) {
+					// 保留字列名已加引号,比较时去引号;键列来自pkColumns()时自身也带引号(如`comment`),
+					// 两侧都去引号,否则保留字主键不在首位时匹配不上、不再前置而被Doris/SR以"非有序前缀"拒表
+					if (DDLUtils.unquoteIdentifier(colMeta.getColName())
+							.equalsIgnoreCase(DDLUtils.unquoteIdentifier(key)) && !result.contains(colMeta)) {
 						result.add(colMeta);
 						break;
 					}
@@ -211,13 +217,14 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 		return result;
 	}
 
-	private String joinColumns(String[] columns, String upperOrLower) {
+	private String joinColumns(String[] columns, String upperOrLower, int dbType) {
 		StringBuilder result = new StringBuilder();
 		for (int i = 0; i < columns.length; i++) {
 			if (i > 0) {
 				result.append(",");
 			}
-			result.append(StringUtil.toLowerOrUpper(columns[i], upperOrLower));
+			// update 2026-12-05 KEY/DISTRIBUTED 列与列定义同口径:保留字列按方言加引号
+			result.append(DDLUtils.foldColumnName(ReservedWordsUtil.convertWord(columns[i], dbType), upperOrLower));
 		}
 		return result.toString();
 	}

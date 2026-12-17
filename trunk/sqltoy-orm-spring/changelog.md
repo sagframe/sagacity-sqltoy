@@ -1,3 +1,6 @@
+﻿# v5.6.101.jre8 2026-12-18
+1、参照6.0分支(6.0.14→6.0.20)同步缺陷修复与新特性,详见sqltoy-orm-core/changelog.md的v5.6.101.jre8条目;本模块变更:SpringRedisIdGenerator复用计数器模板(不再每次generateId都new RedisAtomicLong/RedisTemplate,key/value序列化口径与RedisAtomicLong一致,兼容既有SQLTOY_GL_ID计数key),pom随core升5.6.101.jre8与mongo 5.17.0
+
 ﻿# v5.6.100.jre8 2026-11-24
 1、本模块无变更;spring-boot-starter补齐SqlToyDao存量缺口(新增starter自己的SqlToyDaoImpl与sqlToyDao bean,Boot2用户可直接@Autowired SqlToyDao);随上游PR!47,solon插件的@Db支持注入SqlToyDao,详见sqltoy-orm-core/changelog.md的v5.6.100.jre8条目
 

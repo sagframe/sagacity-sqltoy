@@ -10,7 +10,7 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 /**
  * @project sagacity-sqltoy
  * @description 日期区间加减函数族的跨库适配(2026-10-11补齐AddMonths审计时的边界项):
- *              源拼写覆盖mysql的date_add(x, INTERVAL n unit)/date_sub/adddate(x,n天)/
+ *              源拼写覆盖mysql的date_add(x, INTERVAL n unit)/date_sub/adddate(x,n天 或 INTERVAL n unit)/
  *              subdate与sqlserver的dateadd(unit,n,x)——参数内嵌单位关键字,按尾token解析。
  *              单位支持DAY/MONTH/YEAR/HOUR/MINUTE/SECOND/WEEK(含复数/大小写归一),
  *              QUARTER/MICROSECOND等罕见单位响亮保留。 边界:pg/oracle的表达式形态 x + INTERVAL 'n
@@ -22,6 +22,10 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
  */
 public class DateAdd extends IFunction {
 	private static Pattern regex = Pattern.compile("(?i)\\W(date_add|date_sub|dateadd|adddate|subdate)\\(");
+	/** 非负纯数字(整数或小数,不含正负号/表达式):各库可裸输出,无需括号 */
+	private static final Pattern PLAIN_NUMBER = Pattern.compile("\\d+(\\.\\d+)?");
+	/** mysql的 INTERVAL n unit 参数前缀(单位词另取尾部token) */
+	private static final Pattern INTERVAL_PREFIX = Pattern.compile("(?i)^interval\\s+.+");
 
 	@Override
 	public String dialects() {
@@ -57,24 +61,31 @@ public class DateAdd extends IFunction {
 			n = args[1].trim();
 			base = args[2].trim();
 		} else if ("adddate".equals(funLow) || "subdate".equals(funLow)) {
-			// mysql简写:adddate(x, n)/subdate(x, n),单位为天
+			// mysql简写:adddate(x, n)/subdate(x, n),单位为天;
+			// update 2026-12-09 mysql原生 adddate/subdate 也接受二参 INTERVAL n unit 形态,
+			// 按天数处理会把合法写法二次拼装成 DATE_ADD(x, INTERVAL -(INTERVAL 5 DAY) DAY) 之类非法SQL
 			base = args[0].trim();
-			n = args[1].trim();
-			unit = "DAY";
+			String iv = args[1].trim();
+			String[] interval = parseInterval(iv);
+			if (interval != null) {
+				n = interval[0];
+				unit = interval[1];
+			} else if (INTERVAL_PREFIX.matcher(iv).matches()) {
+				// INTERVAL 但缺单位词,响亮保留交目标库报错
+				return super.IGNORE;
+			} else {
+				n = iv;
+				unit = "DAY";
+			}
 		} else {
 			// mysql形态:date_add(x, INTERVAL n unit);自尾部取单位词(容忍n为含空格表达式)
 			base = args[0].trim();
-			String iv = args[1].trim();
-			if (!iv.matches("(?i)^interval\\s+.+")) {
+			String[] interval = parseInterval(args[1]);
+			if (interval == null) {
 				return super.IGNORE;
 			}
-			iv = iv.substring(9).trim();
-			int sp = iv.lastIndexOf(' ');
-			if (sp < 0) {
-				return super.IGNORE;
-			}
-			n = iv.substring(0, sp).trim();
-			unit = iv.substring(sp + 1).trim().toUpperCase(Locale.ROOT);
+			n = interval[0];
+			unit = interval[1];
 		}
 		// 单位归一(复数→单数)
 		if (unit.endsWith("S")) {
@@ -84,16 +95,37 @@ public class DateAdd extends IFunction {
 			// QUARTER/MICROSECOND等罕见单位,响亮保留交由目标库报错
 			return super.IGNORE;
 		}
-		// n统一加括号防表达式优先级问题;sub以负号前缀承担减法
-		String nn = "(" + n + ")";
+		if (dialect == DBType.DB2) {
+			base = FunctionUtils.castTimestampArg(base);
+		} else if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.KINGBASE
+				|| dialect == DBType.OPENGAUSS || dialect == DBType.HIGHGO || dialect == DBType.GAUSSDB
+				|| dialect == DBType.MOGDB || dialect == DBType.VASTBASE || dialect == DBType.STARDB
+				|| dialect == DBType.OSCAR || dialect == DBType.H2) {
+			base = FunctionUtils.castTimestampParam(base);
+		}
+		// 负负得正:n 为带符号纯数字(如 -5/+5)时,把符号并入 sub 并取非负量值,使各分支符号正确
+		// 且按非负纯数字裸输出;表达式(1+2/-(a)/MONTH(x)-1)不匹配此形态,保持原样加括号
+		if (n.startsWith("-") || n.startsWith("+")) {
+			String rest = n.substring(1).trim();
+			if (plainNumber(rest)) {
+				if (n.startsWith("-")) {
+					sub = !sub;
+				}
+				n = rest;
+			}
+		}
+		// 非负纯数字字面量裸输出:各库 INTERVAL/DATEADD/日期算术均接受裸数字,DB2 labeled-duration
+		// 更要求裸整数(带括号(1)报-206)。表达式仍加括号防 *7/*12//24 优先级错位
+		String nn = plainNumber(n) ? n : "(" + n + ")";
 		if (sub) {
 			nn = "-" + nn;
 		}
-		// mysql系(含OB/tidb/doris/starrocks):date_add原生;本库原生拼写date_add/adddate/
-		// subdate透传,外来拼写(dateadd)与date_sub统一归一为DATE_ADD形态
+		// mysql系(含OB/tidb/doris/starrocks):date_add原生;本库原生拼写date_add/adddate透传,
+		// 外来拼写(dateadd)与date_sub/subdate统一归一为DATE_ADD形态。
+		// 纯数字interval裸拼(如-30而非-(30)):MySQL兼容库(Kingbase mysql模式)拒绝带括号的-(30)(真库实测)
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
 				|| dialect == DBType.STARROCKS || dialect == DBType.OCEANBASE) {
-			if (!sub && ("date_add".equals(funLow) || "adddate".equals(funLow))) {
+			if ("date_add".equals(funLow) || "adddate".equals(funLow)) {
 				return super.IGNORE;
 			}
 			return "DATE_ADD(" + base + ", INTERVAL " + nn + " " + unit + ")";
@@ -162,11 +194,20 @@ public class DateAdd extends IFunction {
 			if ("YEAR".equals(unit)) {
 				return "add_months(" + ob + "," + nn + "*12)";
 			}
+			if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11) {
+				// TIMESTAMP+NUMBER隐式降为DATE丢小数秒;NUMTODSINTERVAL保持类型(仅DAY/HOUR/MINUTE/SECOND/WEEK可达)
+				return "((" + ob + ") + NUMTODSINTERVAL(" + ("WEEK".equals(unit) ? "(" + nn + ")*7" : nn)
+						+ ",'" + ("WEEK".equals(unit) ? "DAY" : unit) + "'))";
+			}
 			String factor = dayFactor(unit);
 			String sign = sub ? " - " : " + ";
 			if (factor == null) {
 				// 时分秒:天数折算(x +/- n/24|1440|86400,oracle的/为小数除)
 				String div = "HOUR".equals(unit) ? "24" : ("MINUTE".equals(unit) ? "1440" : "86400");
+				// DM 的整数除法返回整数(2/24=0),必须用小数除数才能得到日内比例
+				if (dialect == DBType.DM) {
+					div = div + ".0";
+				}
 				return "(" + ob + sign + stripNeg(nn) + "/" + div + ")";
 			}
 			return "(" + ob + sign + (factor.equals("1") ? stripNeg(nn) : stripNeg(nn) + "*" + factor) + ")";
@@ -182,16 +223,40 @@ public class DateAdd extends IFunction {
 			if ("YEAR".equals(unit)) {
 				return "add_months(" + base + "," + nn + "*12)";
 			}
-			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ") + "(" + n + ") * interval '1 "
+			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ") + (plainNumber(n) ? n : "(" + n + ")") + " * interval '1 "
 					+ unit.toLowerCase(Locale.ROOT) + "')";
 		}
 		// vanilla pg:区间乘法(n * interval '1 unit',全单位钳制语义一致);字面量包::timestamp
 		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.HIGHGO) {
-			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ") + "(" + n + ") * interval '1 "
+			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ") + (plainNumber(n) ? n : "(" + n + ")") + " * interval '1 "
 					+ unit.toLowerCase(Locale.ROOT) + "')";
 		}
 		// sqlite:月份修饰符不钳制月末(实测),全单位响亮保留
 		return super.IGNORE;
+	}
+
+	private static boolean plainNumber(String n) {
+		return n != null && PLAIN_NUMBER.matcher(n).matches();
+	}
+
+	/**
+	 * update 2026-12-09 解析mysql的 INTERVAL n unit 参数形态(单位词取尾部token,容忍n为含空格表达式);
+	 * 非interval形态或缺少单位词返回null,由调用方决定响亮保留还是按天处理
+	 */
+	private static String[] parseInterval(String expr) {
+		if (expr == null) {
+			return null;
+		}
+		String iv = expr.trim();
+		if (!INTERVAL_PREFIX.matcher(iv).matches()) {
+			return null;
+		}
+		iv = iv.substring(9).trim();
+		int sp = iv.lastIndexOf(' ');
+		if (sp < 0) {
+			return null;
+		}
+		return new String[] { iv.substring(0, sp).trim(), iv.substring(sp + 1).trim().toUpperCase(Locale.ROOT) };
 	}
 
 	private static boolean isSupportedUnit(String unit) {

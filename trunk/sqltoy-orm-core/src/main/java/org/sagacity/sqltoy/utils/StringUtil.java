@@ -653,19 +653,61 @@ public class StringUtil {
 		if (sql == null) {
 			return null;
 		}
+		int endMarkLength = endMark.length();
+		StringBuilder lastSql = new StringBuilder(sql.length());
+		// 单遍扫描:逐段定位起始标记、用getSymMarkIndex找到配对的结束标记,一次性输出剔除后的内容,
+		// 避免旧实现每删除一段都从头indexOf+全串重新配对的O(n^2)开销(多片段/深嵌套sql场景)
+		int pos = 0;
+		int start = sql.indexOf(startMark);
+		int symMarkEnd;
+		while (start != -1) {
+			symMarkEnd = StringUtil.getSymMarkIndex(startMark, endMark, sql, start);
+			if (symMarkEnd == -1) {
+				break;
+			}
+			lastSql.append(sql, pos, start);
+			pos = symMarkEnd + endMarkLength;
+			if (canFormStartMarkAcrossBoundary(lastSql, sql, pos, startMark)) {
+				return clearSymMarkContentByRescan(lastSql.append(sql, pos, sql.length()).toString(), startMark, endMark);
+			}
+			start = sql.indexOf(startMark, pos);
+		}
+		lastSql.append(sql, pos, sql.length());
+		return lastSql.toString();
+	}
+
+	private static boolean canFormStartMarkAcrossBoundary(StringBuilder prefix, String sql, int pos, String startMark) {
+		for (int k = 1; k < startMark.length(); k++) {
+			if (prefix.length() < k || !sql.startsWith(startMark.substring(k), pos)) {
+				continue;
+			}
+			int offset = prefix.length() - k;
+			boolean matched = true;
+			for (int j = 0; j < k; j++) {
+				if (prefix.charAt(offset + j) != startMark.charAt(j)) {
+					matched = false;
+					break;
+				}
+			}
+			if (matched) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String clearSymMarkContentByRescan(String sql, String startMark, String endMark) {
 		StringBuilder lastSql = new StringBuilder(sql);
 		int endMarkLength = endMark.length();
-		// 删除所有对称的括号中的内容
 		int start = lastSql.indexOf(startMark);
 		int symMarkEnd;
 		while (start != -1) {
 			symMarkEnd = StringUtil.getSymMarkIndex(startMark, endMark, lastSql.toString(), start);
-			if (symMarkEnd != -1) {
-				lastSql.delete(start, symMarkEnd + endMarkLength);
-				start = lastSql.indexOf(startMark);
-			} else {
+			if (symMarkEnd == -1) {
 				break;
 			}
+			lastSql.delete(start, symMarkEnd + endMarkLength);
+			start = lastSql.indexOf(startMark);
 		}
 		return lastSql.toString();
 	}

@@ -37,7 +37,7 @@ public class OracleDDLGenerator implements DialectDDLGenerator {
 				tableSql.append(",").append(NEWLINE);
 			}
 			// 字段名
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			// 类型:Oracle/DM的VARCHAR上限32767,超长降级CLOB;DM不支持TEXT/DOUBLE PRECISION
 			String colType = DDLUtils.convertType(colMeta, dbType);
 			if (colType.startsWith("VARCHAR")) {

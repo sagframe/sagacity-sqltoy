@@ -1,7 +1,9 @@
 package org.sagacity.sqltoy.dialect;
 
+import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -139,6 +141,55 @@ public class DmRealDbSmokeTest {
 		}
 	}
 
+	@Test
+	public void datepartKeepsIntegerSecondsAndExtractIsIdempotent() throws Exception {
+		assumeTrue(conn != null, "DM probe absent");
+		String timestamp = "timestamp '2026-01-02 09:13:14.625'";
+		String datepart = "select datepart(second," + timestamp + ") from dual";
+		assertEquals(14, querySingle(convert(datepart, "dm")));
+		String extract = convert("select extract(second from " + timestamp + ") from dual", "dm");
+		assertEquals(14.625, querySingle(extract));
+		assertEquals(extract, convert(extract, "dm"));
+		String cast = "select EXTRACT(SECOND FROM cast(" + timestamp + " as timestamp(6))) from dual";
+		assertEquals(cast, convert(cast, "dm"));
+	}
+
+	/**
+	 * 位置参数(?)的charindex:第4参(occurrence)不得丢失,按源顺序绑定后在真实DM上取值正确。
+	 */
+	@Test
+	public void positionalCharIndexKeepsOccurrence() throws Exception {
+		assumeTrue(available, "dm probe unavailable");
+		String four = convert("select charindex(?,?,?,?) from dual", "dm");
+		assertEquals(4, positionalInt(four, "a", "banana", 1, 2), "第2次出现应在第4位: " + four);
+		String three = convert("select charindex(?,?,?) from dual", "dm");
+		assertEquals(4, positionalInt(three, "a", "banana", 4), "从第4位起应在第4位: " + three);
+	}
+
+	private int positionalInt(String sql, Object... params) throws Exception {
+		try (PreparedStatement pst = conn.prepareStatement(sql)) {
+			for (int i = 0; i < params.length; i++) {
+				pst.setObject(i + 1, params[i]);
+			}
+			try (ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				return ((Number) rs.getObject(1)).intValue();
+			}
+		}
+	}
+
+	@Test
+	public void dateAddTimeUnitsUseDecimalDivision() throws Exception {
+		assumeTrue(available, "dm probe unavailable");
+		assertEquals("2026-01-15 12:30:00", queryDateStr(
+				convert("select dateadd(hour,2,create_time) from sqltoy_probe_t1 where id=1", "dm")));
+		assertEquals("2026-01-15 11:00:00", queryDateStr(
+				convert("select dateadd(minute,30,create_time) from sqltoy_probe_t1 where id=1", "dm")));
+		assertEquals("2026-01-15 10:30:45", queryDateStr(
+				convert("select dateadd(second,45,create_time) from sqltoy_probe_t1 where id=1", "dm")));
+		assertEquals("2026-01-15 10:00:00", queryDateStr(
+				convert("select date_sub(create_time, INTERVAL 30 MINUTE) from sqltoy_probe_t1 where id=1", "dm")));
+	}
 	/** 将日期结果to_char后断言,规避JDBC驱动日期字符串格式差异 */
 	private String queryDateStr(String convertedInnerSql) throws Exception {
 		return querySingle("select to_char((" + convertedInnerSql + "),'yyyy-MM-dd hh24:mi:ss') from dual").toString();

@@ -61,6 +61,8 @@ import org.sagacity.sqltoy.link.TreeTable;
 import org.sagacity.sqltoy.link.Unique;
 import org.sagacity.sqltoy.link.Update;
 import org.sagacity.sqltoy.model.CacheMatchFilter;
+import org.sagacity.sqltoy.translate.CacheArgExactMatcher;
+import org.sagacity.sqltoy.translate.CacheMatchIndex;
 import org.sagacity.sqltoy.model.ColumnMeta;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.EntityQuery;
@@ -93,6 +95,7 @@ import org.sagacity.sqltoy.plugins.datasource.DataSourceSelector;
 import org.sagacity.sqltoy.plugins.id.IdGenerator;
 import org.sagacity.sqltoy.translate.DynamicCacheFetch;
 import org.sagacity.sqltoy.translate.TranslateHandler;
+import org.sagacity.sqltoy.translate.TranslateManager;
 import org.sagacity.sqltoy.translate.model.TranslateConfigModel;
 import org.sagacity.sqltoy.utils.BeanUtil;
 import org.sagacity.sqltoy.utils.BeanWrapper;
@@ -168,10 +171,13 @@ public class SqlToyDaoSupport {
 			synchronized (this) {
 				if (distributeIdGenerator == null) {
 					try {
-						distributeIdGenerator = (DistributeIdGenerator) Class
-								.forName(sqlToyContext.getDistributeIdGeneratorClass()).getDeclaredConstructor()
+						// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+						DistributeIdGenerator generator = (DistributeIdGenerator) BeanUtil
+								.loadClass(sqlToyContext.getDistributeIdGeneratorClass(), null).getDeclaredConstructor()
 								.newInstance();
-						distributeIdGenerator.initialize(sqlToyContext.getAppContext());
+						generator.initialize(sqlToyContext.getAppContext());
+						// 初始化成功后再发布volatile字段:失败时保持null,后续调用可重试而不是复用半初始化实例
+						distributeIdGenerator = generator;
 					} catch (Exception e) {
 						logger.error("getDistributeIdGenerator method execution failed", e);
 						throw new DataAccessException(
@@ -936,9 +942,13 @@ public class SqlToyDaoSupport {
 			if (StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN)) {
 				SqlToyConfig countSqlConfig = sqlToyContext.getSqlToyConfig(countSql, SqlType.search, dialect,
 						QueryExecutorBuilder.getParamValues(queryExecutor));
-				sqlToyConfig.setCountSql(countSqlConfig.getSql());
+				// 保留展开后的count源码(含原始?),供分页命名/跨方言重解析;直接存getSql()产物会丢失sourceCountSql,
+				// 函数复制占位符时多出的命名参数无值、realDialectFirst下也无法按真实方言重解析
+				String countSource = countSqlConfig.getSourceSql() != null ? countSqlConfig.getSourceSql()
+						: countSqlConfig.getSql();
+				SqlConfigParseUtils.configureCountSql(sqlToyConfig, countSource, dialect);
 			} else {
-				sqlToyConfig.setCountSql(countSql);
+				SqlConfigParseUtils.configureCountSql(sqlToyConfig, countSql, dialect);
 			}
 		}
 		QueryResult result;
@@ -1640,8 +1650,9 @@ public class SqlToyDaoSupport {
 			throw new IllegalArgumentException(
 					"signature must not be blank, please specify the correct business signature!");
 		}
-		return getDistributeIdGenerator().generateId(signature, increment,
-				SqlToyConstants.getDistributeIdCacheExpireDate());
+		// 与IdUtil.getId同口径:计数key统一前置命名空间,避免多应用/多库共用redis时同名signature互相串号
+		return getDistributeIdGenerator().generateId(SqlToyConstants.getDistributeIdKeyNamespace().concat(signature),
+				increment, SqlToyConstants.getDistributeIdCacheExpireDate());
 	}
 
 	/**
@@ -1734,11 +1745,20 @@ public class SqlToyDaoSupport {
 					"the cache [" + cacheName + "] used for translate is not defined, please check the configuration!");
 		}
 		HashMap<String, Object[]> cacheData = sqlToyContext.getTranslateManager().getCacheData(cacheName, cacheType);
-		if (cacheData.isEmpty()) {
+		// translateFetchFailPolicy=warn、缓存未配置或拉取失败时可能返回 null,按空缓存处理
+		if (cacheData == null) {
 			return new ArrayList<T>();
 		}
-		if (null == reusltType || reusltType == Array.class) {
-			return new ArrayList(cacheData.values());
+		// 全量导出只在收集结果行时持锁，避免复制整张 Map，对象转换在锁外完成。
+		List<Object[]> cacheRows;
+		synchronized (cacheData) {
+			cacheRows = new ArrayList<>(cacheData.size());
+			for (Object[] row : cacheData.values()) {
+				cacheRows.add(row);
+			}
+		}
+		if (cacheRows.isEmpty() || null == reusltType || reusltType == Array.class) {
+			return (List<T>) cacheRows;
 		}
 		String[] props = translateConfig.getProperties();
 		// 注意直接sql定义的缓存，框架会自动获取label
@@ -1750,7 +1770,7 @@ public class SqlToyDaoSupport {
 		if (reusltType == Map.class || reusltType == HashMap.class || reusltType == LinkedHashMap.class
 				|| reusltType == IgnoreKeyCaseMap.class || reusltType == IgnoreCaseLinkedMap.class) {
 			List result = new ArrayList();
-			Iterator<Object[]> iter = cacheData.values().iterator();
+			Iterator<Object[]> iter = cacheRows.iterator();
 			Object[] row;
 			int mapType = 1;
 			if (reusltType == LinkedHashMap.class) {
@@ -1779,7 +1799,7 @@ public class SqlToyDaoSupport {
 			}
 			return result;
 		}
-		return (List<T>) BeanUtil.reflectListToBean(sqlToyContext.getTypeHandler(), cacheData.values(), props, null,
+		return (List<T>) BeanUtil.reflectListToBean(sqlToyContext.getTypeHandler(), cacheRows, props, null,
 				reusltType);
 	}
 
@@ -1849,44 +1869,13 @@ public class SqlToyDaoSupport {
 		boolean priorMatchEqual = extendArgs.priorMatchEqual;
 		boolean hasFilter = (extendArgs.cacheFilter == null) ? false : true;
 		boolean include = true;
-		// 优先匹配名称相同,名称相同直接剔除掉对比参数不再进行后续匹配
+		// 优先匹配名称相同(倒排 Hash 直查);命中后剔除参数不再参与后续 like
 		if (priorMatchEqual) {
-			String keyLow;
-			for (Object[] row : cacheDatas.values()) {
-				keyCode = row[cacheKeyIndex].toString();
-				include = true;
-				if (hasFilter) {
-					include = extendArgs.cacheFilter.doFilter(row);
-				}
-				if (include) {
-					keyLow = keyCode.toLowerCase(Locale.ROOT);
-					skipLoop: for (int i = 0; i < matchLowAry.size(); i++) {
-						matchStr = matchLowAry.get(i);
-						// 模糊查询条件直接就跟key 相同
-						if (matchStr.equals(keyLow)) {
-							matchedKeys.add(keyCode);
-							// 剔除
-							matchLowAry.remove(i);
-							break;
-						}
-						// 名称相同
-						for (int index : nameIndexes) {
-							compareValue = row[index];
-							if (compareValue != null
-									&& compareValue.toString().toLowerCase(Locale.ROOT).equals(matchStr)) {
-								matchedKeys.add(keyCode);
-								// 剔除
-								matchLowAry.remove(i);
-								break skipLoop;
-							}
-						}
-					}
-					// 完全匹配到相等、匹配量到最大量
-					if (matchLowAry.isEmpty() || matchedKeys.size() >= maxLimit) {
-						break;
-					}
-				}
-			}
+			CacheMatchIndex matchIndex = getSqlToyContext().getTranslateManager()
+					.getOrCreateMatchIndex(extendArgs.cacheName, extendArgs.cacheType, cacheDatas);
+			CacheArgExactMatcher.matchExact(cacheDatas, matchIndex, null, matchLowAry, cacheKeyIndex, nameIndexes,
+					maxLimit, 0, hasFilter ? (row -> extendArgs.cacheFilter.doFilter(row)) : null,
+					key -> matchedKeys.add(key == null ? null : key.toString()));
 		}
 		// 排除相等优先后，进行模糊like 匹配
 		if (!matchLowAry.isEmpty() && matchedKeys.size() < maxLimit) {
@@ -2009,6 +1998,9 @@ public class SqlToyDaoSupport {
 				if (cacheDatas != null && !cacheDatas.isEmpty()) {
 					// 回写缓存
 					cache.putAll(cacheDatas);
+					// 动态缓存回写新增行后必须丢弃等值倒排(与 TranslateUtils 动态 putAll 路径一致),
+					// 否则后续 cache-arg 等值匹配在下次失效前都查不到这些新 key
+					invalidateMatchIndexAfterDynamicPut(cacheName, cacheType);
 					iter = dataSet.iterator();
 					// 循环获取行数据
 					while (iter.hasNext()) {
@@ -2044,6 +2036,23 @@ public class SqlToyDaoSupport {
 					translateHandler.setName(row, (name == null) ? "" : name.toString());
 				}
 			}
+		}
+	}
+
+	/**
+	 * 动态缓存原地回写后失效 cache-arg 等值倒排:新增行不会进入旧倒排,若不失效,
+	 * 后续等值匹配在下次 clear/检测/淘汰前都查不到这些 key(只漏不误含)。
+	 *
+	 * @param cacheName 缓存名
+	 * @param cacheType 缓存分类(可为 null,表示该缓存下全部分类)
+	 */
+	private void invalidateMatchIndexAfterDynamicPut(String cacheName, String cacheType) {
+		if (cacheName == null || sqlToyContext == null) {
+			return;
+		}
+		TranslateManager translateManager = sqlToyContext.getTranslateManager();
+		if (translateManager != null) {
+			translateManager.invalidateMatchIndex(cacheName, cacheType);
 		}
 	}
 
@@ -2798,10 +2807,10 @@ public class SqlToyDaoSupport {
 			for (Future<ParallelQueryResult> result : futureResult) {
 				index++;
 				item = result.get();
-				// 存在执行异常则整体抛出
+				// 存在执行异常则整体抛出(带上 ParallelQueryResult.cause 保留根因堆栈)
 				if (item != null && !item.isSuccess()) {
-					throw new DataAccessException("the [{}]th sql execution occurs exception:{}!", index,
-							item.getMessage());
+					throw new DataAccessException(item.getCause(), "the [{}]th sql execution occurs exception:{}!",
+							index, item.getMessage());
 				}
 				results.add(item.getResult());
 			}

@@ -314,13 +314,13 @@ public class IdUtil {
 		// 结合redis计数取末尾几位顺序数
 		Long result;
 		// update 2019-1-24 key命名策略改为SQLTOY_GL_ID:tableName:xxx 便于redis检索
-		if (tableName != null) {
-			result = distributeIdGenerator.generateId(
-					"".equals(realKey) ? tableName : tableName.concat(":").concat(realKey), 1,
-					SqlToyConstants.getDistributeIdCacheExpireDate());
-		} else {
-			result = distributeIdGenerator.generateId(realKey, 1, SqlToyConstants.getDistributeIdCacheExpireDate());
-		}
+		String counterKey = (tableName == null) ? realKey
+				: ("".equals(realKey) ? tableName : tableName.concat(":").concat(realKey));
+		// 命名空间统一前置(SQLTOY_GL_ID:ns:tableName:xxx),多应用/多库共用redis时隔离同名表计数器;
+		// SQLTOY_GL_ID为各实现自带的固定框架标签,命名空间是其内的第二段,不被替代
+		// 注意:命名空间只改变计数key,不进入返回的ID值;不同命名空间的计数器独立,生成的ID值可能重复
+		result = distributeIdGenerator.generateId(SqlToyConstants.getDistributeIdKeyNamespace().concat(counterKey), 1,
+				SqlToyConstants.getDistributeIdCacheExpireDate());
 		return realKey.concat(
 				StringUtil.addLeftZero2Len("" + result, (sequenceSize > 0) ? sequenceSize : length - realKey.length()));
 	}

@@ -37,7 +37,7 @@ public class HanaDDLGenerator implements DialectDDLGenerator {
 			if (index > 0) {
 				tableSql.append(",").append(NEWLINE);
 			}
-			tableSql.append(TAB).append(StringUtil.toLowerOrUpper(colMeta.getColName(), upperOrLower));
+			tableSql.append(TAB).append(DDLUtils.foldColName(colMeta, upperOrLower));
 			tableSql.append(" ").append(DDLUtils.convertType(colMeta, dbType));
 			// 计算列:HANA SQL表层的GENERATED ALWAYS AS为存储型
 			if (colMeta.getGeneratedType() > 0 && StringUtil.isNotBlank(colMeta.getDefaultValue())) {

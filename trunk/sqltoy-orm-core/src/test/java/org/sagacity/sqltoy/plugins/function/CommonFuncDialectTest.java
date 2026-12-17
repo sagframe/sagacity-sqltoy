@@ -1,5 +1,6 @@
 package org.sagacity.sqltoy.plugins.function;
 
+import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -136,6 +137,35 @@ public class CommonFuncDialectTest {
 		// sqlite响亮放弃(月份修饰符不钳制月末,实测2026-01-31+1月=2026-03-03)
 		assertEquals("select add_months(create_time,2) from t", c("select add_months(create_time,2) from t", "sqlite"));
 	}
+
+	/**
+	 * add_months 表达式月数(db2加括号保优先级)与字面量基座(pg cast ::timestamp);真库实测
+	 */
+	@Test
+	public void addMonthsExpressionAndLiteralBase() {
+		// db2 表达式月数加括号,防 x+1+2 MONTHS 被解析成 (x+1)+2 MONTHS
+		assertEquals("select (create_time + (1+2) MONTHS) from t",
+				c("select add_months(create_time,1+2) from t", "db2"));
+		assertEquals("select (create_time + 2 MONTHS) from t",
+				c("select add_months(create_time,2) from t", "db2"));
+		// db2 负月份折成减法裸拼,正号归一:括号内仅一个数字不加多余括号(Kingbase 等对多余括号敏感)
+		assertEquals("select (create_time - 3 MONTHS) from t",
+				c("select add_months(create_time,-3) from t", "db2"));
+		assertEquals("select (create_time + 3 MONTHS) from t",
+				c("select add_months(create_time,+3) from t", "db2"));
+		// db2 单个占位符裸拼不加多余括号
+		assertEquals("select (create_time + ? MONTHS) from t",
+				c("select add_months(create_time,?) from t", "db2"));
+		// pg 字面量基座包 ::timestamp(裸字符串+interval按interval解析报错)
+		assertEquals("select (('2026-12-09 10:00:00')::timestamp + make_interval(months => 2)) from t",
+				c("select add_months('2026-12-09 10:00:00',2) from t", "postgresql"));
+		// pg 列基座不cast(保持原样),表达式月数原生求值
+		assertEquals("select (create_time + make_interval(months => 1+2)) from t",
+				c("select add_months(create_time,1+2) from t", "postgresql"));
+		// mysql 表达式月数原生求值
+		assertEquals("select DATE_ADD(create_time, INTERVAL 1+2 MONTH) from t",
+				c("select add_months(create_time,1+2) from t", "mysql"));
+	}
 	// ============ 2026-10-11 全量拼写审计:别库用户的原生写法作为源 ==========
 
 	@Test
@@ -263,40 +293,40 @@ public class CommonFuncDialectTest {
 		// mysql系:本库原生拼写透传,外来拼写归一DATE_ADD
 		assertEquals("select date_add(create_time, INTERVAL 2 MONTH) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "mysql"));
-		assertEquals("select DATE_ADD(create_time, INTERVAL (2) MONTH) from t",
+		assertEquals("select DATE_ADD(create_time, INTERVAL 2 MONTH) from t",
 				c("select dateadd(month,2,create_time) from t", "mysql"));
-		assertEquals("select DATE_ADD(create_time, INTERVAL -(3) DAY) from t",
+		assertEquals("select DATE_ADD(create_time, INTERVAL -3 DAY) from t",
 				c("select date_sub(create_time, INTERVAL 3 DAY) from t", "mysql"));
 		// sqlserver:dateadd透传,外来拼写归一DATEADD
 		assertEquals("select dateadd(day, 2, create_time) from t",
 				c("select dateadd(day, 2, create_time) from t", "sqlserver"));
-		assertEquals("select DATEADD(month, (2), create_time) from t",
+		assertEquals("select DATEADD(month, 2, create_time) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "sqlserver"));
-		// oracle系/kingbase:月走add_months,日走算术,时分秒折算
-		assertEquals("select add_months(create_time,(2)) from t",
+		// oracle系/kingbase:月走add_months;oracle日/时分秒走NUMTODSINTERVAL保TIMESTAMP小数秒,kingbase算术
+		assertEquals("select add_months(create_time,2) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "oracle"));
-		assertEquals("select (create_time + (3)) from t",
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(3,'DAY')) from t",
 				c("select dateadd(day,3,create_time) from t", "oracle"));
-		assertEquals("select (create_time - (3)) from t",
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(-3,'DAY')) from t",
 				c("select date_sub(create_time, INTERVAL 3 DAY) from t", "oracle"));
-		assertEquals("select (create_time + (5)/24) from t",
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(5,'HOUR')) from t",
 				c("select date_add(create_time, INTERVAL 5 HOUR) from t", "oracle"));
-		assertEquals("select add_months(create_time,(2)) from t",
+		assertEquals("select add_months(create_time,2) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "kingbase"));
 		// vanilla pg:区间乘法
-		assertEquals("select (create_time + (2) * interval '1 month') from t",
+		assertEquals("select (create_time + 2 * interval '1 month') from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "postgresql"));
 		// og系:月走add_months,日走区间
-		assertEquals("select add_months(create_time,(2)) from t",
+		assertEquals("select add_months(create_time,2) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "opengauss"));
 		// db2/hana/ch/h2
-		assertEquals("select (create_time + (2) MONTHS) from t",
+		assertEquals("select (create_time + 2 MONTHS) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "db2"));
-		assertEquals("select ADD_DAYS(create_time,(3)) from t",
+		assertEquals("select ADD_DAYS(create_time,3) from t",
 				c("select dateadd(day,3,create_time) from t", "hana"));
-		assertEquals("select addMonths(create_time,(2)) from t",
+		assertEquals("select addMonths(create_time,2) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "clickhouse"));
-		assertEquals("select DATEADD('MONTH', (2), create_time) from t",
+		assertEquals("select DATEADD('MONTH', 2, create_time) from t",
 				c("select date_add(create_time, INTERVAL 2 MONTH) from t", "h2"));
 		// sqlite响亮放弃(月份修饰符不钳制月末)
 		assertEquals("select date_add(create_time, INTERVAL 2 MONTH) from t",
@@ -304,11 +334,79 @@ public class CommonFuncDialectTest {
 		// adddate/subdate简写(天)
 		assertEquals("select adddate(create_time, 5) from t",
 				c("select adddate(create_time, 5) from t", "mysql"));
-		assertEquals("select (create_time + (5)) from t",
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(5,'DAY')) from t",
 				c("select adddate(create_time, 5) from t", "oracle"));
-		assertEquals("select (create_time - (5)) from t",
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(-5,'DAY')) from t",
 				c("select subdate(create_time, 5) from t", "oracle"));
 	}
+
+	/**
+	 * 带符号纯数字 interval 的负负得正归一与各库裸输出;表达式仍加括号保优先级
+	 */
+	@Test
+	public void dateAddSignedLiteralAndExpression() {
+		// 负负得正:date_sub(x, INTERVAL -5 DAY) = x + 5 天,各库裸正数
+		assertEquals("select DATE_ADD(create_time, INTERVAL 5 DAY) from t",
+				c("select date_sub(create_time, INTERVAL -5 DAY) from t", "mysql"));
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(5,'DAY')) from t",
+				c("select date_sub(create_time, INTERVAL -5 DAY) from t", "oracle"));
+		assertEquals("select (create_time + 5 * interval '1 day') from t",
+				c("select date_sub(create_time, INTERVAL -5 DAY) from t", "postgresql"));
+		assertEquals("select DATEADD(day, 5, create_time) from t",
+				c("select date_sub(create_time, INTERVAL -5 DAY) from t", "sqlserver"));
+		// date_add(x, INTERVAL -5 DAY) = x - 5 天:oracle 裸负数;mysql 原生拼写透传
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(-5,'DAY')) from t",
+				c("select date_add(create_time, INTERVAL -5 DAY) from t", "oracle"));
+		assertEquals("select date_add(create_time, INTERVAL -5 DAY) from t",
+				c("select date_add(create_time, INTERVAL -5 DAY) from t", "mysql"));
+		// 显式 +5:date_sub → -5
+		assertEquals("select DATE_ADD(create_time, INTERVAL -5 DAY) from t",
+				c("select date_sub(create_time, INTERVAL +5 DAY) from t", "mysql"));
+		// 表达式加括号保优先级:mysql date_sub 1+2 → -(1+2);oracle WEEK 1+2 → (1+2)*7
+		assertEquals("select DATE_ADD(create_time, INTERVAL -(1+2) DAY) from t",
+				c("select date_sub(create_time, INTERVAL 1+2 DAY) from t", "mysql"));
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(((1+2))*7,'DAY')) from t",
+				c("select date_add(create_time, INTERVAL 1+2 WEEK) from t", "oracle"));
+	}
+
+	/**
+	 * mysql原生二参 INTERVAL 形态(adddate/subdate):按单位换算而非按天二次拼装;缺单位词响亮保留
+	 */
+	@Test
+	public void addDateIntervalSecondArg() {
+		// 本库原生拼写透传(adddate);subdate 归一为 DATE_ADD 负区间
+		assertEquals("select adddate(create_time, INTERVAL 5 DAY) from t",
+				c("select adddate(create_time, INTERVAL 5 DAY) from t", "mysql"));
+		assertEquals("select DATE_ADD(create_time, INTERVAL -5 DAY) from t",
+				c("select subdate(create_time, INTERVAL 5 DAY) from t", "mysql"));
+		// 其余方言按 INTERVAL 单位换算,不再生成 (INTERVAL 5 DAY) 这类非法参数
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(5,'DAY')) from t",
+				c("select adddate(create_time, INTERVAL 5 DAY) from t", "oracle"));
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(-5,'DAY')) from t",
+				c("select subdate(create_time, INTERVAL 5 DAY) from t", "oracle"));
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(-5,'HOUR')) from t",
+				c("select subdate(create_time, INTERVAL 5 HOUR) from t", "oracle"));
+		assertEquals("select ((create_time) + NUMTODSINTERVAL((2)*7,'DAY')) from t",
+				c("select adddate(create_time, INTERVAL 2 WEEK) from t", "oracle"));
+		assertEquals("select (create_time - 5 DAYS) from t",
+				c("select subdate(create_time, INTERVAL 5 DAY) from t", "db2"));
+		assertEquals("select (create_time - 5 * interval '1 day') from t",
+				c("select subdate(create_time, INTERVAL 5 DAY) from t", "postgresql"));
+		assertEquals("select ADD_DAYS(create_time,5) from t",
+				c("select adddate(create_time, INTERVAL 5 DAY) from t", "hana"));
+		assertEquals("select addDays(create_time,5) from t",
+				c("select adddate(create_time, INTERVAL 5 DAY) from t", "clickhouse"));
+		// mysql系成员同样按 INTERVAL 解析(subdate 归一为负区间)
+		assertEquals("select DATE_ADD(create_time, INTERVAL -5 DAY) from t",
+				c("select subdate(create_time, INTERVAL 5 DAY) from t", "tidb"));
+		// 负区间与符号归一联动:subdate(x, INTERVAL -5 DAY) 等价 x + 5
+		assertEquals("select ((create_time) + NUMTODSINTERVAL(5,'DAY')) from t",
+				c("select subdate(create_time, INTERVAL -5 DAY) from t", "oracle"));
+		// INTERVAL 缺单位词:响亮保留
+		assertEquals("select adddate(create_time, INTERVAL 5) from t",
+				c("select adddate(create_time, INTERVAL 5) from t", "oracle"));
+	}
+
 	@Test
 	public void uuidSecondRoundSpellings() {
 		// update 2026-10-11 拼写审计第二轮:h2/pg/ch/扩展的uuid族原生写法作为源
@@ -355,6 +453,24 @@ public class CommonFuncDialectTest {
 		assertEquals("select LEFT(LEFT(id,3)+REPLICATE('0',3),3) from t",
 				c("select rpad(id,3,'0') from t", "sqlserver"));
 		assertEquals("select lpad(id,3,'0') from t", c("select lpad(id,3,'0') from t", "sqlite"));
+	}
+
+	/**
+	 * RIGHT 表达式长度负起点加括号保优先级(真库实测 -1+2 曾返回整串);负小数长度归空串
+	 */
+	@Test
+	public void rightExpressionLengthPrecedence() {
+		// 表达式长度:加括号 -(1+2),oracle/sqlite 自尾部取3位
+		assertEquals("select substr(name,-(1+2)) from t", c("select right(name,1+2) from t", "oracle"));
+		assertEquals("select substr(name,-(1+2)) from t", c("select right(name,1+2) from t", "sqlite"));
+		assertEquals("select substr(name,-(4-1)) from t", c("select right(name,4-1) from t", "oracle"));
+		// 纯数字仍裸拼
+		assertEquals("select substr(name,-3) from t", c("select right(name,3) from t", "oracle"));
+		// 负整数/负小数长度<=0:统一空串形态(对齐mysql负长度返回空串)
+		assertEquals("select substr(name,1,0) from t", c("select right(name,-3) from t", "oracle"));
+		assertEquals("select substr(name,1,0) from t", c("select right(name,-3.5) from t", "sqlite"));
+		// LEFT 表达式长度无需括号(第三参独立求值)
+		assertEquals("select substr(name,1,1+2) from t", c("select left(name,1+2) from t", "oracle"));
 	}
 
 	@Test
@@ -452,7 +568,7 @@ public class CommonFuncDialectTest {
 		// 18环境仅sqlserver无mod函数(真库实测),转%运算符;其余原生透传
 		assertEquals("select mod(score,3) from t", c("select mod(score,3) from t", "mysql"));
 		assertEquals("select mod(score,3) from t", c("select mod(score,3) from t", "hana"));
-		assertEquals("select (score % 3) from t", c("select mod(score,3) from t", "sqlserver"));
+		assertEquals("select ((score) % (3)) from t", c("select mod(score,3) from t", "sqlserver"));
 		assertEquals("select mod(score,3) from t", c("select mod(score,3) from t", "sqlite"));
 	}
 }

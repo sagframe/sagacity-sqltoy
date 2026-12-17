@@ -19,7 +19,7 @@ import org.sagacity.sqltoy.utils.XMLUtil;
 
 /**
  * 回归测试：(24)Set传入combineQueryInStr不再CCE;(25)脏日期两级解析失败有日志(行为不变返回null);
- * (28)calculate失败返回原表达式(契约不变)但日志带表达式内容;(56)XXE防护——含doctype的xml被拒
+ * (28)calculate失败抛 IllegalArgumentException;(56)XXE防护——含doctype的xml被拒
  */
 public class EdgeBatch6Test {
 
@@ -42,9 +42,11 @@ public class EdgeBatch6Test {
 	}
 
 	@Test
-	public void calculateFailureReturnsOriginalWithLogging() {
-		// 契约不变:计算失败返回原表达式字符串(调用方容错依赖此行为)
-		assertEquals("1++2", ExpressionUtil.calculate("1++2"));
+	public void calculateFailureThrowsIllegalArgumentException() {
+		// 行为变更:计算失败改为抛 IllegalArgumentException,不再返回原表达式字符串
+		IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+				() -> ExpressionUtil.calculate("1++2"));
+		assertTrue(ex.getMessage().contains("1++2"));
 		// 正常计算
 		assertEquals("3.0", ExpressionUtil.calculate("1+2"));
 	}

@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.sagacity.sqltoy.SqlToyConstants;
 import org.sagacity.sqltoy.SqlToyThreadDataHolder;
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.IgnoreCaseSet;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
@@ -42,6 +43,12 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 	 * 数据库方言
 	 */
 	private String dialect;
+
+	// 方言转换会抹掉原始拼写与参数结构(如to_char→strftime不可逆),保留转换前源码供其他方言重新适配
+	private String sourceSql;
+	private String sourceCountSql;
+	private ConcurrentHashMap<String, SqlToyConfig> parsedDialects;
+	private Set<String> overriddenFastParts;
 
 	/**
 	 * update 2026-9-23
@@ -297,6 +304,34 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 	 */
 	public void setSql(String sql) {
 		this.sql = sql;
+		setSourceSql(null);
+	}
+
+	private void invalidateFastPart(String part) {
+		// 显式设置的片段按新内容适配，避免跨方言重新解析时恢复旧片段。
+		if (sourceSql != null) {
+			if (overriddenFastParts == null) {
+				overriddenFastParts = new HashSet<>(4);
+			}
+			overriddenFastParts.add(part);
+		}
+		dialectSqlMap.keySet().removeIf(key -> key.endsWith("." + part));
+	}
+
+	public String getSourceSql() {
+		return sourceSql;
+	}
+
+	public void setSourceSql(String sql) {
+		this.sourceSql = sql;
+		this.parsedDialects = sql == null ? null : new ConcurrentHashMap<>(2);
+		this.overriddenFastParts = null;
+		dialectSqlMap.clear();
+	}
+
+	/** XML 分页可从原文绑定参数。显式覆盖的快分页片段以调用方提供的内容为准。 */
+	public String getPagingSourceSql() {
+		return id != null && overriddenFastParts == null ? sourceSql : null;
 	}
 
 	/**
@@ -428,6 +463,7 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 	 */
 	public void setFastSql(String fastSql) {
 		this.fastSql = fastSql;
+		invalidateFastPart("fastSql");
 	}
 
 	/**
@@ -442,6 +478,7 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 	 */
 	public void setFastWithSql(String fastWithSql) {
 		this.fastWithSql = fastWithSql;
+		invalidateFastPart("fastWithSql");
 	}
 
 	/**
@@ -456,6 +493,7 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 	 */
 	public void setFastPreSql(String fastPreSql) {
 		this.fastPreSql = fastPreSql;
+		invalidateFastPart("fastPreSql");
 	}
 
 	/**
@@ -470,6 +508,7 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 	 */
 	public void setFastTailSql(String fastTailSql) {
 		this.fastTailSql = fastTailSql;
+		invalidateFastPart("fastTailSql");
 	}
 
 	/**
@@ -510,6 +549,18 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 	 */
 	public void setCountSql(String countSql) {
 		this.countSql = countSql;
+		setSourceCountSql(null);
+	}
+
+	public String getSourceCountSql() {
+		return sourceCountSql;
+	}
+
+	public void setSourceCountSql(String countSql) {
+		this.sourceCountSql = countSql;
+		if (dialectSqlMap != null) {
+			dialectSqlMap.keySet().removeIf(key -> key.endsWith(".countSql"));
+		}
 	}
 
 	/**
@@ -604,6 +655,12 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 			// 其他属性则无需进行深度clone，因为不会去改变(noSqlConfigModel除外)
 			if (this.dialectSqlMap != null) {
 				cloned.dialectSqlMap = new ConcurrentHashMap<>(this.dialectSqlMap);
+			}
+			if (this.parsedDialects != null) {
+				cloned.parsedDialects = new ConcurrentHashMap<>(this.parsedDialects);
+			}
+			if (this.overriddenFastParts != null) {
+				cloned.overriddenFastParts = new HashSet<>(this.overriddenFastParts);
 			}
 			// noSqlConfigModel需clone:Elastic.endPoint()会改写endpoint,共享引用会污染缓存中的配置
 			if (this.noSqlConfigModel != null) {
@@ -760,17 +817,7 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 		if (StringUtil.isBlank(sqlContent)) {
 			return sqlContent;
 		}
-		// 换算方言用final局部变量承载(下方lambda捕获要求,if/else两分支各赋值一次)
-		final String convertDialect;
-		if (SqlToyConstants.realDialectFirst && realDialectMatched) {
-			DBProfile profile = SqlToyThreadDataHolder.getDBProfile();
-			String realDialect = (profile == null) ? null : profile.getRealDialect();
-			convertDialect = (StringUtil.isNotBlank(realDialect) && !realDialect.equalsIgnoreCase(dialect))
-					? realDialect.toLowerCase(Locale.ROOT)
-					: dialect;
-		} else {
-			convertDialect = dialect;
-		}
+		String convertDialect = resolveSqlDialect(dialect);
 		if (convertDialect == null || convertDialect.equals("") || convertDialect.equals(Dialect.UNDEFINE)) {
 			return sqlContent;
 		}
@@ -785,10 +832,31 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 		String key = convertDialect.concat(".").concat(type);
 		// update 2026-9-8 containsKey+get+put三次查找合并为computeIfAbsent(并发首查免重复计算)
 		return dialectSqlMap.computeIfAbsent(key, k -> {
-			String dialectSql = FunctionUtils.getDialectSql(sqlContent, convertDialect);
-			// 保留字处理
-			dialectSql = ReservedWordsUtil.convertSql(dialectSql, convertDbType);
-			return SqlWithAnalysis.adaptCteMaterialized(dialectSql, convertDbType);
+			String dialectSql;
+			if ("countSql".equals(type) && sourceCountSql != null) {
+				// count源码按目标方言重新解析(清注释/函数/保留字/embed),不在已转换产物上二次适配
+				dialectSql = SqlConfigParseUtils.parseCountSql(sourceCountSql, convertDialect);
+			} else if (!"countSql".equals(type) && sourceSql != null
+					&& (overriddenFastParts == null || !overriddenFastParts.contains(type))) {
+				SqlToyConfig variant = parsedDialects.computeIfAbsent(convertDialect,
+						d -> SqlConfigParseUtils.parseSqlToyConfig(sourceSql, d, sqlType));
+				// jre8同步适配:switch表达式(JDK14)改if-else链
+				if ("fastSql".equals(type)) {
+					dialectSql = variant.fastSql;
+				} else if ("fastPreSql".equals(type)) {
+					dialectSql = variant.fastPreSql;
+				} else if ("fastTailSql".equals(type)) {
+					dialectSql = variant.fastTailSql;
+				} else if ("fastWithSql".equals(type)) {
+					dialectSql = variant.fastWithSql;
+				} else {
+					dialectSql = variant.sql;
+				}
+			} else {
+				dialectSql = ReservedWordsUtil.convertSql(FunctionUtils.getDialectSql(sqlContent, convertDialect),
+						convertDbType);
+			}
+			return dialectSql == null ? null : SqlWithAnalysis.adaptCteMaterialized(dialectSql, convertDbType);
 		});
 	}
 
@@ -804,6 +872,18 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 		return this.id;
 	}
 
+	/** 返回函数及保留字转换使用的方言。 */
+	public String resolveSqlDialect(String dialect) {
+		if (SqlToyConstants.realDialectFirst && realDialectMatched) {
+			DBProfile profile = SqlToyThreadDataHolder.getDBProfile();
+			String realDialect = (profile == null) ? null : profile.getRealDialect();
+			if (StringUtil.isNotBlank(realDialect) && !realDialect.equalsIgnoreCase(dialect)) {
+				return realDialect.toLowerCase(Locale.ROOT);
+			}
+		}
+		return dialect;
+	}
+
 	public String getDialect() {
 		return dialect;
 	}
@@ -814,6 +894,9 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 
 	public void clearDialectSql() {
 		this.dialectSqlMap.clear();
+		if (parsedDialects != null) {
+			parsedDialects.clear();
+		}
 	}
 
 	/**

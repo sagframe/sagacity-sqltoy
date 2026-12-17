@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.sagacity.sqltoy.callback.TreeIdAndPidGet;
 import org.sagacity.sqltoy.config.model.SummaryColMeta;
 import org.sagacity.sqltoy.config.model.SummaryGroupMeta;
+import org.sagacity.sqltoy.exception.DataAccessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -906,7 +907,7 @@ public class CollectionUtil {
 	 * @param keyProp   作为key的属性名称或列序号(纯数字视为列序号)
 	 * @param valueProp 作为value的属性名称或列序号，null时value取整行数据
 	 * @param keyToStr  将key统一转成字符串
-	 * @return key为属性值、value为对应属性值或整行数据的HashMap，异常时返回已处理部分的空Map
+	 * @return key为属性值、value为对应属性值或整行数据的HashMap；转换失败抛 IllegalArgumentException
 	 */
 	public static HashMap hashList(Object data, Object keyProp, Object valueProp, boolean keyToStr) {
 		return hashList(data, keyProp, valueProp, keyToStr, false);
@@ -920,7 +921,7 @@ public class CollectionUtil {
 	 * @param valueProp    作为value的属性名称或列序号，null时value取整行数据
 	 * @param keyToStr     将key统一转成字符串
 	 * @param isLinkedHash 返回的是否为LinkedHashMap
-	 * @return key为属性值、value为对应属性值或整行数据的HashMap，异常时返回已处理部分的空Map
+	 * @return key为属性值、value为对应属性值或整行数据的HashMap；转换失败抛 IllegalArgumentException
 	 */
 	public static HashMap hashList(Object data, Object keyProp, Object valueProp, boolean keyToStr,
 			boolean isLinkedHash) {
@@ -1009,7 +1010,9 @@ public class CollectionUtil {
 			}
 			}
 		} catch (Exception e) {
-			logger.error("hashList method execution failed", e);
+			// 旧行为吞异常返回空/半成品 Map,调用方(树形/关联)会静默丢行;改为响亮失败
+			throw new IllegalArgumentException(
+					"sqltoy: hashList failed, keyProp=" + keyProp + ", valueProp=" + valueProp, e);
 		}
 		return result;
 	}
@@ -1466,8 +1469,9 @@ public class CollectionUtil {
 					result[i] = Short.valueOf(values[i]);
 				} else if ("java.lang.class".equals(type) || "class".equals(type)) {
 					try {
-						result[i] = Class.forName(values[i]);
-					} catch (ClassNotFoundException e) {
+						// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+						result[i] = BeanUtil.loadClass(values[i], null);
+					} catch (DataAccessException e) {
 					}
 				}
 			}
@@ -1835,7 +1839,7 @@ public class CollectionUtil {
 	 * @param dataSet  源数据集合，元素可为Map、List行或bean，null或空返回null
 	 * @param column   可以是数字也可以是一个字段名称
 	 * @param distinct 是否去除重复
-	 * @return 指定列的值组成的数组
+	 * @return 指定列的值组成的数组；bean 反射切列失败抛 IllegalArgumentException
 	 */
 	public static Object[] sliceColumn(List dataSet, String column, boolean distinct) {
 		if (dataSet == null || dataSet.isEmpty()) {
@@ -1866,9 +1870,9 @@ public class CollectionUtil {
 			List tmpResult = BeanUtil.reflectBeansToList(dataSet, new String[] { column });
 			return sliceColumn(tmpResult, 0, distinct).toArray();
 		} catch (Exception e) {
-			logger.error("sliceColumn method execution failed", e);
+			// 旧行为吞异常返回 null,sql in (:values) 等调用方易 NPE 或条件静默失效;改为响亮失败
+			throw new IllegalArgumentException("sqltoy: sliceColumn failed, column=" + column, e);
 		}
-		return null;
 	}
 
 	/**

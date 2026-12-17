@@ -89,7 +89,7 @@ public class PageOptimizeUtilsNamespaceTest {
 		queryExecutor.getInnerModel().paramsName = new String[] { "status" };
 		queryExecutor.getInnerModel().paramsValue = new Object[] { 1 };
 		String key = PageOptimizeUtils.generateOptimizeKey(context, config(), queryExecutor, pageOptimize());
-		assertTrue(key.contains("status=1"), key);
+		assertTrue(key.contains("status=java.lang.Integer:1:1"), key);
 		assertTrue(key.contains("tenantIds=[T1,T2]"), "有查询参数时应追加authTenants:" + key);
 	}
 

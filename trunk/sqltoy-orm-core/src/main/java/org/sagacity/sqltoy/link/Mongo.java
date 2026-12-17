@@ -25,6 +25,7 @@ import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.model.inner.DataSetResult;
 import org.sagacity.sqltoy.model.inner.QueryExecutorExtend;
 import org.sagacity.sqltoy.plugins.nosql.MongoElasticOperations;
+import org.sagacity.sqltoy.utils.BeanUtil;
 import org.sagacity.sqltoy.utils.ResultUtils;
 import org.sagacity.sqltoy.utils.StringUtil;
 import org.slf4j.Logger;
@@ -457,9 +458,12 @@ public class Mongo extends BaseLink {
 	 */
 	private MongoQuery getMongoQuery() throws Exception {
 		if (this.mongoQuery == null) {
-			mongoQuery = (MongoQuery) Class.forName(sqlToyContext.getMongoQueryClass()).getDeclaredConstructor()
-					.newInstance();
-			mongoQuery.initialize(sqlToyContext);
+			// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+			MongoQuery query = (MongoQuery) BeanUtil.loadClass(sqlToyContext.getMongoQueryClass(), null)
+					.getDeclaredConstructor().newInstance();
+			query.initialize(sqlToyContext);
+			// 初始化成功后再发布:失败时不残留半初始化查询对象,下一次调用可重试
+			this.mongoQuery = query;
 		}
 		return mongoQuery;
 	}

@@ -88,6 +88,8 @@ public class ParallelQueryExecutor implements Callable<ParallelQueryResult> {
 		} catch (Exception e) {
 			result.setSuccess(false);
 			result.setMessage(e.getMessage());
+			// 对齐 DialectExecutor:保留原始异常,避免上层只看到 message 丢堆栈
+			result.setCause(e);
 		}
 		return result;
 	}

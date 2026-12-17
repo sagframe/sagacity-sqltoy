@@ -3,7 +3,6 @@ package org.sagacity.sqltoy.plugins.sharding;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
@@ -11,6 +10,7 @@ import org.sagacity.sqltoy.SqlToyConstants;
 import org.sagacity.sqltoy.integration.AppContext;
 import org.sagacity.sqltoy.integration.ConnectionFactory;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
+import org.sagacity.sqltoy.utils.SqlUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,6 +62,8 @@ public class IdleConnectionMonitor extends Thread {
 				Thread.sleep(1000 * delaySeconds);
 			}
 		} catch (InterruptedException e) {
+			// 与循环内 sleep 中断处理及 SqlFileModifyWatcher 对齐:恢复中断标志供上层感知
+			Thread.currentThread().interrupt();
 			isRun = false;
 		}
 		while (isRun) {
@@ -93,20 +95,7 @@ public class IdleConnectionMonitor extends Thread {
 							dataBase[0], e);
 					weights[i] = 0;
 				} finally {
-					if (rs != null) {
-						try {
-							rs.close();
-						} catch (SQLException e) {
-							logger.error("close ResultSet method execution failed", e);
-						}
-					}
-					if (pst != null) {
-						try {
-							pst.close();
-						} catch (SQLException e) {
-							logger.error("close PreparedStatement method execution failed", e);
-						}
-					}
+					SqlUtil.closeQuietly(rs, pst);
 					// 只归还本轮实际获取的连接,且用获取它的同一数据源
 					if (conn != null && dataSource != null) {
 						connectionFactory.releaseConnection(conn, dataSource);
@@ -125,6 +114,7 @@ public class IdleConnectionMonitor extends Thread {
 			} catch (InterruptedException e) {
 				logger.warn("datasource sharding availability check error, monitoring will be stopped! {}",
 						e.getMessage(), e);
+				Thread.currentThread().interrupt();
 				isRun = false;
 			}
 		}

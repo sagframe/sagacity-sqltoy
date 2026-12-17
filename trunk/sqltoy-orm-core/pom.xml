@@ -3,7 +3,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>5.6.100.jre8</version>
+	<version>5.6.101.jre8</version>
 	<name>sagacity-sqltoy</name>
 	<description>sqltoy core code</description>
 	<artifactId>sagacity-sqltoy</artifactId>
@@ -12,15 +12,15 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<ojdbc8.version>19.24.0.0</ojdbc8.version>
 		<ehcache.version>3.10.8</ehcache.version>
-		<httpclient5.version>5.6.5</httpclient5.version>
+		<httpclient5.version>5.6.6</httpclient5.version>
 		<!-- jre8同步适配:ES提交路径保留httpclient4+elasticsearch-rest-client
 		(rest5-client为JDK17生态),与httpclient5经不同包名共存 -->
 		<httpclient.version>4.5.14</httpclient.version>
 		<httpclient-core.version>4.4.16</httpclient-core.version>
 		<elastic-rest-client.version>8.17.4</elastic-rest-client.version>
-		<jackson2.version>2.23.0</jackson2.version>
+		<jackson2.version>2.23.1</jackson2.version>
 		<fastjson.version>2.0.66</fastjson.version>
-		<mongo.version>5.14.0</mongo.version>
+		<mongo.version>5.17.0</mongo.version>
 		<junit-jupiter.version>5.11.4</junit-jupiter.version>
 		<junit-platform.version>1.11.4</junit-platform.version>
 		<slf4j.version>2.0.20</slf4j.version>
@@ -29,20 +29,25 @@
 		<druid.version>1.2.28</druid.version>
 		<transmittable-thread-local>2.14.5</transmittable-thread-local>
 		<ulid-creator.version>5.2.4</ulid-creator.version>
-		<postgresql.version>42.7.14</postgresql.version>
+		<postgresql.version>42.7.15</postgresql.version>
 		<opengauss.version>7.0.0-og</opengauss.version>
 		<jts.version>1.20.0</jts.version>
+		<!-- update 2026-12-03 (同步自6.0) 保持2.16.1v:2.17.1p起驱动内嵌(shaded)整个org.postgresql.*类集
+		(jdbc/util/ds,含PGobject/PSQLException),pom中声明位次在postgresql之前,会在编译与
+		真库冒烟测试运行期遮蔽真正的postgresql驱动,破坏DataSourceUtils.resolvePGobjectHolder
+		按URL选择驱动专属PGobject的机制(实测testCompile即报PGSimpleDataSource.setURL受检异常);
+		上游改回独立包名后再升级 -->
 		<vastbase.version>2.16.1v</vastbase.version>
 		<starrocks.version>1.1.2</starrocks.version>
 		<byte-buddy.version>1.18.17</byte-buddy.version>
 		<!-- update 2026-11-10 真库冒烟测试驱动版本统一收敛到 properties(原直接写在 dependency 内) -->
 		<mysql.version>26.10.0</mysql.version>
-		<sqlserver.version>12.8.1.jre8</sqlserver.version>
+		<sqlserver.version>13.6.3.jre8</sqlserver.version>
 		<db2.version>12.1.5.0</db2.version>
-		<sqlite.version>3.54.1.0</sqlite.version>
+		<sqlite.version>3.55.0.0</sqlite.version>
 		<clickhouse.version>0.10.0</clickhouse.version>
 		<dm.version>8.1.3.140</dm.version>
-		<hana.version>2.30.11</hana.version>
+		<hana.version>2.30.12</hana.version>
 		<kingbase.version>9.0.1</kingbase.version>
 		<oceanbase.version>2.4.19</oceanbase.version>
 	</properties>

@@ -71,7 +71,8 @@ public class LastDay extends IFunction {
 		}
 		// vanilla pg/pg14:两拼写统一组合形态(月初+1月-1天,::date对齐mysql的date返回)
 		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14) {
-			return "((date_trunc('month'," + args[0] + ") + interval '1 month' - interval '1 day')::date)";
+			return "((date_trunc('month'," + FunctionUtils.castTimestampParam(FunctionUtils.castLiteralTimestamp(args[0]))
+					+ ") + interval '1 month' - interval '1 day')::date)";
 		}
 		if (dialect == DBType.CLICKHOUSE) {
 			return "toLastDayOfMonth(" + args[0] + ")";

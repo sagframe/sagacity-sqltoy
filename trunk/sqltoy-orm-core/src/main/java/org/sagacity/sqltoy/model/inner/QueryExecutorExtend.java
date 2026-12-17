@@ -240,7 +240,10 @@ public class QueryExecutorExtend implements Serializable {
 		// 整合sql中定义的filters和代码中扩展的filters
 		List<ParamFilterModel> filters = ParamFilterProcessor.combineFilters(sqlToyConfig.getFilters(), paramFilters);
 		// 调用sql配置的filter对最终参与查询的值进行处理，设置相应值为null实现部分条件sql不参与执行
-		return ParamFilterProcessor.filterValue(sqlToyContext, paramsName, paramsValue, filters);
+		// update 2026-12-17 下发 sql 自身声明的参数名:cache-arg 别名须在其内(全参名 paramsName 含解析期并入的别名,
+		// 不能作为别名校验的基准)
+		return ParamFilterProcessor.filterValue(sqlToyContext, paramsName, paramsValue, filters,
+				sqlToyConfig.getParamsName());
 	}
 
 	/**

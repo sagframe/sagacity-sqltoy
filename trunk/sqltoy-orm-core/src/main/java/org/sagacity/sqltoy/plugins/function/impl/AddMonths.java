@@ -38,6 +38,8 @@ public class AddMonths extends IFunction {
 		if (args == null || args.length < 2) {
 			return super.IGNORE;
 		}
+		String base = args[0].trim();
+		String cnt = args[1].trim();
 		// 原生:oracle/oracle11、dm/hana(真库实测)、openGauss系(og实测原生)、kingbase(实测)
 		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM || dialect == DBType.HANA
 				|| dialect == DBType.OPENGAUSS || dialect == DBType.GAUSSDB || dialect == DBType.MOGDB
@@ -45,38 +47,59 @@ public class AddMonths extends IFunction {
 				|| dialect == DBType.KINGBASE || dialect == DBType.HIGHGO) {
 			// update 2026-10-11 瀚高:add_months对裸字符串字面量报interval解析错(真库实测),字面量包cast(x as
 			// date);列/表达式保持原生透传
-			if (dialect == DBType.HIGHGO && !args[0].trim().equals(FunctionUtils.castLiteralDate(args[0]).trim())) {
-				return "add_months(" + FunctionUtils.castLiteralDate(args[0]) + "," + args[1] + ")";
+			if (dialect == DBType.HIGHGO && !base.equals(FunctionUtils.castLiteralDate(base).trim())) {
+				return "add_months(" + FunctionUtils.castLiteralDate(base) + "," + cnt + ")";
 			}
 			// update 2026-10-11
 			// oracle系(含dm/kingbase)对裸字符串字面量按NLS解析报ORA-01861,字面量参数包to_date渲染(真库实测);列/表达式保持原生透传
 			if ((dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
 					|| dialect == DBType.KINGBASE || dialect == DBType.HIGHGO)
-					&& !args[0].trim().equals(FunctionUtils.oracleDateLiteralExpr(args[0]).trim())) {
-				return "add_months(" + FunctionUtils.oracleDateLiteralExpr(args[0]) + "," + args[1] + ")";
+					&& !base.equals(FunctionUtils.oracleDateLiteralExpr(base).trim())) {
+				return "add_months(" + FunctionUtils.oracleDateLiteralExpr(base) + "," + cnt + ")";
 			}
 			return super.IGNORE;
 		}
 		// mysql系:DATE_ADD(x, INTERVAL n MONTH)(月末钳制语义与oracle一致)
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
 				|| dialect == DBType.STARROCKS || dialect == DBType.OCEANBASE) {
-			return "DATE_ADD(" + args[0] + ", INTERVAL " + args[1] + " MONTH)";
+			return "DATE_ADD(" + base + ", INTERVAL " + cnt + " MONTH)";
 		}
 		if (dialect == DBType.SQLSERVER) {
-			return "DATEADD(month, " + args[1] + ", " + args[0] + ")";
+			return "DATEADD(month, " + cnt + ", " + base + ")";
 		}
-		// vanilla pg:make_interval支持表达式月数(真库实测),date+interval月末钳制同oracle
+		// vanilla pg:make_interval支持表达式月数(真库实测),date+interval月末钳制同oracle;
+		// 字面量基座包::timestamp(裸字符串+interval按interval解析报错,真库实测,与DateAdd同口径)
 		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14) {
-			return "(" + args[0] + " + make_interval(months => " + args[1] + "))";
+			return "(" + FunctionUtils.castTimestampParam(FunctionUtils.castLiteralTimestamp(base))
+					+ " + make_interval(months => " + cnt + "))";
 		}
 		if (dialect == DBType.DB2) {
-			return "(" + args[0] + " + " + args[1] + " MONTHS)";
+			// DB2 在预编译阶段要求日期运算的基座类型，JDBC 绑定值无法补足该信息。
+			base = FunctionUtils.castTimestampArg(base);
+			// db2 labeled-duration:不画蛇添足,选绝对认可的写法——
+			// ① 符号归一(负负得正):纯数字带符号折入运算符,负数转减法 x-1 MONTHS,杜绝 x+(-1)/x--1;
+			// ② 括号内仅一个数字/占位符则裸拼不加括号(多余括号在 Kingbase mysql 模式会报错,DateAdd:117 真库实证);
+			// ③ 仅含运算符的表达式加括号防 x+1+2 MONTHS 被解析成 (x+1)+2 MONTHS(真库实测静默错值)
+			String mag = cnt;
+			boolean neg = false;
+			if (cnt.matches("[-+]\\d+(\\.\\d+)?")) {
+				neg = cnt.startsWith("-");
+				mag = cnt.substring(1);
+			}
+			if (mag.matches("\\d+(\\.\\d+)?")) {
+				return "(" + base + (neg ? " - " : " + ") + mag + " MONTHS)";
+			}
+			// 单个占位符(位置?/命名:name)裸拼,不加多余括号
+			if (cnt.equals("?") || cnt.matches(":\\w+")) {
+				return "(" + base + " + " + cnt + " MONTHS)";
+			}
+			return "(" + base + " + (" + cnt + ") MONTHS)";
 		}
 		if (dialect == DBType.CLICKHOUSE) {
-			return "addMonths(" + args[0] + "," + args[1] + ")";
+			return "addMonths(" + base + "," + cnt + ")";
 		}
 		if (dialect == DBType.H2) {
-			return "DATEADD('MONTH', " + args[1] + ", " + args[0] + ")";
+			return "DATEADD('MONTH', " + cnt + ", " + FunctionUtils.castTimestampParam(base) + ")";
 		}
 		// sqlite:月份修饰符不钳制月末(实测2026-01-31+1月=2026-03-03),不转换响亮保留
 		return super.IGNORE;

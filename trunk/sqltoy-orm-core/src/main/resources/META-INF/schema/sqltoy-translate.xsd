@@ -5,14 +5,22 @@
 	xmlns:xsd="http://www.w3.org/2001/XMLSchema"
 	targetNamespace="http://www.sagframe.com/schema/sqltoy-translate"
 	elementFormDefault="qualified">
+
+	<!-- 缓存条目通用属性：名称、过期、堆外/磁盘容量、国际化列映射 -->
 	<xsd:attributeGroup name="sqlToyTranslateAttrs">
 		<xsd:attribute name="cache" type="xsd:string"
-			use="required" />
+			use="required">
+			<xsd:annotation>
+				<xsd:documentation>
+					<p>缓存唯一名称，必填；SQL 中 &lt;translate cache="..."/&gt; 引用此名</p>
+				</xsd:documentation>
+			</xsd:annotation>
+		</xsd:attribute>
 		<xsd:attribute name="keep-alive" type="xsd:integer"
 			default="3600">
 			<xsd:annotation>
 				<xsd:documentation>
-				<![CDATA[unit is second]]>
+					<p>缓存存活秒数，默认 3600；local-translate 未配时默认 -1（不自动失效，由应用自行管理）</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
@@ -20,7 +28,7 @@
 			default="10000">
 			<xsd:annotation>
 				<xsd:documentation>
-				<![CDATA[unit is EntryUnit.ENTRIES]]>
+					<p>堆内条目上限（EntryUnit.ENTRIES），默认 10000</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
@@ -28,7 +36,7 @@
 			default="0">
 			<xsd:annotation>
 				<xsd:documentation>
-				<![CDATA[unit is MemoryUnit.MB]]>
+					<p>堆外缓存大小，单位 MB，默认 0</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
@@ -36,380 +44,725 @@
 			default="0">
 			<xsd:annotation>
 				<xsd:documentation>
-				<![CDATA[unit is MemoryUnit.MB]]>
+					<p>磁盘缓存大小，单位 MB，默认 0</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="i18n" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-				<![CDATA[example:zh_cn:1,en_us:2]]>
+					<p>国际化列映射，如 zh_cn:1,en_us:2（语言:缓存列下标）</p>
+					<p><b>示例：</b></p>
+					<pre><span style="color:#BABABA">i18n</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;zh_cn:1,en_us:2&quot;</span></pre>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="desc" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[cache description]]>
+					<p>缓存说明，仅便于维护，不参与运行</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 	</xsd:attributeGroup>
+
+	<!-- 增量更新检测器通用属性 -->
 	<xsd:attributeGroup name="sqlToyTranslateUpdater">
 		<xsd:attribute name="cache" type="xsd:string"
-			use="required" />
+			use="required">
+			<xsd:annotation>
+				<xsd:documentation>
+					<p>要增量刷新的缓存名，与 cache-translates 中定义对应</p>
+				</xsd:documentation>
+			</xsd:annotation>
+		</xsd:attribute>
 		<xsd:attribute name="has-inside-group"
 			type="xsd:boolean" default="false">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[whether the cache has internal groups, e.g. the dictionary classification inside a data dictionary cache]]>
+					<p>缓存是否有内部分组（如字典分类）；true 时增量结果第一列为分组/cacheType</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
-		<xsd:attribute name="check-frequency" type="xsd:string" />
+		<xsd:attribute name="check-frequency" type="xsd:string">
+			<xsd:annotation>
+				<xsd:documentation>
+					<p>检测频率：单一秒数如 15；或分时段 0..10:20?300,10:20..20?15,20..24?150</p>
+				</xsd:documentation>
+			</xsd:annotation>
+		</xsd:attribute>
 	</xsd:attributeGroup>
-	<!-- rest authentication modes: basic(username/password) and jwt(token based) -->
+
+	<!-- REST 认证：basic / jwt -->
 	<xsd:simpleType name="authTypeEnum">
 		<xsd:restriction base="xsd:string">
-			<xsd:enumeration value="basic" />
-			<xsd:enumeration value="jwt" />
+			<xsd:enumeration value="basic">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>Basic 认证（username/password）</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="jwt">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>JWT Token 认证</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
 		</xsd:restriction>
 	</xsd:simpleType>
-	<!-- jwt self-signing algorithms(HS: symmetric HMAC with shared secret; RS: asymmetric RSA, signed by private key and verified by public key) -->
 	<xsd:simpleType name="signAlgorithmEnum">
 		<xsd:restriction base="xsd:string">
-			<xsd:enumeration value="HS256" />
-			<xsd:enumeration value="HS384" />
-			<xsd:enumeration value="HS512" />
-			<xsd:enumeration value="RS256" />
-			<xsd:enumeration value="RS384" />
-			<xsd:enumeration value="RS512" />
+			<xsd:enumeration value="HS256">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>HMAC-SHA256（对称密钥）</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="HS384">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>HMAC-SHA384</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="HS512">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>HMAC-SHA512</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="RS256">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>RSA-SHA256（私钥签名、公钥验签）</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="RS384">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>RSA-SHA384</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="RS512">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p>RSA-SHA512</p>
+				</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
 		</xsd:restriction>
 	</xsd:simpleType>
-	<!-- rest request authentication attributes: basic(existing username/password) and jwt(token based) -->
 	<xsd:attributeGroup name="sqlToyTranslateRestAuth">
 		<xsd:attribute name="auth-type" type="tns:authTypeEnum">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[rest authentication mode: basic(default, username/password) or jwt(token based); under jwt mode token-url(fetch by login), token-secure-key(self-signed locally) and authorization(static token) are mutually exclusive, and the priority follows this order when multiple are configured]]>
+					<p>REST 认证模式：basic（默认，用户名密码）或 jwt。jwt 下 token-url / token-secure-key / authorization 互斥，优先级按此顺序</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="token-url" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[the login url to fetch the token under jwt mode: username/password are submitted as a form, the token is extracted from the json response by token-key and cached, re-fetched automatically when nearly expired or on 401]]>
+					<p>jwt：登录取 token 的 URL；以表单提交用户名密码，从 JSON 按 token-path 取 token 并缓存，临近过期或 401 时自动重取</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="token-path" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[the token field path in the login response json under jwt mode, dot path is supported(e.g. data.token), default: access_token]]>
+					<p>jwt：登录响应中 token 字段路径，支持点路径如 data.token；默认 access_token</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="token-prefix" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[the token header value prefix under jwt mode, default: Bearer; set to none to send the bare token value without prefix]]>
+					<p>jwt：请求头 token 前缀，默认 Bearer；设为 none 则只发裸 token</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="token-header" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[the http header name carrying the token under jwt mode, default: Authorization, e.g. Sag-Auth-Token]]>
+					<p>jwt：携带 token 的 HTTP 头名，默认 Authorization</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="token-expire" type="xsd:integer">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[the token validity period in seconds under jwt mode, the expires_in in the login response takes precedence when present, default: 1800]]>
+					<p>jwt：token 有效秒数；登录响应含 expires_in 时优先用响应值；默认 1800</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="token-secure-key" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[jwt self-signing mode: configure the signing key directly, the token(with claims sub=username, iat, exp) is generated locally without a login endpoint; for HS256/HS384/HS512 it is the shared secret, for RS256/RS384/RS512 it is the PKCS#8 PEM private key(-----BEGIN PRIVATE KEY-----, convertible by: openssl pkcs8 -topk8 -nocrypt); regenerated automatically when nearly expired, force re-signed and retried once on 401]]>
+					<p>jwt 自签：直接配置密钥本地生成 token（claims: sub/iat/exp）。HS* 用共享密钥；RS* 用 PKCS#8 PEM 私钥。临近过期自动重签，401 强制重签并重试一次</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="sign-algorithm" type="tns:signAlgorithmEnum">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[the signing algorithm for jwt self-signing mode: HS256(default), HS384, HS512(symmetric HMAC with shared secret) or RS256, RS384, RS512(asymmetric RSA, verified by the server with the public key)]]>
+					<p>jwt 自签算法：HS256（默认）/HS384/HS512 或 RS256/RS384/RS512</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 		<xsd:attribute name="authorization" type="xsd:string">
 			<xsd:annotation>
 				<xsd:documentation>
-					<![CDATA[a static token configured directly under jwt mode(long-lived token scenario, mutually exclusive with token-url), sent as the Authorization: {token-prefix} {token} header]]>
+					<p>jwt 静态长 token（与 token-url 互斥），以 Authorization: {token-prefix} {token} 发送</p>
 				</xsd:documentation>
 			</xsd:annotation>
 		</xsd:attribute>
 	</xsd:attributeGroup>
-	<xsd:element name="sagacity">
-		<xsd:complexType>
-			<xsd:choice maxOccurs="unbounded">
-				<xsd:element name="cache-translates">
-					<xsd:complexType>
-						<xsd:choice maxOccurs="unbounded">
-							<xsd:element name="sql-translate" minOccurs="0"
-								maxOccurs="unbounded">
-								<xsd:annotation>
-									<xsd:documentation>
-										<![CDATA[query directly by sql and put the result into cache, the general format is: key, name, segment1, segment2, status
-										the first column holds the code, the second holds the name, the rest are extension columns defined as needed, and the status is generally placed in the last column
-										]]>
-									</xsd:documentation>
-								</xsd:annotation>
-								<xsd:complexType mixed="true">
-									<xsd:sequence minOccurs="0">
-										<xsd:element name="sql" type="xsd:string" />
-									</xsd:sequence>
-									<xsd:attribute name="sql" type="xsd:string" />
-									<xsd:attribute name="datasource"
-										type="xsd:string" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateAttrs" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="service-translate" minOccurs="0"
-								maxOccurs="unbounded">
-								<xsd:annotation>
-									<xsd:documentation>
-										<![CDATA[fetch the cache by invoking a spring service, the result should be List<List> or List<Object[]>]]>
-									</xsd:documentation>
-								</xsd:annotation>
-								<xsd:complexType>
-									<xsd:attribute name="service" type="xsd:string"
-										use="required">
-										<xsd:annotation>
-											<xsd:documentation>
-									<![CDATA[the serviceName or the java class name, e.g. com.xxx.TranslateService]]>
-											</xsd:documentation>
-										</xsd:annotation>
-									</xsd:attribute>
-									<xsd:attribute name="method" type="xsd:string"
-										use="required">
-										<xsd:annotation>
-											<xsd:documentation>
-										<![CDATA[the service method must have one string parameter, e.g. getDictCache(String cacheType)]]>
-											</xsd:documentation>
-										</xsd:annotation>
-									</xsd:attribute>
-									<xsd:attributeGroup
-										ref="sqlToyTranslateAttrs" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="rest-translate" minOccurs="0"
-								maxOccurs="unbounded">
-								<xsd:complexType>
-									<xsd:attribute name="url" type="xsd:string"
-										use="required" />
-									<xsd:attribute name="username" type="xsd:string" />
-									<xsd:attribute name="password" type="xsd:string" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateRestAuth" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateAttrs" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="local-translate" minOccurs="0"
-								maxOccurs="unbounded">
-								<xsd:complexType mixed="true">
-									<xsd:attributeGroup
-										ref="sqlToyTranslateAttrs" />
-									<xsd:attribute name="properties"
-										type="xsd:string" />
-									<xsd:attribute name="dynamic-cache"
-										type="xsd:boolean">
-										<xsd:annotation>
-											<xsd:documentation>
-											<![CDATA[generally refers to combining local cache and distributed cache for extra large datasets: check the local cache first, then fetch from redis when missing]]>
-											</xsd:documentation>
-										</xsd:annotation>
-									</xsd:attribute>
-									<xsd:attribute name="dynamic-cache-initSize"
-										type="xsd:int">
-										<xsd:annotation>
-											<xsd:documentation>
-											<![CDATA[the initial capacity of the dynamic cache map, default 10000]]>
-											</xsd:documentation>
-										</xsd:annotation>
-									</xsd:attribute>
-									<xsd:attribute name="dynamic-cache-maxSize"
-										type="xsd:int">
-										<xsd:annotation>
-											<xsd:documentation>
-											<![CDATA[the maximum number of entries in the dynamic cache, default 100000]]>
-											</xsd:documentation>
-										</xsd:annotation>
-									</xsd:attribute>
-									<xsd:attribute name="dynamic-cache-loadFactor"
-										type="xsd:float">
-										<xsd:annotation>
-											<xsd:documentation>
-											<![CDATA[the load factor of the dynamic cache map, default 0.75]]>
-											</xsd:documentation>
-										</xsd:annotation>
-									</xsd:attribute>
-									<xsd:attribute name="sid" type="xsd:string">
-										<xsd:annotation>
-											<xsd:documentation>
-											<![CDATA[the identifier used along with dynamic-cache]]>
-											</xsd:documentation>
-										</xsd:annotation>
-									</xsd:attribute>
-								</xsd:complexType>
-							</xsd:element>
-						</xsd:choice>
-						<xsd:attribute name="disk-store-path"
-							default="./translateCaches" />
-						<xsd:attribute name="default-keep-alive"
-							type="xsd:integer" default="3600">
-							<xsd:annotation>
-								<xsd:documentation>
-								<![CDATA[unit is second]]>
-								</xsd:documentation>
-							</xsd:annotation>
-						</xsd:attribute>
-						<xsd:attribute name="default-heap"
-							type="xsd:integer" default="10000">
-							<xsd:annotation>
-								<xsd:documentation>
-								<![CDATA[unit is EntryUnit.ENTRIES]]>
-								</xsd:documentation>
-							</xsd:annotation>
-						</xsd:attribute>
-						<xsd:attribute name="default-off-heap"
-							type="xsd:integer" default="0">
-							<xsd:annotation>
-								<xsd:documentation>
-								<![CDATA[unit is MemoryUnit.MB]]>
-								</xsd:documentation>
-							</xsd:annotation>
-						</xsd:attribute>
-						<xsd:attribute name="default-disk-size"
-							type="xsd:integer" default="0">
-							<xsd:annotation>
-								<xsd:documentation>
-								<![CDATA[unit is MemoryUnit.MB]]>
-								</xsd:documentation>
-							</xsd:annotation>
-						</xsd:attribute>
-					</xsd:complexType>
 
-				</xsd:element>
-				<xsd:element name="cache-update-checkers" minOccurs="0"
-					maxOccurs="1">
-					<xsd:annotation>
-						<xsd:documentation>
-							<![CDATA[
-							1. the result must be two columns: cacheName, cacheType(can be null); the request parameter: lastUpdateTime;
-							2. check-frequency: can be a single number such as 5(check every 5 seconds), or a segmented mode such as 0..10:20?300,10:20..20?15,20..24?150
-							]]>
-						</xsd:documentation>
-					</xsd:annotation>
-					<xsd:complexType>
-						<xsd:choice maxOccurs="unbounded">
-							<xsd:element name="sql-checker" minOccurs="0"
-								maxOccurs="unbounded">
-								<xsd:complexType mixed="true">
-									<!-- sql supports three forms: the sql="sqlId" attribute reference, the <sql> child element, or sql written directly inside the element, so the child element is optional -->
-									<xsd:sequence minOccurs="0">
-										<xsd:element name="sql" type="xsd:string" />
-									</xsd:sequence>
-									<xsd:attribute name="id" type="xsd:string" />
-									<xsd:attribute name="sql" type="xsd:string" />
-									<xsd:attribute name="check-frequency"
-										type="xsd:string" />
-									<xsd:attribute name="datasource"
-										type="xsd:string" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="service-checker" minOccurs="0"
-								maxOccurs="unbounded">
-								<xsd:complexType mixed="true">
-									<xsd:attribute name="id" type="xsd:string" />
-									<xsd:attribute name="service" type="xsd:string"
-										use="required" />
-									<xsd:attribute name="method" type="xsd:string"
-										use="required" />
-									<xsd:attribute name="check-frequency"
-										type="xsd:string" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="rest-checker" minOccurs="0"
-								maxOccurs="unbounded">
-								<xsd:complexType mixed="true">
-									<xsd:attribute name="id" type="xsd:string" />
-									<xsd:attribute name="url" type="xsd:string"
-										use="required" />
-									<xsd:attribute name="check-frequency"
-										type="xsd:string" />
-									<xsd:attribute name="username" type="xsd:string" />
-									<xsd:attribute name="password" type="xsd:string" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateRestAuth" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="sql-increment-checker"
-								minOccurs="0" maxOccurs="unbounded">
-								<xsd:complexType mixed="true">
-									<!-- sql supports three forms: the sql="sqlId" attribute reference, the <sql> child element, or sql written directly inside the element, so the child element is optional -->
-									<xsd:sequence minOccurs="0">
-										<xsd:element name="sql" type="xsd:string" />
-									</xsd:sequence>
-									<xsd:attribute name="sql" type="xsd:string" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateUpdater" />
-									<xsd:attribute name="datasource"
-										type="xsd:string" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="service-increment-checker"
-								minOccurs="0" maxOccurs="unbounded">
-								<xsd:complexType mixed="true">
-									<xsd:attribute name="service" type="xsd:string"
-										use="required" />
-									<xsd:attribute name="method" type="xsd:string"
-										use="required" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateUpdater" />
-								</xsd:complexType>
-							</xsd:element>
-							<xsd:element name="rest-increment-checker"
-								minOccurs="0" maxOccurs="unbounded">
-								<xsd:complexType mixed="true">
-									<xsd:attribute name="url" type="xsd:string"
-										use="required" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateUpdater" />
-									<xsd:attribute name="username" type="xsd:string" />
-									<xsd:attribute name="password" type="xsd:string" />
-									<xsd:attributeGroup
-										ref="sqlToyTranslateRestAuth" />
-								</xsd:complexType>
-							</xsd:element>
-						</xsd:choice>
-						<xsd:attribute name="cluster-time-deviation"
-							type="xsd:integer" default="1">
+	<!-- 根类型：官方根元素 sqltoy-translate；兼容历史别名 sagacity -->
+	<xsd:complexType name="sqlToyTranslateRootType">
+		<xsd:choice maxOccurs="unbounded">
+			<xsd:element name="cache-translates">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p><b>语义：</b>定义翻译缓存来源（SQL / Spring Service / REST / 本地）。默认 keep-alive=1 小时，频繁变更的缓存建议配 cache-update-checkers。</p>
+					<p><b>示例：</b></p>
+					<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">cache-translates</span> <span style="color:#BABABA">default-keep-alive</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;3600&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dictKeyName&quot;</span> <span style="color:#BABABA">datasource</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dataSource&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">    </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span><span style="color:#A9B7C6">select DICT_KEY,DICT_NAME,STATUS from SQLTOY_DICT_DETAIL where DICT_TYPE=:dictType</span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql-translate</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">local-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;ctxCache&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">cache-translates</span><span style="color:#E8BF6A">&gt;</span></pre>
+				</xsd:documentation>
+				</xsd:annotation>
+				<xsd:complexType>
+					<xsd:choice maxOccurs="unbounded">
+						<xsd:element name="sql-translate" minOccurs="0"
+							maxOccurs="unbounded">
 							<xsd:annotation>
 								<xsd:documentation>
-									<![CDATA[
-										the time deviation among cluster nodes(in seconds), the base check time is reduced by this deviation when detecting cache updates.
-									]]>
+									<p><b>语义：</b>用 SQL 查询加载缓存。结果列约定：第 1 列 code、第 2 列 name，其后扩展列，status 一般放最后。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dictKeyName&quot;</span> <span style="color:#BABABA">datasource</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dataSource&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span><span style="color:#A9B7C6">&lt;![CDATA[</span>&#10;<span style="color:#A9B7C6">  select t.DICT_KEY,t.DICT_NAME,t.STATUS</span>&#10;<span style="color:#A9B7C6">  from SQLTOY_DICT_DETAIL t where t.DICT_TYPE=:dictType</span>&#10;<span style="color:#A9B7C6">  ]]&gt;</span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql-translate</span><span style="color:#E8BF6A">&gt;</span></pre>
 								</xsd:documentation>
 							</xsd:annotation>
-						</xsd:attribute>
-					</xsd:complexType>
-				</xsd:element>
-			</xsd:choice>
-		</xsd:complexType>
+							<xsd:complexType mixed="true">
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="sql" type="xsd:string">
+										<xsd:annotation>
+											<xsd:documentation>
+					<p>加载缓存的 SQL；也可用属性 sql=&quot;sqlId&quot; 引用已定义 SQL，或直接写在元素文本中</p>
+				</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:attribute name="sql" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>引用已注册的 SQL id（与子元素 &lt;sql&gt;、元素文本三选一）</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="datasource"
+									type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>数据源名称，可选；不配则用默认数据源</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateAttrs" />
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="service-translate" minOccurs="0"
+							maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>调用 Spring Bean 方法加载缓存；返回 List&lt;List&gt; 或 List&lt;Object[]&gt;。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">service-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dictCache&quot;</span> <span style="color:#BABABA">service</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;com.xxx.TranslateService&quot;</span> <span style="color:#BABABA">method</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;getDictCache&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType>
+								<xsd:attribute name="service" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+									<p>Bean 名或全限定类名，如 com.xxx.TranslateService</p>
+											</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="method" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+										<p>方法须接受一个 String 参数（cacheType），如 getDictCache(String cacheType)</p>
+											</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateAttrs" />
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="rest-translate" minOccurs="0"
+							maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>通过 REST 接口拉取缓存数据；可配 basic/jwt 认证。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">rest-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;remoteDict&quot;</span> <span style="color:#BABABA">url</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;https://api.example/dict&quot;</span> <span style="color:#BABABA">auth-type</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;basic&quot;</span> <span style="color:#BABABA">username</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;u&quot;</span> <span style="color:#BABABA">password</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;p&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType>
+								<xsd:attribute name="url" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>REST 拉取地址，必填</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="username" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>basic 认证用户名；jwt 登录取 token 时也可作为表单用户名</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="password" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>basic 认证密码；jwt 登录取 token 时也可作为表单密码</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateRestAuth" />
+								<xsd:attributeGroup
+									ref="sqlToyTranslateAttrs" />
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="local-translate" minOccurs="0"
+							maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>本地缓存占位：sqltoy 只建缓存实例，数据由应用自行 put。未配 keep-alive 时默认不过期。可配 dynamic-cache 做本地+分布式（先本地后 Redis）超大主数据。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">local-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;ctxCache&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">local-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;skuCache&quot;</span> <span style="color:#BABABA">dynamic-cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;true&quot;</span> <span style="color:#BABABA">sid</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;sku&quot;</span> <span style="color:#BABABA">dynamic-cache-maxSize</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;100000&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType mixed="true">
+								<xsd:attributeGroup
+									ref="sqlToyTranslateAttrs" />
+								<xsd:attribute name="properties"
+									type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>可选属性扩展配置</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="dynamic-cache"
+									type="xsd:boolean">
+									<xsd:annotation>
+										<xsd:documentation>
+											<p>超大数据：本地缓存 + 分布式；先查本地，未命中再从 Redis 等拉取</p>
+											</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="dynamic-cache-initSize"
+									type="xsd:int">
+									<xsd:annotation>
+										<xsd:documentation>
+											<p>动态缓存 Map 初始容量，默认 10000</p>
+											</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="dynamic-cache-maxSize"
+									type="xsd:int">
+									<xsd:annotation>
+										<xsd:documentation>
+											<p>动态缓存最大条目数，默认 100000</p>
+											</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="dynamic-cache-loadFactor"
+									type="xsd:float">
+									<xsd:annotation>
+										<xsd:documentation>
+											<p>动态缓存 Map 负载因子，默认 0.75</p>
+											</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="sid" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+											<p>配合 dynamic-cache 的业务标识</p>
+											</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+							</xsd:complexType>
+						</xsd:element>
+					</xsd:choice>
+					<xsd:attribute name="disk-store-path"
+						default="./translateCaches">
+						<xsd:annotation>
+							<xsd:documentation>
+					<p>磁盘缓存存储路径，默认 ./translateCaches</p>
+				</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+					<xsd:attribute name="default-keep-alive"
+						type="xsd:integer" default="3600">
+						<xsd:annotation>
+							<xsd:documentation>
+								<p>各 translate 未单独配置时的默认存活秒数，默认 3600</p>
+								</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+					<xsd:attribute name="default-heap"
+						type="xsd:integer" default="10000">
+						<xsd:annotation>
+							<xsd:documentation>
+								<p>默认堆内条目上限</p>
+								</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+					<xsd:attribute name="default-off-heap"
+						type="xsd:integer" default="0">
+						<xsd:annotation>
+							<xsd:documentation>
+								<p>默认堆外大小（MB）</p>
+								</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+					<xsd:attribute name="default-disk-size"
+						type="xsd:integer" default="0">
+						<xsd:annotation>
+							<xsd:documentation>
+								<p>默认磁盘缓存大小（MB）</p>
+								</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="cache-update-checkers" minOccurs="0"
+				maxOccurs="1">
+				<xsd:annotation>
+					<xsd:documentation>
+							<p><b>语义：</b>缓存变更检测。全量 checker 结果两列：cacheName、cacheType（可空），入参 lastUpdateTime；增量 checker 刷新指定 cache。check-frequency 可为 15 或分时段写法。</p>
+							<p><b>示例：</b></p>
+							<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">cache-update-checkers</span> <span style="color:#BABABA">cluster-time-deviation</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;1&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql-increment-checker</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dictKeyName&quot;</span> <span style="color:#BABABA">check-frequency</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;15&quot;</span> <span style="color:#BABABA">has-inside-group</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;true&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">    </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span><span style="color:#A9B7C6">select DICT_TYPE,DICT_KEY,DICT_NAME,STATUS from SQLTOY_DICT_DETAIL where UPDATE_TIME&gt;=:lastUpdateTime</span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql-increment-checker</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">cache-update-checkers</span><span style="color:#E8BF6A">&gt;</span></pre>
+						</xsd:documentation>
+				</xsd:annotation>
+				<xsd:complexType>
+					<xsd:choice maxOccurs="unbounded">
+						<xsd:element name="sql-checker" minOccurs="0"
+							maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>SQL 全量变更检测：查出需刷新的 cacheName/cacheType。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql-checker</span> <span style="color:#BABABA">check-frequency</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;0..8:30?180,8:30..20?30,20..24?120&quot;</span> <span style="color:#BABABA">datasource</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dataSource&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span><span style="color:#A9B7C6">select distinct 'dictKeyName',DICT_TYPE from sag_dict_detail where UPDATE_TIME&gt;=:lastUpdateTime</span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql-checker</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType mixed="true">
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="sql" type="xsd:string">
+										<xsd:annotation>
+											<xsd:documentation>
+					<p>检测 SQL；也可用属性 sql 或元素文本</p>
+				</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:attribute name="id" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测器 id，可选</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="cache" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>可选；填写后参与更新检测器去重：同一次解析加载的全部 translate 配置文件内 cache 不可重复，重复即抛异常</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="sql" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>引用 SQL id，或与子元素/文本三选一</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="check-frequency"
+									type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测频率：秒数或分时段表达式</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="datasource"
+									type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>数据源名称，可选</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="service-checker" minOccurs="0"
+							maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>通过 Spring Service 做全量变更检测。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">service-checker</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;sessionCache&quot;</span> <span style="color:#BABABA">service</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;com.example.DemoService&quot;</span> <span style="color:#BABABA">method</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;check&quot;</span> <span style="color:#BABABA">check-frequency</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;30&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType mixed="true">
+								<xsd:attribute name="id" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测器 id，可选</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="cache" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>可选；填写后参与更新检测器去重：同一次解析加载的全部 translate 配置文件内 cache 不可重复，重复即抛异常</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+
+								<xsd:attribute name="service" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>Bean 名或类名，必填</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="method" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测方法名，必填</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="check-frequency"
+									type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测频率</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="rest-checker" minOccurs="0"
+							maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>通过 REST 做全量变更检测。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">rest-checker</span> <span style="color:#BABABA">url</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;https://api.example/cache-check&quot;</span> <span style="color:#BABABA">check-frequency</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;60&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType mixed="true">
+								<xsd:attribute name="id" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测器 id，可选</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="cache" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>可选；填写后参与更新检测器去重：同一次解析加载的全部 translate 配置文件内 cache 不可重复，重复即抛异常</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+
+								<xsd:attribute name="url" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测接口 URL，必填</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="check-frequency"
+									type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>检测频率</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="username" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>认证用户名</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="password" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>认证密码</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateRestAuth" />
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="sql-increment-checker"
+							minOccurs="0" maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>SQL 增量刷新指定 cache；has-inside-group=true 时结果第一列为分组。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql-increment-checker</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dictKeyName&quot;</span> <span style="color:#BABABA">check-frequency</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;15&quot;</span> <span style="color:#BABABA">has-inside-group</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;true&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span><span style="color:#A9B7C6">select DICT_TYPE,DICT_KEY,DICT_NAME,STATUS from SQLTOY_DICT_DETAIL where UPDATE_TIME&gt;=:lastUpdateTime</span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sql-increment-checker</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType mixed="true">
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="sql" type="xsd:string">
+										<xsd:annotation>
+											<xsd:documentation>
+					<p>增量查询 SQL</p>
+				</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:attribute name="sql" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>引用 SQL id，或与子元素/文本三选一</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateUpdater" />
+								<xsd:attribute name="datasource"
+									type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>数据源名称，可选</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="service-increment-checker"
+							minOccurs="0" maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>Service 增量刷新指定 cache。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">service-increment-checker</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;dictCache&quot;</span> <span style="color:#BABABA">service</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;com.xxx.CacheService&quot;</span> <span style="color:#BABABA">method</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;fetchIncrement&quot;</span> <span style="color:#BABABA">check-frequency</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;20&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType mixed="true">
+								<xsd:attribute name="service" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>Bean 名或类名，必填</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="method" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>增量拉取方法名，必填</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateUpdater" />
+							</xsd:complexType>
+						</xsd:element>
+						<xsd:element name="rest-increment-checker"
+							minOccurs="0" maxOccurs="unbounded">
+							<xsd:annotation>
+								<xsd:documentation>
+									<p><b>语义：</b>REST 增量刷新指定 cache。</p>
+									<p><b>示例：</b></p>
+									<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">rest-increment-checker</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;remoteDict&quot;</span> <span style="color:#BABABA">url</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;https://api.example/dict/inc&quot;</span> <span style="color:#BABABA">check-frequency</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;30&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span></pre>
+								</xsd:documentation>
+							</xsd:annotation>
+							<xsd:complexType mixed="true">
+								<xsd:attribute name="url" type="xsd:string"
+									use="required">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>增量接口 URL，必填</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateUpdater" />
+								<xsd:attribute name="username" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>认证用户名</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attribute name="password" type="xsd:string">
+									<xsd:annotation>
+										<xsd:documentation>
+					<p>认证密码</p>
+				</xsd:documentation>
+									</xsd:annotation>
+								</xsd:attribute>
+								<xsd:attributeGroup
+									ref="sqlToyTranslateRestAuth" />
+							</xsd:complexType>
+						</xsd:element>
+					</xsd:choice>
+					<xsd:attribute name="cluster-time-deviation"
+						type="xsd:integer" default="1">
+						<xsd:annotation>
+							<xsd:documentation>
+									<p>集群节点时间偏差（秒）；检测时基准时间会减去该偏差，避免漏刷；绝对值超过 60 会被限制</p>
+								</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+				</xsd:complexType>
+			</xsd:element>
+		</xsd:choice>
+	</xsd:complexType>
+
+	<xsd:element name="sagacity" type="tns:sqlToyTranslateRootType">
+		<xsd:annotation>
+			<xsd:documentation>
+					<p><b>语义：</b>缓存翻译配置根元素的历史别名（兼容保留，官方推荐使用 sqltoy-translate）。内含 cache-translates 与可选 cache-update-checkers。</p>
+					<p><b>示例：</b></p>
+					<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sagacity</span> <span style="color:#BABABA">xmlns</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;http://www.sagframe.com/schema/sqltoy-translate&quot;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#BABABA">xmlns:xsi</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;http://www.w3.org/2001/XMLSchema-instance&quot;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#BABABA">xsi:schemaLocation</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;http://www.sagframe.com/schema/sqltoy-translate https://sagframe.github.io/schema/sqltoy-translate.xsd&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">cache-translates</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">    </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">local-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;ctxCache&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">cache-translates</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sagacity</span><span style="color:#E8BF6A">&gt;</span></pre>
+				</xsd:documentation>
+		</xsd:annotation>
+	</xsd:element>
+	<!-- 官方根元素；运行时按标签名解析，因此 sagacity 等历史根元素名同样可用 -->
+	<xsd:element name="sqltoy-translate" type="tns:sqlToyTranslateRootType">
+		<xsd:annotation>
+			<xsd:documentation>
+					<p><b>语义：</b>缓存翻译配置根元素（官方推荐）。内含 cache-translates 与可选 cache-update-checkers。</p>
+					<p><b>示例：</b></p>
+					<pre><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">sqltoy-translate</span> <span style="color:#BABABA">xmlns</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;http://www.sagframe.com/schema/sqltoy-translate&quot;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#BABABA">xmlns:xsi</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;http://www.w3.org/2001/XMLSchema-instance&quot;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#BABABA">xsi:schemaLocation</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;http://www.sagframe.com/schema/sqltoy-translate https://sagframe.github.io/schema/sqltoy-translate.xsd&quot;</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">cache-translates</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">    </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">local-translate</span> <span style="color:#BABABA">cache</span><span style="color:#E8BF6A">=</span><span style="color:#6A8759">&quot;ctxCache&quot;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#A9B7C6">  </span><span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">cache-translates</span><span style="color:#E8BF6A">&gt;</span>&#10;<span style="color:#E8BF6A">&lt;</span><span style="color:#E8BF6A">/</span><span style="color:#E8BF6A">sqltoy-translate</span><span style="color:#E8BF6A">&gt;</span></pre>
+				</xsd:documentation>
+		</xsd:annotation>
 	</xsd:element>
 </xsd:schema>

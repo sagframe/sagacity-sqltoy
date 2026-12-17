@@ -309,9 +309,16 @@ public class EntityManager {
 				entityMeta = new EntityMeta();
 				entityMeta.setEntityClass(realEntityClass);
 				// 表名
-				entityMeta.setTableName(entity.tableName());
-				if (StringUtil.isNotBlank(entity.schema())) {
-					entityMeta.setSchema(entity.schema());
+				// update 2026-11-29 支持ignoreEntitySchema:切库部署时忽略实体配置的schema(含tableName
+				// 形如"schema.table"的隐含schema),统一依赖连接默认schema;解析期直接短路,
+				// 使CRUD、级联、分表、ddl存在性检查、外键排序等所有下游自然走无schema路径
+				if (isIgnoreEntitySchema(sqlToyContext)) {
+					entityMeta.setTableName(stripSchemaPrefix(entity.tableName()));
+				} else {
+					entityMeta.setTableName(entity.tableName());
+					if (StringUtil.isNotBlank(entity.schema())) {
+						entityMeta.setSchema(entity.schema());
+					}
 				}
 				entityMeta.setTableComment(entity.comment());
 				// 主键约束(已经废弃)
@@ -859,11 +866,14 @@ public class EntityManager {
 		// 解析外键信息
 		if (field.getAnnotation(Foreign.class) != null) {
 			Foreign foregin = field.getAnnotation(Foreign.class);
+			// update 2026-11-29 ignoreEntitySchema时外表名同步剥离schema前缀,避免ddl外键与排序键携带切换前库的schema
+			String foreignTableName = isIgnoreEntitySchema(sqlToyContext) ? stripSchemaPrefix(foregin.table())
+					: foregin.table();
 			Map<String, ForeignModel> foreignFieldMap = entityMeta.getForeignFields();
 			if (foreignFieldMap == null) {
 				foreignFieldMap = new HashMap<String, ForeignModel>();
 			}
-			ForeignModel foreignModel = foreignFieldMap.get(foregin.table());
+			ForeignModel foreignModel = foreignFieldMap.get(foreignTableName);
 			if (foreignModel == null) {
 				foreignModel = new ForeignModel();
 				if (foregin.constraintName().equals("")) {
@@ -871,7 +881,7 @@ public class EntityManager {
 				} else {
 					foreignModel.setConstraintName(foregin.constraintName());
 				}
-				foreignModel.setForeignTable(foregin.table());
+				foreignModel.setForeignTable(foreignTableName);
 				foreignModel.setDeleteRestict(foregin.deleteRestict());
 				foreignModel.setUpdateRestict(foregin.updateRestict());
 				foreignModel.setColumns(new String[] { column.name() });
@@ -887,7 +897,7 @@ public class EntityManager {
 				foreignModel.setColumns(columns);
 				foreignModel.setForeignColumns(foreignColumns);
 			}
-			foreignFieldMap.put(foregin.table(), foreignModel);
+			foreignFieldMap.put(foreignTableName, foreignModel);
 			entityMeta.setForeignFields(foreignFieldMap);
 		}
 		// 兼容type不设置场景，根据字段类型自动补充,为时序数据库等手工简化写注解做准备
@@ -1016,7 +1026,17 @@ public class EntityManager {
 		if (idGenerator.toLowerCase(Locale.ROOT).startsWith("@bean(")) {
 			String beanName = idGenerator.substring(idGenerator.indexOf("(") + 1, idGenerator.indexOf(")"))
 					.replaceAll("\"|\'", "").trim();
-			IdGeneratorsInstance.put(idGenerator, (IdGenerator) sqlToyContext.getBean(beanName));
+			Object bean = sqlToyContext.getBean(beanName);
+			// getBean 失败仅打日志返回 null;此处若仍 put null,后续取号会 NPE 且难追到配置错误
+			if (bean == null) {
+				throw new IllegalArgumentException(
+						"sqltoy: id generator @bean(" + beanName + ") not found in appContext!");
+			}
+			if (!(bean instanceof IdGenerator)) {
+				throw new IllegalArgumentException("sqltoy: id generator @bean(" + beanName + ") must implement "
+						+ IdGenerator.class.getName() + ", actual=" + bean.getClass().getName());
+			}
+			IdGeneratorsInstance.put(idGenerator, (IdGenerator) bean);
 		} else {
 			String generator = IdGeneratorsMap.get(idGenerator.toLowerCase(Locale.ROOT));
 			generator = (generator != null) ? IdGeneratorPackage.concat(generator) : idGenerator;
@@ -1027,7 +1047,8 @@ public class EntityManager {
 			}
 			// 自定义(不依赖spring模式),用法在quickvo中配置例如:com.xxxx..CustomIdGenerator
 			try {
-				IdGenerator idGeneratorBean = (IdGenerator) Class.forName(generator).getDeclaredConstructor()
+				// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+				IdGenerator idGeneratorBean = (IdGenerator) BeanUtil.loadClass(generator, null).getDeclaredConstructor()
 						.newInstance();
 				idGeneratorBean.initialize(sqlToyContext);
 				IdGeneratorsInstance.put(idGenerator, idGeneratorBean);
@@ -1039,9 +1060,7 @@ public class EntityManager {
 	}
 
 	/**
-	 * @description AOT 构建期收集实体 @Id 上运行期可能经 Class.forName 实例化的主键生成器类名: 内置
-	 *              strategy/default 别名展开为实现类,带包名的 generator/strategy 归一旧包路径;
-	 * @bean(name) 由框架 bean 容器保障,不返回
+	 * @description 收集实体(含父类链)上 @Id/@BusinessId 指向的主键生成器实现类全名,供各框架 native/AOT 登记
 	 * @param entityClass 实体类
 	 * @return 主键生成器实现类全名集合
 	 */
@@ -1050,16 +1069,19 @@ public class EntityManager {
 		if (entityClass == null) {
 			return classNames;
 		}
-		for (Field field : entityClass.getDeclaredFields()) {
-			Id id = field.getAnnotation(Id.class);
-			if (id != null) {
-				addIdGeneratorClassName(classNames, id.generator());
-				addIdGeneratorClassName(classNames, id.strategy());
-			}
-			// @BusinessId 与 @Id 使用同一 processIdGenerator 路径,自定义类同样需要 AOT 注册
-			BusinessId businessId = field.getAnnotation(BusinessId.class);
-			if (businessId != null) {
-				addIdGeneratorClassName(classNames, businessId.generator());
+		// 与运行期 parseAllFields 同口径:沿父类链收集,漏登记才是问题
+		for (Class<?> classType = entityClass; classType != null && !classType.equals(Object.class); classType = classType
+				.getSuperclass()) {
+			for (Field field : classType.getDeclaredFields()) {
+				Id id = field.getAnnotation(Id.class);
+				if (id != null) {
+					addIdGeneratorClassName(classNames, id.generator());
+					addIdGeneratorClassName(classNames, id.strategy());
+				}
+				BusinessId businessId = field.getAnnotation(BusinessId.class);
+				if (businessId != null) {
+					addIdGeneratorClassName(classNames, businessId.generator());
+				}
 			}
 		}
 		return classNames;
@@ -1405,5 +1427,23 @@ public class EntityManager {
 
 	public ConcurrentHashMap<String, EntityMeta> getAllEntities() {
 		return entitysMetaMap;
+	}
+
+	/**
+	 * 是否忽略实体上配置的schema(context可能为null,如DDLFactory.createSqlFile独立生成脚本文件的场景)
+	 */
+	private static boolean isIgnoreEntitySchema(SqlToyContext sqlToyContext) {
+		return sqlToyContext != null && Boolean.TRUE.equals(sqlToyContext.getIgnoreEntitySchema());
+	}
+
+	/**
+	 * 剥离表名上的schema前缀,取最后一个"."之后的部分
+	 */
+	private static String stripSchemaPrefix(String tableName) {
+		if (tableName == null) {
+			return null;
+		}
+		int dotIndex = tableName.lastIndexOf('.');
+		return (dotIndex >= 0) ? tableName.substring(dotIndex + 1) : tableName;
 	}
 }

@@ -185,7 +185,8 @@ public class EntityResultSetProxy<T> {
 			if (IS_NATIVE) {
 				throw new IllegalStateException("EntityResultSetProxy for [" + clazz.getName()
 						+ "] is not pre-generated in the native image; add the entity class to "
-						+ "spring.sqltoy.native-entity-proxies or solon.sqltoy.native-entity-proxies", e);
+						+ "spring.sqltoy.native-entity-proxies / solon.sqltoy.native-entity-proxies / "
+						+ "quarkus.sqltoy.native-entity-proxies", e);
 			}
 			// JVM: 保留原有动态生成能力
 			proxyCls = PROXY_CLASS_CACHE.findOrInsert(clazz.getClassLoader(), proxyName, () -> {

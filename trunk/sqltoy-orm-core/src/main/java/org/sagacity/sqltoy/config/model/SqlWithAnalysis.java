@@ -222,10 +222,8 @@ public class SqlWithAnalysis implements Serializable {
 			}
 			parenIdx = groupStr.indexOf("(", asIndex);
 			ext = groupStr.substring(asIndex + 2, parenIdx);
-			// update 2026-9-3 findBodyEnd替代原getSymMarkIndex配对
-			// endWith = StringUtil.getSymMarkIndex("(", ")", tailSql, withAsMatcher.start()
-			// + asIndex);
-			endWith = findBodyEnd(tailSql, withAsMatcher.start() + asIndex, backslashEscape);
+			// 复用定位 WITH 的等长掩码，跳过 PostgreSQL $$、E'' 和 Oracle q'' 等字面量中的括号。
+			endWith = findBodyEndInMask(maskedTailSql, withAsMatcher.start() + asIndex);
 			if (endWith < 0) {
 				throw cteBodyException();
 			}
@@ -278,10 +276,7 @@ public class SqlWithAnalysis implements Serializable {
 			}
 			parenIdx = groupStr.indexOf("(", asIndex);
 			ext = groupStr.substring(asIndex + 2, parenIdx);
-			// update 2026-9-3 findBodyEnd替代原getSymMarkIndex配对
-			// endWith = StringUtil.getSymMarkIndex("(", ")", tailSql, otherMatcher.start()
-			// + asIndex);
-			endWith = findBodyEnd(tailSql, otherMatcher.start() + asIndex, backslashEscape);
+			endWith = findBodyEndInMask(maskedTailSql, otherMatcher.start() + asIndex);
 			if (endWith < 0) {
 				throw cteBodyException();
 			}
@@ -314,28 +309,26 @@ public class SqlWithAnalysis implements Serializable {
 	}
 
 	/**
-	 * 查找with体的配对')'位置:跳过'...'字符串字面量(''成对转义)并支持括号嵌套,
-	 * 规避字面量内的)被误当with体终结导致提取截断(如select ')' as mark场景)
-	 * 
-	 * @param sql
-	 * @param fromIndex 从该位置开始查找with体的'('
-	 * @return 配对')'的位置,未找到返回-1
-	 */
-	private static int findBodyEnd(String sql, int fromIndex) {
-		return findBodyEnd(sql, fromIndex, false);
-	}
-
-	/**
-	 * update 2026-11-14 按方言引号语义查找with体配对')':mysql系\'为转义,标准SQL反斜杠不转义。
+	 * 在已掩去字面量内容的等长掩码串上查找with体的配对')':从fromIndex起第一个'('开始计数,支持括号嵌套
 	 *
-	 * @param sql             sql
-	 * @param fromIndex       从该位置开始查找with体的'('
-	 * @param backslashEscape true:反斜杠转义引号(MySQL);false:标准SQL
-	 * @return 配对')'的位置,未找到返回-1
+	 * @param maskedSql 字面量掩码串(字面量内的括号已置为空白)
+	 * @param fromIndex 从该位置开始查找with体的'('
+	 * @return 配对')'的位置,未配对返回-1
 	 */
-	private static int findBodyEnd(String sql, int fromIndex, boolean backslashEscape) {
-		// 委托StringUtil的字面量感知括号配对(语义一致,统一维护)
-		return StringUtil.getSymMarkIndexSkipQuoted("(", ")", sql, fromIndex, backslashEscape);
+	private static int findBodyEndInMask(String maskedSql, int fromIndex) {
+		int depth = -1;
+		for (int i = Math.max(fromIndex, 0); i < maskedSql.length(); i++) {
+			char c = maskedSql.charAt(i);
+			if (c == '(') {
+				depth = (depth == -1) ? 1 : depth + 1;
+			} else if (c == ')' && depth > 0) {
+				depth--;
+				if (depth == 0) {
+					return i;
+				}
+			}
+		}
+		return -1;
 	}
 
 	/**
@@ -393,7 +386,7 @@ public class SqlWithAnalysis implements Serializable {
 	 * MATERIALIZED ("改写为"AS (",
 	 * 规避混入PG专有关键字导致的执行报错。剔除复用parse()的CTE精确定位:ext(as与'('之间文本,
 	 * withPattern仅允许其承载0~2个单词即[not] materialized)是物化hint的唯一合法位置,仅当ext确含materialized
-	 * 才做位置级替换——派生表别名(非CTE,不进withSqlSet)、字面量文本(findBodyEnd括号配对已规避)绝不会被误剔,无正则启发式。
+	 * 才做位置级替换，避免误删派生表别名和字面量中的同名文本。
 	 * 不含materialized关键字时走零开销快速通道。剔除只移除优化hint、不改变CTE查询语义, 对不支持库本就无物化概念,行为等价于用户未写hint
 	 *
 	 * @param sql    原始sql(可为整条语句或with片段)

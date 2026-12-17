@@ -13,6 +13,12 @@ import org.sagacity.sqltoy.model.LockMode;
  * @author zhongxuchen
  */
 public class SqlServerLockSqlEdgeTest {
+	@Test
+	public void standardBackslashPathAndQuotedLineMarkersKeepTheirQuotes() {
+		String sql = "select * from files where path='C:\\' and note='a--b'";
+		assertEquals("select * from files with (rowlock xlock) where path='C:\\' and note='a--b'",
+				SqlServerDialectUtils.lockSql(sql, null, LockMode.UPGRADE));
+	}
 
 	private static String lock(String sql, String tableName) {
 		return SqlServerDialectUtils.lockSql(sql, tableName, LockMode.UPGRADE);

@@ -7,6 +7,7 @@ import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.integration.DistributeIdGenerator;
 import org.sagacity.sqltoy.model.MapKit;
 import org.sagacity.sqltoy.plugins.id.IdGenerator;
+import org.sagacity.sqltoy.utils.BeanUtil;
 import org.sagacity.sqltoy.utils.DateUtil;
 import org.sagacity.sqltoy.utils.IdUtil;
 import org.sagacity.sqltoy.utils.SqlUtil;
@@ -34,9 +35,12 @@ public class RedisIdGenerator implements IdGenerator {
 	@Override
 	public void initialize(SqlToyContext sqlToyContext) throws Exception {
 		if (distributeIdGenerator == null) {
-			distributeIdGenerator = (DistributeIdGenerator) Class.forName(sqlToyContext.getDistributeIdGeneratorClass())
-					.getDeclaredConstructor().newInstance();
-			distributeIdGenerator.initialize(sqlToyContext.getAppContext());
+			// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+			DistributeIdGenerator generator = (DistributeIdGenerator) BeanUtil
+					.loadClass(sqlToyContext.getDistributeIdGeneratorClass(), null).getDeclaredConstructor().newInstance();
+			generator.initialize(sqlToyContext.getAppContext());
+			// 初始化成功后再发布:失败时保持null,后续initialize可重试而不是复用半初始化实例
+			distributeIdGenerator = generator;
 		}
 	}
 

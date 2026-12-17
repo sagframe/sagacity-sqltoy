@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.lambda.engine;
 import java.sql.Types;
 import java.time.temporal.Temporal;
 import java.util.Date;
+import java.util.Locale;
 import java.util.function.Function;
 
 import org.sagacity.sqltoy.config.model.EntityMeta;
@@ -152,7 +153,7 @@ public final class LambdaTypeChecker {
 		if (fieldType == null || fieldType.isEmpty()) {
 			return true;
 		}
-		String type = fieldType.toLowerCase();
+		String type = fieldType.toLowerCase(Locale.ROOT);
 		int dot = type.lastIndexOf('.');
 		if (dot >= 0) {
 			type = type.substring(dot + 1);

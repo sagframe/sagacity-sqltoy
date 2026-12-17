@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
+import org.sagacity.sqltoy.utils.StringUtil;
 
 /**
  * @project sagacity-sqltoy
@@ -26,6 +27,9 @@ public class Extract extends IFunction {
 
 	// extract(x from y)参数内的分量 FROM 分隔
 	private static Pattern FROM_PATTERN = Pattern.compile("(?i)^(\\w+)\\s+from\\s+(.+)$");
+
+	private static final Pattern TIMESTAMP_CAST_START = Pattern.compile("(?i)^cast\\s*\\(");
+	private static final Pattern TIMESTAMP_CAST_END = Pattern.compile("(?i)\\s+as\\s+timestamp(?:\\s*\\(\\s*\\d+\\s*\\))?\\s*\\)$");
 
 	@Override
 	public String dialects() {
@@ -62,8 +66,15 @@ public class Extract extends IFunction {
 			part = m.group(1).toUpperCase(Locale.ROOT);
 			base = m.group(2).trim();
 		}
-		if (!isSupported(part)) {
+		if (!isSupported(part) && !(dialect == DBType.DB2
+				&& ("DOW".equals(part) || "DOY".equals(part) || "WEEK".equals(part)))) {
 			return super.IGNORE;
+		}
+		boolean datePart = !"HOUR".equals(part) && !"MINUTE".equals(part) && !"SECOND".equals(part);
+		if (dialect == DBType.DB2 || (datePart && "datepart".equals(funLow)
+				&& (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14
+						|| dialect == DBType.KINGBASE || dialect == DBType.OPENGAUSS))) {
+			base = FunctionUtils.castTimestampParam(base);
 		}
 		// 原生EXTRACT族(mysql系含OB/tidb/doris/starrocks/pg系含og族/kingbase/vastbase/
 		// ch/hana/h2;oracle年月日原生):归一EXTRACT形态渲染(幂等)
@@ -85,7 +96,8 @@ public class Extract extends IFunction {
 			}
 			return "EXTRACT(" + part + " FROM " + typed + ")";
 		}
-		if (dialect == DBType.SQLSERVER) {
+		// 达梦原生 DATEPART 保留整型秒，EXTRACT 和 date_part 的秒分量允许小数。
+		if (dialect == DBType.SQLSERVER || (dialect == DBType.DM && "datepart".equals(funLow))) {
 			return "DATEPART(" + part.toLowerCase(Locale.ROOT) + "," + base + ")";
 		}
 		if (dialect == DBType.SQLITE) {
@@ -104,7 +116,10 @@ public class Extract extends IFunction {
 				return "to_number(to_char(" + ob + ",'Q'))";
 			}
 			if ("HOUR".equals(part) || "MINUTE".equals(part) || "SECOND".equals(part)) {
-				return "EXTRACT(" + part + " FROM CAST(" + ob + " AS TIMESTAMP))";
+				if (!isTimestampCast(ob)) {
+					ob = "CAST(" + ob + " AS TIMESTAMP)";
+				}
+				return "EXTRACT(" + part + " FROM " + ob + ")";
 			}
 			return "EXTRACT(" + part + " FROM " + ob + ")";
 		}
@@ -116,6 +131,12 @@ public class Extract extends IFunction {
 			return "EXTRACT(" + part + " FROM " + base + ")";
 		}
 		return super.IGNORE;
+	}
+
+	private static boolean isTimestampCast(String base) {
+		Matcher start = TIMESTAMP_CAST_START.matcher(base);
+		return start.find() && TIMESTAMP_CAST_END.matcher(base).find()
+				&& StringUtil.getSymMarkIndexSkipQuoted("(", ")", base, start.end() - 1) == base.length() - 1;
 	}
 
 	private static boolean isSupported(String part) {

@@ -70,7 +70,8 @@ public class DialectExtUtils {
 		String isNullFunction = profile.getNullFunction();
 		Integer dbType = profile.getDbType();
 		// update 2023-5-13 缓存机制,避免每次动态组织insert语句
-		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler);
+		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler, sequence,
+				isAssignPK);
 		String insertSql = insertSqlCache.get(sqlCacheKey);
 		if (null != insertSql) {
 			return insertSql;
@@ -388,7 +389,8 @@ public class DialectExtUtils {
 		String isNullFunction = profile.getNullFunction();
 		Integer dbType = profile.getDbType();
 		// update 2023-5-13 缓存方式快速获取sql
-		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler);
+		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler, sequence,
+				isAssignPK);
 		String insertIgnoreSql = insertIgnoreSqlCache.get(sqlCacheKey);
 		if (null != insertIgnoreSql) {
 			return insertIgnoreSql;
@@ -553,6 +555,10 @@ public class DialectExtUtils {
 	 * 上下文/数据源共享,缺维度会让后一个上下文或数据源串用先落地的sql(多上下文不同unifyFieldsHandler、
 	 * MySQL与按mysql方言配置的OceanBase共存、DB2 11.5与12.1共存等),属"静态缓存key未覆盖全部依赖"的缺陷
 	 * </p>
+	 * <p>
+	 * update 2026-11-29 再补实体schema维度(ignoreEntitySchema开关使同JVM多context的实体schema状态不同,
+	 * 而sql文本经由getSchemaTable取决于schema),null以"-"占位
+	 * </p>
 	 * 
 	 * @param entityMeta
 	 * @param tableName
@@ -563,16 +569,26 @@ public class DialectExtUtils {
 	 */
 	static String getCacheKey(EntityMeta entityMeta, String tableName, DBProfile profile, PKStrategy pkStrategy,
 			IUnifyFieldsHandler unifyFieldsHandler) {
+		return getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler, null, false);
+	}
+
+	static String getCacheKey(EntityMeta entityMeta, String tableName, DBProfile profile, PKStrategy pkStrategy,
+			IUnifyFieldsHandler unifyFieldsHandler, String sequence, boolean isAssignPK) {
 		// update 2026-9-7
 		// 缓存key组成:主键策略(save单条与saveAll批量机制存在差异,save时sequence策略提前获取sequence值变成assign策略)
 		// 与rowversion校准状态(避免校准前后rowVersionColumns判据不同生成的语句命中同一条缓存;与SqlServerDialectUtils.getCacheKey对齐,非sqlserver库恒为null不影响)
 		int dbType = profile.getDbType();
+		// update 2026-11-29 补schema维度:sql文本经由EntityMeta.getSchemaTable取决于实体schema,
+		// 同JVM多context(ignoreEntitySchema开关状态不同)静态缓存共享,缺维度会串用先落地的sql
 		return entityMeta.getEntityClass().getName() + "[" + tableName + "]dbType=" + dbType
 				+ ((pkStrategy == null) ? "" : pkStrategy.getValue()) + "|rv="
 				+ ((entityMeta.getRowVersionColumns() == null) ? -1 : entityMeta.getRowVersionColumns().hashCode())
 				+ "|pf=" + profile.getRealDBType() + "," + (profile.isOceanBase() ? 1 : 0) + ","
 				+ profile.getMajorVersion() + "," + profile.getHasGseSchema() + "|uf="
-				+ unifyFieldsSqlToken(unifyFieldsHandler);
+				+ unifyFieldsSqlToken(unifyFieldsHandler) + "|seq=" + ((sequence == null) ? "-" : sequence) + "|asg="
+				+ (isAssignPK ? 1 : 0) + "|nf=" + ((profile.getNullFunction() == null) ? "-" : profile.getNullFunction())
+				+ "|rw=" + ReservedWordsUtil.getVersion() + "|sch="
+				+ ((entityMeta.getSchema() == null) ? "-" : entityMeta.getSchema());
 	}
 
 	/**

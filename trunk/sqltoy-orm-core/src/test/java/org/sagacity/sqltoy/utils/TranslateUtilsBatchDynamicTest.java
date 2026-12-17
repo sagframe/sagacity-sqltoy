@@ -81,6 +81,16 @@ public class TranslateUtilsBatchDynamicTest {
 		}
 	}
 
+	/** 模拟动态缓存取数接口以 null 表示未取到数据 */
+	static class NullBatchFetch extends MockFetch {
+		@Override
+		public Map<String, Object[]> getCache(String cacheName, String cacheType, String sid, String[] properties,
+				String[] keys) {
+			batchRequests.add(keys);
+			return null;
+		}
+	}
+
 	@SuppressWarnings("serial")
 	private static TranslateManager mockTranslateManager(final HashMap<String, Object[]> localCache) {
 		return new TranslateManager() {
@@ -145,5 +155,34 @@ public class TranslateUtilsBatchDynamicTest {
 		// 关键验证3:两行的最终翻译结果均正确
 		assertEquals("Org One", rows.get(0).getOrganName());
 		assertEquals("Org Two", rows.get(1).getOrganName());
+	}
+
+	@Test
+	public void batchDynamicNullFetchTreatedAsEmptyCache() throws Exception {
+		HashMap<String, Object[]> localCache = new HashMap<String, Object[]>();
+		Translate translate = new Translate("dictCache");
+		translate.getExtend().dynamicCache = true;
+		translate.setKeyColumn("organId");
+		FieldTranslateCacheHolder fieldHolder = new FieldTranslateCacheHolder();
+		fieldHolder.setKeyField("organId");
+		fieldHolder.setTranslates(new Translate[] { translate });
+		fieldHolder.setCacheArray(new HashMap[] { localCache });
+		HashMap<String, FieldTranslateCacheHolder> fieldTranslateHandlers = new HashMap<String, FieldTranslateCacheHolder>();
+		fieldTranslateHandlers.put("organName", fieldHolder);
+
+		MockFetch fetch = new NullBatchFetch();
+		BatchDynamicCache batch = TranslateUtils.getBatchTranslates(null, fieldTranslateHandlers);
+		DynamicCacheHolder dynamicCacheHolder = new DynamicCacheHolder(batch.getCacheAndTypeForRealMap(),
+				batch.getCacheAndTypeForRealType(), batch.getDynamicCaches());
+		List<StaffVO> rows = new ArrayList<StaffVO>();
+		rows.add(new StaffVO("ORG2", null));
+		for (StaffVO row : rows) {
+			BeanUtil.setProperty(row, "organName", fieldHolder.getBeanCacheValue(fetch, dynamicCacheHolder, row,
+					row.getOrganId()));
+		}
+		TranslateUtils.translateDTOListByDynamicCache(mockTranslateManager(localCache), batch, dynamicCacheHolder,
+				fetch, rows);
+		assertEquals(1, fetch.batchRequests.size());
+		assertEquals("ORG2", rows.get(0).getOrganName(), "批量取数返回 null 时保留原始 key,不得 NPE");
 	}
 }

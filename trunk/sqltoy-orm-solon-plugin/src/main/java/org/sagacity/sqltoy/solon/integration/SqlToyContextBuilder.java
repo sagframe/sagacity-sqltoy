@@ -87,6 +87,11 @@ public class SqlToyContextBuilder {
 		// 设置autoDDL属性
 		sqlToyContext.setAutoDDL(properties.getAutoDDL());
 		sqlToyContext.setDdlLowerOrUpper(properties.getDdlLowerOrUpper());
+		// 是否忽略实体上配置的schema(切库部署统一依赖连接默认schema)
+		sqlToyContext.setIgnoreEntitySchema(properties.getIgnoreEntitySchema());
+		if (StringUtil.isNotBlank(properties.getTranslateFetchFailPolicy())) {
+			sqlToyContext.setTranslateFetchFailPolicy(properties.getTranslateFetchFailPolicy());
+		}
 		// 开放设置默认单页记录数量
 		sqlToyContext.setDefaultPageSize(properties.getDefaultPageSize());
 		sqlToyContext.setDefaultPageOffset(properties.isDefaultPageOffset());
@@ -95,6 +100,8 @@ public class SqlToyContextBuilder {
 		sqlToyContext.setLocalDateTimeFormat(properties.getLocalDateTimeFormat());
 		sqlToyContext.setLocalTimeFormat(properties.getLocalTimeFormat());
 		sqlToyContext.setDistributeIdCacheExpireDays(properties.getDistributeIdCacheExpireDays());
+		// 分布式id计数key的统一命名空间(多应用/多库共用redis时隔离同名表计数器)
+		sqlToyContext.setDistributeIdKeyNamespace(properties.getDistributeIdKeyNamespace());
 		// map 类型结果label是否自动转驼峰处理
 		if (properties.getHumpMapResultTypeLabel() != null) {
 			sqlToyContext.setHumpMapResultTypeLabel(properties.getHumpMapResultTypeLabel());
@@ -121,9 +128,10 @@ public class SqlToyContextBuilder {
 			sqlToyContext.setPackagesToScan(properties.getPackagesToScan());
 		}
 
-		// 特定pojo类加载，意义已经不存在
-		if (properties.getAnnotatedClasses() != null) {
-			sqlToyContext.setAnnotatedClasses(properties.getAnnotatedClasses());
+		// 特定pojo类加载
+		String[] annotatedClasses = properties.getAnnotatedClasses();
+		if (annotatedClasses != null && annotatedClasses.length > 0) {
+			sqlToyContext.setAnnotatedClasses(annotatedClasses);
 		}
 
 		// 批量操作时(saveAll、updateAll)，每批次数量,默认200
@@ -452,6 +460,10 @@ public class SqlToyContextBuilder {
 				sqlToyContext.setSqlFormater(
 						(SqlFormater) Class.forName(sqlFormater).getDeclaredConstructor().newInstance());
 			}
+		}
+		// debug sql ANSI 语法高亮
+		if (properties.getSqlHighlight() != null) {
+			sqlToyContext.setSqlHighlight(properties.getSqlHighlight());
 		}
 
 		// 自定义线程池:targetPoolName指向容器内已有线程池bean时交由appContext按名称解析(core的getTaskExecutor);

@@ -5,6 +5,7 @@ import org.sagacity.sqltoy.model.ColumnMeta;
 import org.sagacity.sqltoy.model.TableMeta;
 import org.sagacity.sqltoy.plugins.ddl.DDLUtils;
 import org.sagacity.sqltoy.plugins.ddl.DialectDDLGenerator;
+import org.sagacity.sqltoy.utils.ReservedWordsUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
 
 /**
@@ -80,7 +81,7 @@ public class ClickHouseDDLGenerator implements DialectDDLGenerator {
 				tableSql.append("(").append(mpp.getEngineArgs()).append(")");
 			}
 			if (mpp.getOrderBy() != null && mpp.getOrderBy().length > 0) {
-				tableSql.append(NEWLINE).append("ORDER BY (").append(String.join(",", mpp.getOrderBy())).append(")");
+				tableSql.append(NEWLINE).append("ORDER BY (").append(quoteColumns(mpp.getOrderBy(), dbType)).append(")");
 			}
 		}
 		// 分区子句:CK直接PARTITION BY expression(无RANGE/LIST关键字),列名保持原文
@@ -88,7 +89,8 @@ public class ClickHouseDDLGenerator implements DialectDDLGenerator {
 		if (pm != null && StringUtil.isNotBlank(pm.getExpression())) {
 			tableSql.append(" PARTITION BY ").append(pm.getExpression().trim());
 		} else if (pm != null && pm.getColumns() != null && pm.getColumns().length > 0) {
-			tableSql.append(" PARTITION BY ").append(String.join(",", pm.getColumns()));
+			// update 2026-12-05 分区/排序键列与列定义同口径:保留字列按方言加引号
+			tableSql.append(" PARTITION BY ").append(quoteColumns(pm.getColumns(), dbType));
 		}
 		// SETTINGS
 		if (mpp != null && mpp.getProperties() != null && mpp.getProperties().length > 0) {
@@ -99,5 +101,16 @@ public class ClickHouseDDLGenerator implements DialectDDLGenerator {
 			tableSql.append(NEWLINE).append("COMMENT '").append(tableMeta.getRemarks()).append("'");
 		}
 		return tableSql.toString();
+	}
+
+	/**
+	 * 列名列表输出:保留字列按方言加引号(与列定义一致),非保留字原样,逗号连接
+	 */
+	private static String quoteColumns(String[] cols, int dbType) {
+		String[] converted = new String[cols.length];
+		for (int i = 0; i < cols.length; i++) {
+			converted[i] = ReservedWordsUtil.convertWord(cols[i], dbType);
+		}
+		return String.join(",", converted);
 	}
 }

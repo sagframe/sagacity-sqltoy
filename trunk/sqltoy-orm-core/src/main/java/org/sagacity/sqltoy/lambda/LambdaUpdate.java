@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.config.model.EntityMeta;
 import org.sagacity.sqltoy.dao.LambdaDao;
@@ -30,6 +31,16 @@ import org.sagacity.sqltoy.utils.StringUtil;
  * @author zhongxuchen
  */
 public final class LambdaUpdate<T> extends AbstractWhere<T, LambdaUpdate<T>> {
+
+	/**
+	 * setExpr 表达式校验用的正则,预编译为常量避免每次调用重复编译
+	 */
+	private static final Pattern SET_EXPR_INTERNAL_PARAM_PATTERN = Pattern.compile(":p\\d+\\b");
+
+	/**
+	 * 命名参数(:name)识别正则,预编译为常量避免每次调用重复编译
+	 */
+	private static final Pattern SET_EXPR_NAMED_PARAM_PATTERN = Pattern.compile(":[A-Za-z_][A-Za-z0-9_]*");
 
 	/**
 	 * 绑定的执行dao,为null时终端方法不可用
@@ -301,11 +312,11 @@ public final class LambdaUpdate<T> extends AbstractWhere<T, LambdaUpdate<T>> {
 		if (placeholders > 1) {
 			throw new DataAccessException("Lambda setExpr supports at most one ? placeholder: " + expression);
 		}
-		if (java.util.regex.Pattern.compile(":p\\d+\\b").matcher(code).find()) {
+		if (SET_EXPR_INTERNAL_PARAM_PATTERN.matcher(code).find()) {
 			throw new DataAccessException(
 					"Lambda setExpr must not use internal parameter names like :p1: " + expression);
 		}
-		boolean hasNamedParam = java.util.regex.Pattern.compile(":[A-Za-z_][A-Za-z0-9_]*").matcher(code).find();
+		boolean hasNamedParam = SET_EXPR_NAMED_PARAM_PATTERN.matcher(code).find();
 		if (value == null && (placeholders > 0 || hasNamedParam)) {
 			throw new DataAccessException(
 					"Lambda setExpr has a placeholder but no value; pass a non-null value or remove the placeholder: "

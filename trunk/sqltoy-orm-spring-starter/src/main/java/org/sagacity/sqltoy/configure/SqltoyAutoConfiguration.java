@@ -3,6 +3,8 @@ package org.sagacity.sqltoy.configure;
 import static java.lang.System.err;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -101,7 +103,7 @@ public class SqltoyAutoConfiguration {
 		pool.setQueueCapacity(taskPoolProperties.getQueueCapacity());
 		// 线程池维护线程所允许的空闲时间
 		pool.setKeepAliveSeconds(taskPoolProperties.getKeepAliveSeconds());
-		// 决定使用ThreadPool的shutdown()还是shutdownNow()方法来关闭，默认为false
+		// 决定使用ThreadPool的shutdown()还是shutdownNow()方法来关闭，默认true(不中断执行中任务)
 		pool.setWaitForTasksToCompleteOnShutdown(taskPoolProperties.getWaitForTasksToCompleteOnShutdown());
 		// pool.setContinueScheduledExecutionAfterException();
 		pool.setAwaitTerminationSeconds(taskPoolProperties.getAwaitTerminationSeconds());
@@ -152,6 +154,12 @@ public class SqltoyAutoConfiguration {
 		// 是否自动创建或更新表
 		sqlToyContext.setAutoDDL(properties.getAutoDDL());
 		sqlToyContext.setDdlLowerOrUpper(properties.getDdlLowerOrUpper());
+		// 是否忽略实体上配置的schema(切库部署统一依赖连接默认schema)
+		sqlToyContext.setIgnoreEntitySchema(properties.getIgnoreEntitySchema());
+		// 翻译缓存拉取失败策略(fail-fast默认/warn)
+		if (StringUtil.isNotBlank(properties.getTranslateFetchFailPolicy())) {
+			sqlToyContext.setTranslateFetchFailPolicy(properties.getTranslateFetchFailPolicy());
+		}
 		// 开放设置默认单页记录数量
 		sqlToyContext.setDefaultPageSize(properties.getDefaultPageSize());
 		sqlToyContext.setDefaultPageOffset(properties.isDefaultPageOffset());
@@ -160,6 +168,8 @@ public class SqltoyAutoConfiguration {
 		sqlToyContext.setLocalDateTimeFormat(properties.getLocalDateTimeFormat());
 		sqlToyContext.setLocalTimeFormat(properties.getLocalTimeFormat());
 		sqlToyContext.setDistributeIdCacheExpireDays(properties.getDistributeIdCacheExpireDays());
+		// 分布式id计数key的统一命名空间(多应用/多库共用redis时隔离同名表计数器)
+		sqlToyContext.setDistributeIdKeyNamespace(properties.getDistributeIdKeyNamespace());
 		sqlToyContext.setBackslashEscaping(properties.getBackslashEscaping());
 		// 默认区域设置,影响日期、数字格式化解析(为null则使用JVM默认区域)
 		sqlToyContext.setDefaultLocale(properties.getDefaultLocale());
@@ -207,9 +217,10 @@ public class SqltoyAutoConfiguration {
 			sqlToyContext.setPackagesToScan(properties.getPackagesToScan());
 		}
 
-		// 特定pojo类加载，意义已经不存在
-		if (properties.getAnnotatedClasses() != null) {
-			sqlToyContext.setAnnotatedClasses(properties.getAnnotatedClasses());
+		// 特定pojo类加载
+		String[] annotatedClasses = properties.getAnnotatedClasses();
+		if (annotatedClasses != null && annotatedClasses.length > 0) {
+			sqlToyContext.setAnnotatedClasses(annotatedClasses);
 		}
 
 		// 批量操作时(saveAll、updateAll)，每批次数量,默认200
@@ -252,8 +263,8 @@ public class SqltoyAutoConfiguration {
 
 		// 缓存翻译配置
 		if (properties.getTranslateConfig() != null) {
-			Set<String> translateConfigDirSet = this.strSplitTrim(properties.getTranslateConfig());
 			List<String> translateConfigResourceList = new CopyOnWriteArrayList<>();
+			Set<String> translateConfigDirSet = this.strSplitTrim(properties.getTranslateConfig());
 			for (String dir : translateConfigDirSet) {
 				if (dir.endsWith(".xml")) {
 					translateConfigResourceList.add(dir);
@@ -552,6 +563,10 @@ public class SqltoyAutoConfiguration {
 						(SqlFormater) Class.forName(sqlFormater).getDeclaredConstructor().newInstance());
 			}
 		}
+		// debug sql ANSI 语法高亮
+		if (properties.getSqlHighlight() != null) {
+			sqlToyContext.setSqlHighlight(properties.getSqlHighlight().booleanValue());
+		}
 		// 自定义线程池
 		if (StringUtil.isNotBlank(taskExecutorName)) {
 			sqlToyContext.setTaskExecutorName(taskExecutorName);
@@ -569,9 +584,12 @@ public class SqltoyAutoConfiguration {
 	 * @throws IOException
 	 */
 	private void scanResources(List<String> resList, String dir, String suffix, String charset) throws IOException {
-		// update 2024-11-9 (同步自6.0) 为后续路径直接支持匹配模式做铺垫:
-		// 已以suffix结尾(直接指定到具体文件)则保持原样,以"/**/"结尾则仅补suffix,避免重复拼接导致资源匹配失效
-		if (!dir.endsWith(suffix)) {
+		// update 2024-11-9 为后续路径支持匹配模式做铺垫
+		// 与 core SqlResourceScanner 同口径:配置成具体文件时原样使用,补目录通配会漏掉该单文件
+		// (suffix 带 glob 元字符,取其字面尾缀比对,如 *.sql.xml → .sql.xml)
+		String literalSuffix = suffix.replace("*", "").replace("\\", "");
+		boolean concreteFile = dir.endsWith(suffix) || dir.toLowerCase(Locale.ROOT).endsWith(literalSuffix);
+		if (!concreteFile) {
 			if (dir.endsWith("/**/")) {
 				dir += suffix;
 			} else {
@@ -580,19 +598,83 @@ public class SqltoyAutoConfiguration {
 		}
 		Resource[] resources = resourcePatternResolver
 				.getResources(dir.replaceFirst("classpath:", ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX));
-		// 遍历资源目录树
-		URL url;
-		String[] strs;
-		String path;
-		for (Resource resource : resources) {
-			url = resource.getURL();
-			path = url.getPath();
-			if ("jar".equals(url.getProtocol())) {
-				strs = path.split("!/");
-				path = strs[strs.length - 1];
+		// 具体文件且不含通配符时直接用配置名(core SqlResourceScanner 同口径):直取资源的 URL 由
+		// URLClassPath 按 URI 规则转义(非 ASCII 为小写 %xx、代理对按 CESU-8 逐码元编码),从 URL 反解
+		// 得不到真实 entry 名,而配置名本身就是真实名
+		if (concreteFile && dir.indexOf('*') < 0 && dir.indexOf('?') < 0) {
+			String name = stripClasspathPrefix(dir);
+			for (int i = 0; i < resources.length; i++) {
+				resList.add(name);
 			}
-			resList.add(path.replaceAll("%23", "#").replaceAll("%25", "%").replaceAll("%26", "&").replaceAll("%2B", "+")
-					.replaceAll("%3D", "=").replaceAll("%20", " ").replaceAll("%2E", ".").replaceAll("%3A", ":"));
+			return;
+		}
+		ClassLoader classLoader = resourcePatternResolver.getClassLoader();
+		for (Resource resource : resources) {
+			URL url = resource.getURL();
+			if ("jar".equals(url.getProtocol())) {
+				resList.add(jarEntryName(url.getFile(), classLoader));
+			} else {
+				resList.add(decodeUriPath(url.getPath()));
+			}
+		}
+	}
+
+	/**
+	 * 前缀剥离与 core/AOT 登记同口径:classpath:/classpath*: 大小写不敏感,去前导 '/'
+	 */
+	public static String stripClasspathPrefix(String dir) {
+		String name = dir.trim();
+		String lower = name.toLowerCase(Locale.ROOT);
+		if (lower.startsWith("classpath*:")) {
+			name = name.substring("classpath*:".length());
+		} else if (lower.startsWith("classpath:")) {
+			name = name.substring("classpath:".length());
+		}
+		while (name.startsWith("/")) {
+			name = name.substring(1);
+		}
+		return name;
+	}
+
+	/**
+	 * jar entry 名还原。入参是 URL 的 getFile()(含 query):'?' 被 java.net.URL 当分隔符,
+	 * getPath() 会截断 entry 名;按第一个 "!/" 切分(Spring 解析 root 同口径)——entry 名自身可能含 "!/",
+	 * 而 Boot 胖 jar 的 nested 形态外层分隔符是 "/!"、内层才是 "!/",取第一个恰好命中内层 entry 边界。
+	 * <li>目录匹配走 Spring createRelative,只把 '#' 编成 %23、其余原样;单文件直取走 URLClassPath,
+	 * 按 URI 规则转义。两种来源与"文件名本身含字面 %23"会同形,URL 层已丢失该信息,以资源是否存在为准</li>
+	 */
+	public static String jarEntryName(String file, ClassLoader classLoader) {
+		int mark = file.indexOf("!/");
+		String entry = (mark > -1) ? file.substring(mark + 2) : file;
+		String hashDecoded = entry.replace("%23", "#");
+		if (classLoader == null) {
+			return hashDecoded;
+		}
+		if (classLoader.getResource(entry) != null) {
+			return entry;
+		}
+		if (classLoader.getResource(hashDecoded) != null) {
+			return hashDecoded;
+		}
+		int query = entry.indexOf('?');
+		String uriDecoded = query < 0 ? decodeUriPath(entry)
+				: decodeUriPath(entry.substring(0, query)) + entry.substring(query);
+		if (classLoader.getResource(uriDecoded) != null) {
+			return uriDecoded;
+		}
+		return hashDecoded;
+	}
+
+	/**
+	 * file: 等 URL 的路径由 File.toURI().toURL() 按 URI 规则转义(空格/[]{}^% 等),须整体解码一次;
+	 * 按固定 %xx 清单替换会漏掉未列出的转义,并把字面 %2520 二次解码成空格。
+	 * 非法 URI(如 jar 侧原样保留的 '{')按原样返回,此时原文即真实名
+	 */
+	private static String decodeUriPath(String path) {
+		try {
+			return new URI(path).getPath();
+		} catch (URISyntaxException e) {
+			return path;
 		}
 	}
 
@@ -611,6 +693,11 @@ public class SqltoyAutoConfiguration {
 		return set;
 	}
 
+	// update 2026-10-18 (6.0.8) dao/service bean 返回类型改为具体实现类:Spring AOT 按声明类型预判
+	// bean 类型,
+	// 声明为接口时事务 CGLIB 代理不会在构建期预生成,native 运行期报"CGLIB runtime enhancement not
+	// supported";
+	// @ConditionalOnMissingBean 显式指定接口类型,保持原有"存在任意该接口实现即退让"的语义不变
 	@Bean(name = "sqlToyLazyDao")
 	@ConditionalOnMissingBean
 	public SqlToyLazyDao sqlToyLazyDao(SqlToyContext sqlToyContext) {

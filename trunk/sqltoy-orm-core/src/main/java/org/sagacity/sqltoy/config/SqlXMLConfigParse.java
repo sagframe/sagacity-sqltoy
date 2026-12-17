@@ -44,11 +44,8 @@ import org.sagacity.sqltoy.dialect.PageOptimizeUtils;
 import org.sagacity.sqltoy.model.IgnoreCaseSet;
 import org.sagacity.sqltoy.model.SqlInjectionLevel;
 import org.sagacity.sqltoy.model.TimeUnit;
-import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.NumberUtil;
-import org.sagacity.sqltoy.utils.ReservedWordsUtil;
-import org.sagacity.sqltoy.utils.SqlUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
 import org.sagacity.sqltoy.utils.XMLUtil;
 import org.slf4j.Logger;
@@ -453,18 +450,9 @@ public class SqlXMLConfigParse {
 			sqlToyConfig.setDataSource(sqlElt.getAttribute("datasource"));
 		}
 		if (countSql != null) {
-			// 清理sql中的一些注释、以及特殊的符号(字面量内保持原样)
-			boolean countBackslashEscape = SqlConfigParseUtils.isBackslashEscape(realDialect);
-			countSql = SqlUtil
-					.clearMistyChars(SqlUtil.clearMark(countSql, countBackslashEscape), " ", countBackslashEscape)
-					.concat(" ");
-			// update 2026-9-24 count-sql与主sql使用同一生效方言(元素dialect属性覆盖后须一致,否则形态错配)
-			countSql = FunctionUtils.getDialectSql(countSql, realDialect);
-			countSql = ReservedWordsUtil.convertSql(countSql, DataSourceUtils.getDBType(realDialect));
-			// 将${paramName}或${:paramName}替换为@value(:paramName)
-			countSql = SqlUtil.replaceEmbedSqlParams(countSql);
-			sqlToyConfig.setCountSql(countSql);
-			if (StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN)) {
+			// 统一count解析入口:保留源码供跨方言重新适配(count-sql与主sql同一生效方言)
+			SqlConfigParseUtils.configureCountSql(sqlToyConfig, countSql, realDialect);
+			if (StringUtil.matches(sqlToyConfig.getCountSql(null), SqlToyConstants.INCLUDE_PATTERN)) {
 				sqlToyConfig.setHasIncludeSql(true);
 			}
 		}
@@ -1112,6 +1100,8 @@ public class SqlXMLConfigParse {
 			}
 			if (filter.hasAttribute("alias-name")) {
 				filterModel.setAliasName(filter.getAttribute("alias-name").toLowerCase(Locale.ROOT));
+				// 并入全参名只为给匹配结果留出参数位;别名是否为 sql 自身声明的参数在执行期由
+				// ParamFilterProcessor.filterCache 按 sqlToyConfig.getParamsName() 校验(2026-12-17)
 				sqlToyConfig.addCacheArgParam(filterModel.getAliasName());
 			}
 			// 缓存过滤未匹配上赋予的默认值
@@ -1122,6 +1112,13 @@ public class SqlXMLConfigParse {
 			if (filter.hasAttribute("unmatched-return-self")) {
 				filterModel.setCacheNotMatchedReturnSelf(
 						Boolean.parseBoolean(filter.getAttribute("unmatched-return-self")));
+			}
+			// 缓存缺失/匹配异常策略:fail-fast(默认抛异常)/tighten(置空匹配收紧条件)
+			if (filter.hasAttribute("fail-policy")) {
+				filterModel.setCacheFailPolicy(filter.getAttribute("fail-policy"));
+			} else if (filter.hasAttribute("cache-fail-policy")) {
+				// 兼容旧草案属性名
+				filterModel.setCacheFailPolicy(filter.getAttribute("cache-fail-policy"));
 			}
 			// 针对缓存的二级过滤,比如员工信息的缓存,过滤机构是当前人授权的
 			NodeList nodeList = filter.getElementsByTagName(local.concat("filter"));

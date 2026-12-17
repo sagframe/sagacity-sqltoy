@@ -59,23 +59,26 @@ public class Concat extends IFunction {
 		// "any"),
 		// 三参起报"function sys.concat(text, unknown, varchar) does not
 		// exist"(concat_ws因sys无同名函数不受影响),三参起转||拼接
-		// (||实测将null按空串处理,与concat跳过null语义一致)。
+		// (类PG形态||实测将null按空串处理,与oracle系一致)。
 		// 已知边界(同ConcatWs):mysql的concat任一参数为NULL时整体返回NULL,oracle/db2的||将NULL视为空串、sqlite传播NULL,
 		// 参数可能为NULL时跨库结果存在差异,需严格一致请显式coalesce/ifnull包裹参数
 
+		// dialect=kingbase仅对应类PG形态(MySQL/Oracle兼容模式强制配dialect=mysql/oracle走各自链),
+		// ||即拼接,与oracle系同分支;产物不含函数名,@include二次解析不会重复改写。
 		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DB2 || dialect == DBType.SQLITE
 				|| dialect == DBType.OCEANBASE || dialect == DBType.HANA || dialect == DBType.KINGBASE) {
 			if (dialect != DBType.SQLITE && args.length < 3) {
 				return super.IGNORE;
 			}
-			StringBuilder result = new StringBuilder();
+			// 实参逐个括号化:concat(1+2,'x')类算术实参在||低优先级下会被重新分组,静默错值
+			StringBuilder result = new StringBuilder("(");
 			for (int i = 0; i < args.length; i++) {
 				if (i > 0) {
 					result.append("||");
 				}
-				result.append(args[i].replace("\\'", "''"));
+				result.append('(').append(args[i].replace("\\'", "''")).append(')');
 			}
-			return result.toString();
+			return result.append(')').toString();
 		}
 		return super.IGNORE;
 	}

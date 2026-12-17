@@ -16,7 +16,7 @@ public class Now extends IFunction {
 	// 补current_timestamp关键字源拼写(标准SQL写法,pg/oracle/hana/db2用户惯用),带括号fsp形态与裸关键字双形态;
 	// sqlite的CURRENT_TIMESTAMP为UTC墙钟(东八区差8小时)须转本地
 	private static Pattern regex = Pattern.compile(
-			"(?i)\\W(((now|getdate|sysdate|systimestamp|current_timestamp)\\()|(sysdate|systimestamp|current_timestamp)\\W)");
+			"(?i)\\W(((now|getdate|sysdate|systimestamp|current_timestamp)\\()|(sysdate|systimestamp|current_timestamp)(?!\\s*\\()\\W)");
 
 	/*
 	 * (non-Javadoc)

@@ -56,22 +56,30 @@ public class TranslateFactory {
 	 */
 	public static List<CacheCheckResult> doCheck(final SqlToyContext sqlToyContext,
 			final CheckerConfigModel checkerConfig, Timestamp preCheckTime) {
-		List result = null;
 		try {
-			// 直接sql查询加载缓存模式
-			if ("sql".equals(checkerConfig.getType())) {
-				result = doSqlCheck(sqlToyContext, checkerConfig, preCheckTime);
-			} // 调用springBean模式
-			else if ("service".equals(checkerConfig.getType())) {
-				result = doServiceCheck(sqlToyContext, checkerConfig, preCheckTime);
-			} // 调用rest请求模式
-			else if ("rest".equals(checkerConfig.getType())) {
-				result = doRestCheck(sqlToyContext, checkerConfig, preCheckTime);
-			}
-			// local模式由应用自行管理
+			return doCheckWithFailure(sqlToyContext, checkerConfig, preCheckTime);
 		} catch (Exception e) {
-			logger.error("error occurred while detecting cache changes, error message:{}", e.getMessage());
+			logger.error("error occurred while detecting cache changes, checker type={}, cache={}",
+					checkerConfig.getType(), checkerConfig.getCache(), e);
+			return null;
 		}
+	}
+
+	// watcher 需要区分检测失败与成功无变更，失败交由每个检测任务的边界处理。
+	static List<CacheCheckResult> doCheckWithFailure(final SqlToyContext sqlToyContext,
+			final CheckerConfigModel checkerConfig, Timestamp preCheckTime) throws Exception {
+		List result = null;
+		// 直接sql查询加载缓存模式
+		if ("sql".equals(checkerConfig.getType())) {
+			result = doSqlCheck(sqlToyContext, checkerConfig, preCheckTime);
+		} // 调用springBean模式
+		else if ("service".equals(checkerConfig.getType())) {
+			result = doServiceCheck(sqlToyContext, checkerConfig, preCheckTime);
+		} // 调用rest请求模式
+		else if ("rest".equals(checkerConfig.getType())) {
+			result = doRestCheck(sqlToyContext, checkerConfig, preCheckTime);
+		}
+		// local模式由应用自行管理
 
 		// 增量更新模式
 		if (checkerConfig.isIncrement()) {
@@ -146,26 +154,18 @@ public class TranslateFactory {
 		if (jsonStr == null) {
 			return null;
 		}
-		List result = null;
-		boolean fatal = false;
 		try {
-			result = JsonProviders.get().parseArray(jsonStr, CacheCheckResult.class);
-		} catch (Exception e) {
-			fatal = true;
-		}
-		if (fatal) {
-			try {
-				result = JsonProviders.get().parseArray(jsonStr, Object[].class);
-				fatal = false;
-			} catch (Exception e) {
-				fatal = true;
+			List<?> rows = JsonProviders.get().parseArray(jsonStr);
+			if (rows == null || rows.isEmpty()) {
+				return rows;
 			}
+			Class<?> itemType = rows.get(0) instanceof List || rows.get(0) instanceof Object[] ? Object[].class
+					: CacheCheckResult.class;
+			return JsonProviders.get().parseArray(jsonStr, itemType);
+		} catch (Exception e) {
+			throw new IllegalArgumentException(
+					"rest cache update check requires an array of rows or CacheCheckResult objects", e);
 		}
-		if (fatal) {
-			logger.warn(
-					"rest mode cache update check data format conversion error, the data format should be an array or an array of CacheCheckResult objects!");
-		}
-		return result;
 	}
 
 	/**
@@ -259,16 +259,22 @@ public class TranslateFactory {
 	}
 
 	/**
-	 * 重新查询获取缓存数据
+	 * 重新查询获取缓存数据。
+	 * <p>
+	 * 拉取异常按 {@link SqlToyContext#getTranslateFetchFailPolicy()} 处理:默认 fail-fast 抛
+	 * IllegalArgumentException;warn 记完整堆栈后返回 null(与"成功拉取但数据集为空"的返回值一致,
+	 * 本方法不返回空 map)。成功拉取但数据集为空仍仅 warn(与拉取失败区分)。
+	 * </p>
 	 * 
 	 * @param sqlToyContext
 	 * @param cacheModel
 	 * @param cacheType
-	 * @return
+	 * @return 缓存数据;拉取失败(warn 策略)或无数据时返回 null
 	 */
 	public static HashMap<String, Object[]> getCacheData(final SqlToyContext sqlToyContext,
 			TranslateConfigModel cacheModel, String cacheType) {
 		Object result = null;
+		boolean fetchFailed = false;
 		try {
 			if ("sql".equals(cacheModel.getType())) {
 				result = getSqlCacheData(sqlToyContext, cacheModel, cacheType);
@@ -278,18 +284,39 @@ public class TranslateFactory {
 				result = getRestCacheData(sqlToyContext, cacheModel, cacheType);
 			}
 		} catch (Exception e) {
-			logger.error(
-					"failed to get cache data, the result should be List<List> or List<Object[]> or Map<String,Object[]> type, error message:{}",
-					e.getMessage());
+			fetchFailed = true;
+			handleTranslateFetchFailure(sqlToyContext, cacheModel, e);
 		}
 		HashMap<String, Object[]> cacheData = wrapCacheResult(result, cacheModel);
-		// 增加错误日志提醒
-		if (cacheData == null || cacheData.isEmpty()) {
+		// 拉取已失败时上方已记 error;此处仅提示“成功拉取但结果为空”,避免与失败混淆
+		if (!fetchFailed && (cacheData == null || cacheData.isEmpty())) {
 			logger.warn(
 					"cache cacheName={} dataset is empty, please check whether the corresponding configuration and query logic are correct!",
 					cacheModel.getCache());
 		}
 		return cacheData;
+	}
+
+	/**
+	 * 翻译缓存拉取失败处理:fail-fast 抛异常;warn 记完整堆栈后返回(调用方得到 null)。
+	 *
+	 * @param sqlToyContext 上下文(读取 fail-policy)
+	 * @param cacheModel    缓存配置
+	 * @param cause         原始异常
+	 */
+	private static void handleTranslateFetchFailure(SqlToyContext sqlToyContext, TranslateConfigModel cacheModel,
+			Throwable cause) {
+		String message = "sqltoy: failed to fetch translate cache [" + cacheModel.getCache() + "], type="
+				+ cacheModel.getType()
+				+ " (result should be List<List> / List<Object[]> / Map<String,Object[]>)";
+		if (sqlToyContext != null && sqlToyContext.isTranslateFetchFailFast()) {
+			if (cause instanceof IllegalArgumentException && cause.getMessage() != null
+					&& cause.getMessage().startsWith("sqltoy:")) {
+				throw (IllegalArgumentException) cause;
+			}
+			throw new IllegalArgumentException(message, cause);
+		}
+		logger.error(message, cause);
 	}
 
 	/**
@@ -401,11 +428,15 @@ public class TranslateFactory {
 		if (target == null) {
 			return null;
 		}
-		if (target instanceof HashMap && ((HashMap) target).isEmpty()) {
-			return null;
-		}
-		if (target instanceof HashMap && ((HashMap) target).values().iterator().next().getClass().isArray()) {
-			return (HashMap<String, Object[]>) target;
+		if (target instanceof HashMap) {
+			HashMap cacheMap = (HashMap) target;
+			if (cacheMap.isEmpty()) {
+				return null;
+			}
+			Object firstValue = cacheMap.values().iterator().next();
+			if (firstValue != null && firstValue.getClass().isArray()) {
+				return (HashMap<String, Object[]>) target;
+			}
 		}
 		LinkedHashMap<String, Object[]> result = new LinkedHashMap<String, Object[]>();
 		if (target instanceof HashMap) {
@@ -416,8 +447,12 @@ public class TranslateFactory {
 					Object[] row;
 					while (iter.hasNext()) {
 						entry = iter.next();
-						row = new Object[entry.getValue().size()];
-						entry.getValue().toArray(row);
+						if (entry.getValue() == null) {
+							row = new Object[] { entry.getKey(), null };
+						} else {
+							row = new Object[entry.getValue().size()];
+							entry.getValue().toArray(row);
+						}
 						result.put(entry.getKey(), row);
 					}
 				} else {

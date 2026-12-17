@@ -1,6 +1,10 @@
 package org.sagacity.sqltoy.model;
 
 import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * @project sagacity-sqltoy
@@ -11,6 +15,7 @@ import java.util.LinkedHashMap;
  */
 public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 	private static final long serialVersionUID = -3684763841533693522L;
+	private static final Logger logger = LoggerFactory.getLogger(FIFOMap.class);
 	private int maxCapacity;
 	// 最小初始化为1条
 	private static int defaultInitCapacity = 1;
@@ -18,6 +23,9 @@ public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 	private static int defaultMax = 2;
 
 	private static float defaultLoadFactor = 0.75f;
+
+	/** 容量淘汰时回调(如失效 cache-arg 倒排);可为 null */
+	private transient volatile Runnable afterEvictListener;
 
 	public FIFOMap(int maxSize) {
 		super((maxSize > 100) ? 16 : defaultInitCapacity, defaultLoadFactor, false);
@@ -64,9 +72,26 @@ public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 		this.maxCapacity = Math.max(maxSize, defaultMax);
 	}
 
+	public void setAfterEvictListener(Runnable afterEvictListener) {
+		this.afterEvictListener = afterEvictListener;
+	}
+
 	@Override
 	protected boolean removeEldestEntry(java.util.Map.Entry<K, V> eldest) {
-		return size() > maxCapacity;
+		boolean evict = size() > maxCapacity;
+		if (evict) {
+			Runnable listener = afterEvictListener;
+			if (listener != null) {
+				// 回调运行在 put/putAll 路径上(且持有本 map 的锁):失效动作失败不得打断缓存写入,
+				// 否则一次索引失效异常会让动态缓存回写失败(回调内可能调用租户解析等用户代码)
+				try {
+					listener.run();
+				} catch (Exception e) {
+					logger.error("FIFOMap evict listener failed, cache write continues", e);
+				}
+			}
+		}
+		return evict;
 	}
 
 	// update 2026-9-8
@@ -96,6 +121,20 @@ public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 	@Override
 	public synchronized void clear() {
 		super.clear();
+	}
+
+	// update 2026-12-13 补 putAll/containsKey 同步:HashMap.putAll 内部走 putMapEntries→putVal,
+	// 绕过被覆写的 synchronized put,并发 putAll/put 可致 LinkedHashMap 丢条目/链表损坏(accessOrder=true 尤甚);
+	// 翻译动态缓存热路径(SqlToyDaoSupport/TranslateUtils putAll、CacheUpdateWatcher containsKey)多线程并发,须同步。
+	// putAll 持锁后淘汰回调亦持本 map 锁(与 put 同口径),回调走 ConcurrentHashMap 无锁环,size() 同线程可重入,无死锁。
+	@Override
+	public synchronized void putAll(Map<? extends K, ? extends V> m) {
+		super.putAll(m);
+	}
+
+	@Override
+	public synchronized boolean containsKey(Object key) {
+		return super.containsKey(key);
 	}
 
 	// 新增：暴露最大容量，方便使用者获取

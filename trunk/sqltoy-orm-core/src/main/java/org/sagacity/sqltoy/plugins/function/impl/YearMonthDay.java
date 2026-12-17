@@ -42,6 +42,12 @@ public class YearMonthDay extends IFunction {
 		// dayofmonth(mysql/db2/h2原生)语义与day完全一致,归一为day处理
 		String part = "dayofmonth".equals(source) ? "day" : source;
 		boolean hms = "hour".equals(part) || "minute".equals(part) || "second".equals(part);
+		if (dialect == DBType.DB2 && args.length == 1) {
+			String typed = FunctionUtils.castTimestampParam(args[0]);
+			if (!typed.equals(args[0])) {
+				return functionName + "(" + typed + ")";
+			}
+		}
 		// update 2026-10-12
 		// mysql系(含OB)全部分量原生;db2/h2/ch全部分量原生(YEAR/MONTH/DAY/DAYOFMONTH/HOUR/MINUTE/SECOND均原生);dm的year/month/day原生(10-11真库实测dm.year)
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
@@ -103,8 +109,12 @@ public class YearMonthDay extends IFunction {
 		// pg系(含og系/kingbase):EXTRACT;裸字符串字面量包::timestamp(og7/vastbase真库实测:
 		// unknown字面量与EXTRACT组合被按interval解析而报错);vanilla pg的extract
 		// 返回int,og系返回numeric,数值语义一致
-		return "EXTRACT(" + part.toUpperCase(Locale.ROOT) + " FROM " + FunctionUtils.castLiteralTimestamp(args[0])
-				+ ")";
+		String base = FunctionUtils.castLiteralTimestamp(args[0]);
+		if (!hms && (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14
+				|| dialect == DBType.KINGBASE || dialect == DBType.OPENGAUSS)) {
+			base = FunctionUtils.castTimestampParam(base);
+		}
+		return "EXTRACT(" + part.toUpperCase(Locale.ROOT) + " FROM " + base + ")";
 	}
 
 	private static String fmtOf(String part) {

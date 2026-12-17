@@ -165,6 +165,40 @@
 > 至上游提交 ac90f3021;上游 4 个 pom 已升 6.0.13)。第七~十四轮各段中"与 6.0.12 逐字节一致"等表述是各轮当时的基线记述,
 > 保留不改;对外措辞(两个仓库的 README 徽章/最新版本/依赖示例/jdk8 注释、helloworld、changelog)已统一到 6.0.13。
 > 注意:6.0.12 及以前的发版说明属历史记录,其 jdk8 对应版本不得改写(如 release-6.0.11.md 仍对应已发布的 5.6.98.jre8)。
+>
+> **(2026-11-24 晚补)**:5.6.99.jre8 于当日发布,随后 5.6.100.jre8 进入(内容=同内容基础上补 solon @Db 注入 SqlToyDao
+> (上游 PR!47)与 starter 的 SqlToyDao 存量缺口,README 对应关系记为"6.0.14 全量同步"——上游 6.0.14 tag 的 src 与
+> ac90f3021 完全一致,即 6.0.13 内容的发版号化)。anchor 自 5.6.100 起对齐上游 6.0.14 tag(ac90f3021 内容)。
+>
+> **(2026-12-18 补)**:5.6.100.jre8 已发布;第十五轮同步后 **5.6.101.jre8 的内容等同上游 6.0.20**(6.0.20 tag a0be7102f,
+> 其上仅公告文档提交;6.0.19 为 quarkus 扩展发版号)。上游 tag 序列:6.0.14(2026-11-24)→6.0.16(12-06)→6.0.17(12-07)
+> →6.0.18(12-08)→6.0.20(12-17)。下一轮 anchor = gitee 6.0 分支 e94a51c3a(即 6.0.20 内容+公告文档)。
+>
+> **第十五轮同步完成(2026-12-18,6.0.14→6.0.20 一次跨六版,版本 5.6.101.jre8)**:上游 ac90f3021..e94a51c3a 共 241 提交,
+> 四模块 288 文件(+28369/-2958);本轮为 6.0.14(=6.0.13 内容发版号化,src 零差异)之后 6.0.16/6.0.17/6.0.18/6.0.19/6.0.20
+> 的全部内容(6.0.19 为 quarkus 扩展发版号,核心无变更;6.0.20 tag 之上仅发布公告文档提交,故同步目标即 6.0.20 tag 内容)。
+> 做法:blob 三方清单分类(A 拷贝 250(153 刷新+107 新增,10 个排除项剔除)/B 三方合并 25/上游删除 1/上游独有已核对全部命中
+> 排除清单)。主内容:processSql 结构缓存(7.0µs→0.06µs,下标命名参数不入缓存,destroy 不清 JVM 级缓存)、自定义 count 统一
+> 方言函数适配(sourceCountSql 源码保留/位置参数先编号再适配/count 缓存键类型+长度前缀编码/调用级 count clone 隔离)、
+> 方言缓存隔离与源码保留(缓存键四要素)、@if 编码字面量算术收口、Instr 位置参数残留修复、debug sql ANSI 语法高亮
+> (sqlHighlight+AnsiSqlHighlighter)、分布式 id 计数 key 命名空间与 Redis 生成器计数器模板复用、ignoreEntitySchema/
+> translateFetchFailPolicy 新配置、scanResources 单文件与资源名还原修复、JsonProvider 经 BeanUtil.loadClass 多加载器解析、
+> rest 翻译 4xx/5xx 空 body 必须失败、FileUtil 按 URL 开流、StringUtil.clearSymMarkContent O(n²)→单遍扫描、
+> solon/starter 新配置装配与并行池关闭语义(awaitTermination 默认 30s/solon 超时强制 shutdownNow)。
+> **jre8 适配(本轮新增,均已登记)**:FastSqlParts record→不可变类;SqlToyConfig/FindInSet switch 表达式→if-else;
+> FunctionUtils Set.of→HashSet、pattern-instanceof→cast;AnsiSqlHighlighter Map.of→HashMap;SqlUtil BLANK.repeat→循环;
+> starter AutoConfiguration/solon Builder 的 AOT 分支(构建期资源清单烤制)按基线不移植而 JVM 路径的 scanResources 单文件
+> 修复照常移植;测试适配见适配清单新增 4 行(NPE 消息按 JDK 分派/CTE+@fast 按 H2 守卫/jar 目录枚举按 Spring 守卫/
+> redis 测试钉 RESP2)。pom:mongo 5.17.0/jackson2 2.23.1/postgresql 42.7.15/sqlite 3.55.0.0/hana 2.30.12/httpclient5
+> 5.6.6 跟进,sqlserver 12.8.1.jre8→13.6.3.jre8(镜像与本地仓库均无 12.8.1.jre8,纠正为上游同版本族的 jre8 变体),
+> starter 补 mongo driver-core/bson 锚定与 jedis-mock/lettuce/spring-data-keyvalue 测试依赖;上游 spring7/boot4.2/solon4.2/
+> junit6 不跟进。门禁:JDK8 真机(E:\jdk1.8,1.8.0_501)core 全量 451 类 3528 例全绿(141 例环境性跳过,较上轮 +1 例 H2 守卫);
+> starter 29 例全绿(2 例 Spring 守卫跳过)、solon 8 例、spring 编译。全景复核:四模块 1055 文件中 908 与上游逐字节一致,
+> 差异 145 个全部命中登记适配、上游独有 45 个全部命中排除清单、jre8 独有 2 个(SqlToyConstantsTest/BeanUtilTest 原生资产)。
+> **教训**:①git 三方合并后必须重新全量编译+全量测试——本轮 auto-merge "干净"的文件里混入了上游 AOT 代码与 JDK9+ 语法
+> (switch 表达式/pattern-instanceof/try-var/Path.of),靠 JDK8 真机编译逐个抓出;②冲突文件逐 hunk 处理时注意 ours 区段
+> 边界,自动脚本按 ours 侧替换会吃掉相邻共享行(SqlConfigParseUtilsTest 首次解决失败,回退后按"ours 内容+上游单行语义"
+> 重建);③后台跑门禁前先确认 shell cwd(本轮首次"全量测试"实际跑在 solon 模块,暴露了 ScanResourcesTest 漏排除)。
 
 ## 同步流程(每个 6.0 release tag 执行一轮)
 
@@ -210,6 +244,9 @@
 | ES栈的rest5-client | rest5-client(co.elastic.clients) 为 JDK17 字节码(class 61) | 仅ElasticEndpoint与HttpClientUtils保留hc4+elasticsearch-rest-client形态,但已合并6.0于2026-11-13的改进批次(单/多地址统一走rest客户端、直连httpclient路径移除、超时/字符集endpoint默认+语句级覆盖、按超时组合缓存客户端、pathPrefix网关子路径、池化连接失效重试一次、4xx响应经ResponseException取回走统一错误解析);ElasticSearchUtils/ElasticSearchPlugin/ElasticSqlPlugin/link/Elastic/NoSqlConfigModel/SqlToyContext与6.0逐字一致 |
 | 测试中record用例 | record特性在jre8不存在 | 不拷入(BeanUtilEdgeTest/BeanUtilRecordColumnTypesTest/BeanUtilSmokeTest/VectorGeometryRecordEdgeTest/Student fixture) |
 | `plugins/json/JsonProviderMatrixTest.java` | jackson3 候选矩阵含 JDK17 专属用例+文本块 | 不拷入(5.6 的 JsonProvider fastjson2/jackson2 实现由既有测试背书;如需矩阵化再按 jackson3 剔除改造) |
+| solon/starter 的 AOT 套件(第十五轮起显式登记) | solon `SqltoyRuntimeNativeRegistrar` 族(solon3 aot API)、starter `SqltoyBeanFactoryInitializationAotProcessor`/`SqltoyRuntimeHintsRegistrar`/`aot.factories`/`SqltoyAotHintsTest`/aot fixtures(entity/cascade/dto)与 `aot-nested` 资源 | 不拷入(Boot2/jre8 无 AOT;builder/AutoConfiguration 内的 native 清单烤制分支同样不移植,冲突取本侧) |
+| `SqlToyContextBuilderScanResourcesTest`(solon) | 测试 solon builder 的 scanResources——该方法属上游 AOT 分支,本线 solon builder 无此方法(资源装载走 core 扫描) | 不拷入;starter 侧同族 `SqltoyAutoConfigurationScanResourcesTest`/`ResourceNameTest` 属 JVM 路径(scanResources 在 translateConfig 常态路径),照常移植 |
+| `RELEASE-6.0.x.md` 与 `docker/`(core 根) | 上游发版说明与真库容器冒烟矩阵 | 不拷入(历史各轮均未携带,全景复核归"上游独有");`catalog.xml`(XSD 本地映射)自第十五轮起随同步拷入(纯工具文件) |
 
 ## 适配清单(定点语法/API 修正)
 
@@ -233,6 +270,15 @@
 | `OracleTzNormalizeTest` | 断言 TIMESTAMPTZ 必解析出无参 `offsetDateTimeValue()`(ojdbc11 23.x 具备该方法) | 按驱动能力分派断言——ojdbc8 19.24(JDK8 最后一条 Oracle 驱动线)的 TIMESTAMPTZ 只有 `offsetDateTimeValue(Connection)`,javap 实证无无参方法:此时断言解析为 null。产品代码 `ResultUtils` 与 6.0 逐字一致(反射不到方法即保留驱动对象=6.0.12 之前行为),故**本线 Oracle TIMESTAMPTZ 读回归一不生效**,需要可读值时 SQL 端 to_char 或 VO 用 Timestamp 接收;若日后 ojdbc8 线提供无参方法,产品代码自动生效、测试自动切换断言 |
 | `BeanUtilArrayConvertTypeTest`/`SqlUtilsExtArrayResultUpdateTest` | `Set.of(..)`/`List.of(..)`(JDK9) | `new HashSet<>(Arrays.asList(..))`/`Arrays.asList(..)` |
 | `recheck/CacheAndRegexRecheckTest` | `String.isBlank()`(JDK11) | `trim().isEmpty()` |
+| `SqlConfigParseUtils.FastSqlParts`(第十五轮) | private record(JDK16) | 普通不可变 final 类(保留组件方法名 preSql()/innerSql()/tailSql()/hasOuterBrackets()) |
+| `SqlToyConfig`/`FindInSet`(第十五轮) | switch 表达式(JDK14) | if-else 链 |
+| `FunctionUtils`(第十五轮) | `Set.of` + pattern-instanceof(`instanceof String text`) | `new HashSet<>(Arrays.asList(..))` + 传统 cast |
+| `AnsiSqlHighlighter`(第十五轮) | `Map.of`(JDK9) | HashMap 填充 |
+| `SqlUtil`(第十五轮) | `BLANK.repeat(n)`(JDK11) | 循环填充 |
+| `SwallowCatchCloseoutTest`(第十五轮) | NPE 断言 `getMessage()` 非空(helpful NPE 为 JDK14+) | 按运行 JDK 分派:JDK8 断言为 null,JDK14+ 断言非空 |
+| `DialectCacheIsolationTest`(第十五轮) | "CTE+@fast 位置参数"用例 | 按 H2 版本守卫跳过(复用 H2LegacyChainedCteParamBug;H2 2.2.224 下 CTE 经派生表包装后体内?参数恒 0 行,原生 JDBC 复现) |
+| starter `SqltoyAutoConfigurationResourceNameTest`(第十五轮) | jar 目录枚举 2 用例依赖 Spring 6.1 的 UrlResource 相对 URL 修复 | 按 Spring 版本守卫跳过(Spring 5.3 对含空格/?/#/% 的 entry 名/存放路径无法构造 URL);单文件直取形态不受影响照常执行 |
+| starter `SpringRedisIdGeneratorRedisTest`(第十五轮) | jedis-mock 不支持 RESP3,Lettuce 6.x 收 -NOPROTO 不自动回落 | `ClientOptions.protocolVersion(RESP2)` 钉死协议(LettuceConnectionFactory 走 RedisStandaloneConfiguration+LettuceClientConfiguration 构造器) |
 | `DateUtilScenarioTest` | 中文短名期望值按 JDK9+ 的 CLDR 写死(MMM=8月、EEE=周二) | 按运行 JDK 选择期望值:JDK8 用传统 JRE locale 数据(MMM=八月、EEE=星期二),JDK9+ 用 CLDR。**非框架缺陷**(DateUtil 只是按 locale 委托 SimpleDateFormat),全名与英文/日文形态两代一致;断言仍为精确匹配,不放宽为"两者皆可" |
 
 ## pom 差异基线(5.6 侧 jre8 化规则)
@@ -241,12 +287,14 @@
 |---|---|---|
 | ojdbc11 23.26.4 | ojdbc8 19.24.0.0 | jre8 兼容线 |
 | jackson3 + jackson3-annotations | 剔除 | JDK17 生态 |
-| httpclient5 5.6.5 | 保留 | class 52 验证通过 |
+| httpclient5 5.6.5→5.6.6(第十五轮跟进) | 保留 | class 52 验证通过 |
 | elasticsearch-rest5-client 9.5.6 | → elasticsearch-rest-client 8.17.4 + httpclient4 4.5.14 + httpcore 4.4.16 | ES栈整体保留5.6形态 |
-| h2 2.5.252 | **2.2.224** | 最后一个 jre8 兼容版;2.2.224与2.1.214均有链式CTE参数绑定限制(该用例按版本守卫跳过) |
+| h2 2.5.252 | **2.2.224** | 最后一个 jre8 兼容版;2.2.224与2.1.214均有链式CTE参数绑定限制(该用例按版本守卫跳过);第十五轮新增"CTE经派生表包装"同族守卫 |
 | ehcache 3.12.0 | **3.10.8** | 3.12为JDK17字节码;3.10.8为最后jre8版 |
-| sqlserver 13.6.2.jre11 | 12.8.1.jre8 | jre8变体 |
-| clickhouse-jdbc 0.11.1 | **0.10.0** | 0.11.1的jdbc-v2/client-v2传递依赖不可解析;0.10.0的all jar完整且为class 52 |
+| sqlserver 13.6.2→13.6.3.jre11 | **13.6.3.jre8**(第十五轮纠正) | 原记 12.8.1.jre8 在镜像不可用且本地仓库缺失;13.6.3.jre8 为上游同版本族的 jre8 变体 |
+| clickhouse-jdbc 0.11.1→0.11.3 | **0.10.0** | 0.11.x的jdbc-v2/client-v2传递依赖不可解析;0.10.0的all jar完整且为class 52 |
+| mongo 5.14.0→5.17.0 / jackson2 2.23.1 / postgresql 42.7.15 / sqlite 3.55.0.0 / hana 2.30.12(第十五轮跟进) | 同步升级 | 均为 class 52 兼容版本 |
+| starter 测试新依赖(第十五轮):jedis-mock 1.1.22 / lettuce-core(BOM) / spring-data-keyvalue 2.7.18 | 随测试引入 | jedis-mock 支持 RESP3 HELLO 与否无关——测试已钉 RESP2;starter 另锚定 mongo driver-core/bson 整套同版本(bson-record-codec 为 JDK16+ 不引入) |
 | junit 6.1.3 | 5.11.4/1.11.4 | JUnit 6 需 JDK17 |
 | 新增驱动(starrocks/mysql/sqlite/hana/kingbase/oceanbase/db2/dm等,test scope) | 随同步引入 | 保持 test 作用域 |
 | 编译配置 | source/target 1.8,移除release | |

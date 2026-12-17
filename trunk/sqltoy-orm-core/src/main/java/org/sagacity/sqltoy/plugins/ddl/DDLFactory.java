@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.plugins.ddl;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -191,6 +192,8 @@ public class DDLFactory {
 		try {
 			List<EntityMeta> allTableEntities = DDLUtils.sortTables(entitysMetaMap);
 			final String upperOrLower = sqlToyContext.getDdlLowerOrUpper();
+			// oracle 是否接受一次调用发送多条语句:本次建表内探测一次后复用(同一数据源)
+			final OracleMultiStatementProbe oracleProbe = new OracleMultiStatementProbe();
 			for (EntityMeta entityMeta : allTableEntities) {
 				DataSourceUtils.processDataSource(sqlToyContext, dataSource, new DataSourceCallbackHandler() {
 					@Override
@@ -220,7 +223,22 @@ public class DDLFactory {
 									upperOrLower, dbType);
 							try {
 								if (createSql != null && !createSql.equals("")) {
-									SqlUtil.executeSql(null, createSql, null, null, conn, profile, null, true);
+									// update 2026-12-05 保留字引用符转换跳过字符串字面量(DDLUtils.convertReservedWords):整段DDL直接经
+									// convertSql会把与保留字同名的字面量改成标识符——sqlserver扩展属性的列名参数N'comment'被改成
+									// N[comment]致整批语法错,列注释/默认值里的同类字面量同样被改写;注解预引用的保留字列名([comment]等)
+									// 仍按方言转换。转换已在此完成,执行时不再重复处理
+									String realSql = DDLUtils.convertReservedWords(createSql, dbType);
+									// update 2026-12-05 Oracle 26ai 起一次调用不再接受分号分隔的多条语句(ORA-03405),而建表DDL(建表;注释;索引;
+									// 外键)是整串发送:服务器拒绝时按顶层分号拆成单条依次执行,首条失败即停(与整串发送时服务端顺序执行、
+									// 遇错即止一致)。接受的(23ai 及以前)仍走原有整串路径
+									if ((DBType.ORACLE == dbType || DBType.ORACLE11 == dbType) && realSql.indexOf(';') != -1
+											&& oracleProbe.rejects(conn)) {
+										for (String statement : DDLUtils.splitTopLevelStatements(realSql)) {
+											SqlUtil.executeSql(null, statement, null, null, conn, profile, null, false);
+										}
+									} else {
+										SqlUtil.executeSql(null, realSql, null, null, conn, profile, null, false);
+									}
 								}
 							} catch (Exception e) {
 								logger.warn(
@@ -235,6 +253,33 @@ public class DDLFactory {
 			}
 		} catch (Exception e) {
 			logger.error("doConnection method execution failed", e);
+		}
+	}
+
+	/**
+	 * Oracle 是否接受一次调用发送分号分隔的多条语句。26ai 起服务端不再接受(ORA-03405: End of query reached,
+	 * oerr 给出的处置即 Include only one SQL statement at a time)。以一条无害的双语句探测并缓存结果(单线程使用,
+	 * 每次建表一个实例):接受的走原有整串路径,行为零变化;探测因其它原因失败时同样按拆分执行,逐条执行与整串等价
+	 */
+	private static class OracleMultiStatementProbe {
+		private Boolean accepted;
+
+		/**
+		 * @param conn 建表所用连接(仅首次调用时探测)
+		 * @return true表示服务器拒绝多语句,建表DDL须拆成单条执行
+		 */
+		boolean rejects(Connection conn) {
+			if (accepted == null) {
+				try (Statement st = conn.createStatement()) {
+					st.execute("select 1 from dual; select 1 from dual");
+					accepted = Boolean.TRUE;
+				} catch (Exception e) {
+					accepted = Boolean.FALSE;
+					logger.info("sqltoy: oracle server rejects multi-statement execution, the create table ddl "
+							+ "will be executed statement by statement!");
+				}
+			}
+			return !accepted.booleanValue();
 		}
 	}
 

@@ -48,6 +48,12 @@ public class Instr extends IFunction {
 		}
 		String[] realArgs;
 		String funLow = functionName.toLowerCase(Locale.ROOT);
+		// update 2026-12-10 参数个数防御:instr/charindex/locate/strpos/posstr至少两参,单参属非法写法
+		// (或标识符定义被误识别),原样保留交目标库报错,不得越界访问realArgs[1];
+		// position为"sub in str"单参形态,由下方splitPositionArgs单独处理
+		if (!"position".equals(funLow) && args.length < 2) {
+			return super.IGNORE;
+		}
 		if ("position".equals(funLow)) {
 			// position(needle in haystack):按引号/括号感知定位第一个顶层" in ",
 			// 规避字面量或子表达式内的" in "把参数切坏
@@ -99,19 +105,33 @@ public class Instr extends IFunction {
 			}
 			if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
 					|| dialect == DBType.OCEANBASE) {
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs,
+							"instr(sqltoy_arg1, sqltoy_arg0" + (realArgs.length > 2 ? ", sqltoy_arg2" : "") + ")");
+				}
 				return "instr(" + realArgs[1] + "," + realArgs[0] + ((realArgs.length > 2) ? "," + realArgs[2] : "")
 						+ ")";
 			}
 			if (dialect == DBType.HANA) {
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs,
+							"locate(sqltoy_arg1, sqltoy_arg0" + (realArgs.length > 2 ? ", sqltoy_arg2" : "") + ")");
+				}
 				if (realArgs.length > 2) {
 					return "locate(" + realArgs[1] + "," + realArgs[0] + "," + realArgs[2] + ")";
 				}
 				return "locate(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			if (dialect == DBType.SQLITE && realArgs.length == 2) {
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs, "instr(sqltoy_arg1, sqltoy_arg0)");
+				}
 				return "instr(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			if (dialect == DBType.CLICKHOUSE && realArgs.length == 2) {
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs, "position(sqltoy_arg1, sqltoy_arg0)");
+				}
 				return "position(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			// pg系2参:position(needle in haystack);3参无对应形态响亮保留
@@ -132,17 +152,24 @@ public class Instr extends IFunction {
 					|| dialect == DBType.MOGDB || dialect == DBType.VASTBASE || dialect == DBType.KINGBASE
 					|| dialect == DBType.HIGHGO) {
 				// pg系原生strpos直接透传;DB2的posstr在PG无同名函数,按标准position改写
-				return "strpos".equals(funLow) ? super.IGNORE : "position(" + realArgs[1] + " in " + realArgs[0] + ")";
+				if ("strpos".equals(funLow)) {
+					return super.IGNORE;
+				}
+				return swapsPositionalArgs(dialect, realArgs) ? wrapArgs("strpos", realArgs)
+						: "position(" + realArgs[1] + " in " + realArgs[0] + ")";
 			}
 			if (realArgs.length > 2) {
 				return super.IGNORE;
 			}
 			if (dialect == DBType.SQLSERVER) {
-				return "charindex(" + realArgs[1] + "," + realArgs[0] + ")";
+				return sqlServerCharIndex(realArgs);
 			}
 			if (dialect == DBType.DB2) {
 				// DB2原生posstr直接透传;strpos源转locate(needle,haystack)
-				return "posstr".equals(funLow) ? super.IGNORE : "locate(" + realArgs[1] + "," + realArgs[0] + ")";
+				if ("posstr".equals(funLow)) {
+					return super.IGNORE;
+				}
+				return db2Locate(realArgs);
 			}
 			if (dialect == DBType.HANA) {
 				return "locate(" + realArgs[0] + "," + realArgs[1] + ")";
@@ -163,16 +190,7 @@ public class Instr extends IFunction {
 			if (realArgs.length > 3) {
 				return super.IGNORE;
 			}
-			result.append("charindex(");
-			if ("position".equals(funLow)) {
-				result.append(realArgs[0]).append(",").append(realArgs[1]);
-			} else {
-				result.append(realArgs[1]).append(",").append(realArgs[0]);
-				if (realArgs.length > 2) {
-					result.append(",").append(realArgs[2]);
-				}
-			}
-			return result.append(")").toString();
+			return "position".equals(funLow) ? wrapArgs("charindex", realArgs) : sqlServerCharIndex(realArgs);
 		}
 		// update 2026-9-9 Db2 LUW无INSTR函数(LOCATE/POSSTR承担),原分支对instr原样透传会报函数不存在;
 		// LOCATE(search,source[,start])参数语义与mysql的locate一致,统一转locate
@@ -189,11 +207,7 @@ public class Instr extends IFunction {
 			if (realArgs.length > 3) {
 				return super.IGNORE;
 			}
-			result.append("locate(").append(realArgs[1]).append(",").append(realArgs[0]);
-			if (realArgs.length > 2) {
-				result.append(",").append(realArgs[2]);
-			}
-			return result.append(")").toString();
+			return db2Locate(realArgs);
 		}
 		if (dialect == DBType.MYSQL || dialect == DBType.ORACLE || dialect == DBType.OCEANBASE || dialect == DBType.DM
 				|| dialect == DBType.TIDB || dialect == DBType.ORACLE11 || dialect == DBType.MYSQL57
@@ -202,7 +216,10 @@ public class Instr extends IFunction {
 			// str)关键字语法
 			// (Unexpected input 'in'),starrocks原生instr(str,sub)参数序与instr一致,直接换名
 			if ("position".equals(funLow) && dialect == DBType.STARROCKS) {
-				return "instr(" + realArgs[1] + "," + realArgs[0] + ")";
+				// locate(needle,haystack) 与源 position(needle in haystack) 同序,避免 instr 对调使两个 ?
+				// 变成同一文本后按源顺序绑定造成静默 0
+				return swapsPositionalArgs(dialect, realArgs) ? "locate(" + realArgs[0] + "," + realArgs[1] + ")"
+						: "instr(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			if ("instr".equals(funLow)) {
 				// update 2026-9-5 三参instr(str,sub,pos)在mysql无此语法,转locate(sub,str,pos);
@@ -210,6 +227,10 @@ public class Instr extends IFunction {
 				if (dialect == DBType.MYSQL || dialect == DBType.TIDB || dialect == DBType.MYSQL57
 						|| dialect == DBType.DORIS || dialect == DBType.STARROCKS) {
 					if (realArgs.length == 3) {
+						// update 2026-12-17 前两参均为位置参数时文本对调是空操作(绑定仍按源顺序),改用派生列保序
+						if (swapsPositionalArgs(dialect, realArgs)) {
+							return nestedOrdered(dialect, realArgs, "locate(sqltoy_arg1, sqltoy_arg0, sqltoy_arg2)");
+						}
 						return "locate(" + realArgs[1] + "," + realArgs[0] + "," + realArgs[2] + ")";
 					}
 				}
@@ -220,6 +241,36 @@ public class Instr extends IFunction {
 					|| dialect == DBType.STARROCKS) {
 				if ("position".equals(funLow)) {
 					return super.IGNORE;
+				}
+			}
+			// MySQL系/H2 的 locate(needle,haystack[,start]) 与 charindex 同序,直接复用可保留位置参数绑定顺序
+			if ("charindex".equals(funLow) && swapsPositionalArgs(dialect, realArgs)
+					&& (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB
+							|| dialect == DBType.DORIS || dialect == DBType.STARROCKS || dialect == DBType.H2)) {
+				// update 2026-12-17 locate至多三参,四参(occurrence)保留原函数交目标库响亮报错(不得丢占位符)
+				if (realArgs.length > 3) {
+					return super.IGNORE;
+				}
+				result.append("locate(").append(realArgs[0]).append(",").append(realArgs[1]);
+				if (realArgs.length > 2) {
+					result.append(",").append(realArgs[2]);
+				}
+				return result.append(")").toString();
+			}
+			// TiDB 的 position(needle in haystack) 转 locate(needle,haystack) 保持原序(不进入下方 instr 对调)
+			if ("position".equals(funLow) && dialect == DBType.TIDB && swapsPositionalArgs(dialect, realArgs)) {
+				return "locate(" + realArgs[0] + "," + realArgs[1] + ")";
+			}
+			// ORACLE/ORACLE11/DM/OCEANBASE: instr(haystack,needle) 须对调,两个位置参数时用派生列保持原绑定顺序
+			if (swapsPositionalArgs(dialect, realArgs)) {
+				if ("charindex".equals(funLow)) {
+					// update 2026-12-17 第4参(occurrence)一并带入,丢参即静默退化为"首次出现位置"
+					return nestedOrdered(dialect, realArgs,
+							"instr(sqltoy_arg1, sqltoy_arg0" + (realArgs.length > 2 ? ", sqltoy_arg2" : "")
+									+ (realArgs.length > 3 ? ", sqltoy_arg3" : "") + ")");
+				}
+				if (realArgs.length == 2) {
+					return nestedOrdered(dialect, realArgs, "instr(sqltoy_arg1, sqltoy_arg0)");
 				}
 			}
 			result.append("instr(").append(realArgs[1]).append(",").append(realArgs[0]);
@@ -240,6 +291,9 @@ public class Instr extends IFunction {
 				return super.IGNORE;
 			}
 			if (realArgs.length == 2) {
+				if ("instr".equals(funLow) && swapsPositionalArgs(dialect, realArgs)) {
+					return wrapArgs("strpos", realArgs);
+				}
 				result.append("position(");
 				if ("charindex".equals(funLow)) {
 					result.append(realArgs[0]).append(" in ").append(realArgs[1]);
@@ -252,9 +306,7 @@ public class Instr extends IFunction {
 			// function instr does not exist(pg真库实测);以strpos(substr(str,pos),sub)
 			// 组合表达“从pos起搜索”(命中则加pos-1偏移,未命中为0)
 			if (realArgs.length == 3) {
-				return "(case when strpos(substr(" + realArgs[0] + "," + realArgs[2] + ")," + realArgs[1]
-						+ ")=0 then 0 else strpos(substr(" + realArgs[0] + "," + realArgs[2] + ")," + realArgs[1]
-						+ ")+(" + realArgs[2] + ")-1 end)";
+				return positionFromStart(dialect, realArgs, "charindex".equals(funLow));
 			}
 		}
 		// update 2026-9-15
@@ -265,10 +317,16 @@ public class Instr extends IFunction {
 		if (dialect == DBType.CLICKHOUSE) {
 			if ("position".equals(funLow)) {
 				// CH的position为position(haystack,needle)逗号形态,不支持 position(sub in str)
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs, "position(sqltoy_arg1, sqltoy_arg0)");
+				}
 				return "position(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			if (realArgs.length == 2) {
 				if ("charindex".equals(funLow)) {
+					if (swapsPositionalArgs(dialect, realArgs)) {
+						return nestedOrdered(dialect, realArgs, "position(sqltoy_arg1, sqltoy_arg0)");
+					}
 					return "position(" + realArgs[1] + "," + realArgs[0] + ")";
 				}
 				return "position(" + realArgs[0] + "," + realArgs[1] + ")";
@@ -281,6 +339,9 @@ public class Instr extends IFunction {
 		// name of function or procedure: POSITION,与此前注释假设不符),统一转LOCATE(str,sub)
 		if (dialect == DBType.HANA) {
 			if ("position".equals(funLow)) {
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs, "locate(sqltoy_arg1, sqltoy_arg0)");
+				}
 				return "locate(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			if (realArgs.length > 3) {
@@ -288,6 +349,10 @@ public class Instr extends IFunction {
 			}
 			if ("charindex".equals(funLow)) {
 				// charindex(sub,str[,start]):参数序对调转locate(str,sub[,start])
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs,
+							"locate(sqltoy_arg1, sqltoy_arg0" + (realArgs.length > 2 ? ", sqltoy_arg2" : "") + ")");
+				}
 				result.append("locate(").append(realArgs[1]).append(",").append(realArgs[0]);
 				if (realArgs.length > 2) {
 					result.append(",").append(realArgs[2]);
@@ -302,19 +367,82 @@ public class Instr extends IFunction {
 		// “substr后移起点+instr+偏移”组合表达;charindex(sub,str)参数序对调
 		if (dialect == DBType.SQLITE) {
 			if ("position".equals(funLow)) {
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs, "instr(sqltoy_arg1, sqltoy_arg0)");
+				}
 				return "instr(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			if ("charindex".equals(funLow) && realArgs.length == 2) {
+				if (swapsPositionalArgs(dialect, realArgs)) {
+					return nestedOrdered(dialect, realArgs, "instr(sqltoy_arg1, sqltoy_arg0)");
+				}
 				return "instr(" + realArgs[1] + "," + realArgs[0] + ")";
 			}
 			if (realArgs.length == 3) {
-				return "(case when instr(substr(" + realArgs[0] + "," + realArgs[2] + ")," + realArgs[1]
-						+ ")=0 then 0 else instr(substr(" + realArgs[0] + "," + realArgs[2] + ")," + realArgs[1] + ")+("
-						+ realArgs[2] + ")-1 end)";
+				return positionFromStart(dialect, realArgs, "charindex".equals(funLow));
 			}
 			return super.IGNORE;
 		}
 		return super.IGNORE;
+	}
+
+	private String sqlServerCharIndex(String[] args) {
+		if (swapsPositionalArgs(DBType.SQLSERVER, args)) {
+			// 仅两参形态用 VALUES 保留原绑定顺序。
+			return args.length == 2
+					? selectFromArgumentValues("charindex(search_text,source_text)", args, "source_text", "search_text")
+					: super.IGNORE;
+		}
+		return args.length > 2 ? wrapArgs("charindex", args[1], args[0], args[2])
+				: wrapArgs("charindex", args[1], args[0]);
+	}
+
+	private String db2Locate(String[] args) {
+		if (swapsPositionalArgs(DBType.DB2, args)) {
+			return wrapArgs(args.length == 2 ? "posstr" : "locate_in_string", args);
+		}
+		return args.length > 2 ? wrapArgs("locate", args[1], args[0], args[2]) : wrapArgs("locate", args[1], args[0]);
+	}
+
+	private static boolean swapsPositionalArgs(int dialect, String[] args) {
+		return hasPositionalArg(dialect, args[0]) && hasPositionalArg(dialect, args[1]);
+	}
+
+	/**
+	 * 两个以上位置参数且目标函数需要反转前后顺序时,在派生表列中按源顺序绑定,表达式引用列名,
+	 * 避免生成的 instr(?,?) 两个占位符文本相同、JDBC 仍按源顺序赋值导致静默返回 0。
+	 * 边界:实参中混有外层查询的列(如 charindex(?, concat(name,?)))时该列随实参移入派生表,
+	 * Oracle/DM/MySQL系/SQLite 等支持关联引用仍可执行;ClickHouse 不支持关联列会报错(优于原先的静默错值)。
+	 */
+	private String nestedOrdered(int dialect, String[] args, String expression) {
+		StringBuilder fields = new StringBuilder();
+		for (int i = 0; i < args.length; i++) {
+			if (i > 0) {
+				fields.append(", ");
+			}
+			fields.append(args[i]).append(" as sqltoy_arg").append(i);
+		}
+		String from = "";
+		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
+				|| dialect == DBType.OCEANBASE) {
+			from = " from dual";
+		} else if (dialect == DBType.HANA) {
+			from = " from dummy";
+		}
+		return "(select " + expression + " from (select " + fields + from + ") sqltoy_args)";
+	}
+
+	private String positionFromStart(int dialect, String[] args, boolean needleFirst) {
+		String source = args[needleFirst ? 1 : 0];
+		String needle = args[needleFirst ? 0 : 1];
+		String start = args[2];
+		if (hasPositionalArg(dialect, source) || hasPositionalArg(dialect, needle) || hasPositionalArg(dialect, start)) {
+			// 计算起点偏移时会重复引用实参。
+			return super.IGNORE;
+		}
+		String search = dialect == DBType.SQLITE ? "instr" : "strpos";
+		String position = search + "(substr(" + source + "," + start + ")," + needle + ")";
+		return "(case when " + position + "=0 then 0 else " + position + "+(" + start + ")-1 end)";
 	}
 
 	/**

@@ -15,6 +15,8 @@ import org.sagacity.sqltoy.model.OverTimeSql;
 import org.sagacity.sqltoy.plugins.FirstBizCodeTrace;
 import org.sagacity.sqltoy.plugins.OverTimeSqlHandler;
 import org.sagacity.sqltoy.plugins.formater.SqlFormater;
+import org.sagacity.sqltoy.plugins.formater.SqlHighlighter;
+import org.sagacity.sqltoy.plugins.formater.impl.AnsiSqlHighlighter;
 import org.sagacity.sqltoy.utils.CollectionUtil;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.SqlUtil;
@@ -70,6 +72,16 @@ public class SqlExecuteStat {
 	 * sql格式化输出器(用于debug sql输出)
 	 */
 	private static volatile SqlFormater sqlFormater;
+
+	/**
+	 * debug sql 是否做 ANSI 语法高亮(默认关闭)
+	 */
+	private static volatile boolean sqlHighlight = false;
+
+	/**
+	 * sql语法高亮器(sqlHighlight=true 时使用)
+	 */
+	private static volatile SqlHighlighter sqlHighlighter = new AnsiSqlHighlighter();
 
 	public static void start(String sqlId, OperateDetailType type, Class<?> resultType, Boolean debugPrint) {
 		threadLocal.set(
@@ -227,6 +239,8 @@ public class SqlExecuteStat {
 		String content;
 		Object[] args = null;
 		String sql = null;
+		// 不含 ANSI 的版本:供 OverTimeSql 等结构化模型使用,避免终端转义码进入告警/持久化
+		String plainSql = null;
 		for (SqlExecuteLog log : executeLogs) {
 			step++;
 			logType = log.getType();
@@ -235,16 +249,22 @@ public class SqlExecuteStat {
 			args = log.getArgs();
 			if (logType == 0) {
 				result.append("\n/*|---- 过程: " + step + "," + topic + "----------------");
+				plainSql = renderPlainSql(content, args, dbType, sqlTrace.getDialect());
+				sql = highlightSql(plainSql, sqlTrace.getDialect());
+				// 开启格式化/高亮或结果已含换行时,标签后另起一行便于阅读
+				boolean prettyLayout = sqlFormater != null || sqlHighlight
+						|| (sql != null && (sql.indexOf('\n') >= 0 || sql.indexOf('\r') >= 0));
 				// 区别一些批量写和更新操作，参数较多不便于输出
 				if (optType.startsWith("save") || optType.startsWith("deleteAll")
 						|| optType.startsWith("batchUpdate")) {
-					result.append("\n/*|     内部sql: ").append(fitSqlParams(content, args, dbType));
+					if (prettyLayout) {
+						result.append("\n/*|     内部sql:\n").append(sql);
+					} else {
+						result.append("\n/*|     内部sql: ").append(sql);
+					}
 					result.append("\n/*|     save(All)|saveOrUpdate(All)|deleleAll|batchUpdate等不输出sql执行参数");
 				} else {
-					sql = fitSqlParams(content, args, dbType);
-					// 对sql格式化输出
-					if (sqlFormater != null) {
-						sql = sqlFormater.format(sql, sqlTrace.getDialect());
+					if (prettyLayout) {
 						result.append("\n/*|     模拟入参后sql:\n").append(sql);
 					} else {
 						result.append("\n/*|     模拟入参后sql:").append(sql);
@@ -283,7 +303,7 @@ public class SqlExecuteStat {
 		} else if (sqlTrace.isOverTime()) {
 			logger.warn(result.toString());
 			if (overTimeSqlHandler != null) {
-				overTimeSqlHandler.log(new OverTimeSql(sqlTrace.getId(), sql, sqlTrace.getExecuteTime(), codeTrace));
+				overTimeSqlHandler.log(new OverTimeSql(sqlTrace.getId(), plainSql, sqlTrace.getExecuteTime(), codeTrace));
 			}
 		} else {
 			if (logger.isDebugEnabled()) {
@@ -326,6 +346,55 @@ public class SqlExecuteStat {
 
 	public static void setSqlFormater(SqlFormater sqlFormater) {
 		SqlExecuteStat.sqlFormater = sqlFormater;
+	}
+
+	public static void setSqlHighlight(boolean sqlHighlight) {
+		SqlExecuteStat.sqlHighlight = sqlHighlight;
+	}
+
+	public static void setSqlHighlighter(SqlHighlighter sqlHighlighter) {
+		SqlExecuteStat.sqlHighlighter = (sqlHighlighter == null) ? new AnsiSqlHighlighter() : sqlHighlighter;
+	}
+
+	/**
+	 * 拟合参数后按需格式化(不做 ANSI 高亮):供 OverTimeSql 等结构化模型与后续展示复用
+	 * 
+	 * @param rawSql
+	 * @param params
+	 * @param dbType
+	 * @param dialect
+	 * @return
+	 */
+	static String renderPlainSql(String rawSql, Object[] params, int dbType, String dialect) {
+		String sql = fitSqlParams(rawSql, params, dbType);
+		if (sqlFormater != null) {
+			try {
+				sql = sqlFormater.format(sql, dialect);
+			} catch (LinkageError | Exception e) {
+				// 格式化失败/druid 缺失(NoClassDefFoundError 属 LinkageError)不影响日志与业务;
+				// 不用 Throwable:避免把 OOM/StackOverflow/ThreadDeath 等致命错误吞掉
+			}
+		}
+		return sql;
+	}
+
+	/**
+	 * 按需对 SQL 做 ANSI 高亮:未开启/失败时返回原文
+	 * 
+	 * @param sql     已拟合参数、可选格式化后的 SQL
+	 * @param dialect 数据方言
+	 * @return 高亮后的展示文本
+	 */
+	static String highlightSql(String sql, String dialect) {
+		if (sql == null || !sqlHighlight || sqlHighlighter == null) {
+			return sql;
+		}
+		try {
+			return sqlHighlighter.highlight(sql, dialect);
+		} catch (LinkageError | Exception e) {
+			// 高亮失败不影响日志输出;不用 Throwable,避免吞掉致命错误
+			return sql;
+		}
 	}
 
 	/**

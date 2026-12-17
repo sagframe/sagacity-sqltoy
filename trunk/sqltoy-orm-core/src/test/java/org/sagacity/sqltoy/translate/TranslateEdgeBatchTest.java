@@ -18,6 +18,13 @@ import org.sagacity.sqltoy.translate.TranslateUtils;
 public class TranslateEdgeBatchTest {
 
 	@Test
+	public void translateNullFieldReturnsNull() {
+		java.util.HashMap<String, Object[]> cacheData = new java.util.HashMap<>();
+		Object result = TranslateUtils.translateKey(null, null, null, cacheData, null);
+		org.junit.jupiter.api.Assertions.assertNull(result);
+	}
+
+	@Test
 	public void hasCacheWithoutInitReturnsFalse() {
 		// update 2026-11-15 管理器改为按SqlToyContext实例化(不再JVM共享),无需反射置空静态字段
 		TranslateEhcacheManager manager = new TranslateEhcacheManager();

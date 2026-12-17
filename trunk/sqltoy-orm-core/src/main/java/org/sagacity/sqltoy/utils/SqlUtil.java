@@ -28,6 +28,7 @@ import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -176,9 +177,47 @@ public class SqlUtil {
 	public static final Pattern SQL_KEYWORD_PATTERN = Pattern.compile(
 			"(?i)\\b(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|UNION|JOIN|WHERE|FROM|DISTINCT|EXECUTE|EXEC|HAVING|(TRUNCATE\\s+TABLE)|(ORDER\\s+BY)|(GROUP\\s+BY)|(MERGE\\s+INTO)|(LIMIT\\s+\\d+)|(OFFSET\\s+\\d+))\\b");
 
-	// sql 注入
-	public static Pattern[] SQL_INJECTION_KEY_WORDS = { FUNCTION_PATTERN, COMMENT_PATTERN, CONDITION_PATTERN,
-			SQL_KEYWORD_PATTERN };
+	// sql 注入关键字默认表(不可变引用);运行态见 sqlInjectionKeyWords。字段不再公开,杜绝的是
+	// "直接赋值换引用"与"改数组槽位"这两条削弱校验的路径;运行期整体替换仍可经下方公开 setter
+	private static final Pattern[] DEFAULT_SQL_INJECTION_KEY_WORDS = { FUNCTION_PATTERN, COMMENT_PATTERN,
+			CONDITION_PATTERN, SQL_KEYWORD_PATTERN };
+
+	private static volatile Pattern[] sqlInjectionKeyWords = Arrays.copyOf(DEFAULT_SQL_INJECTION_KEY_WORDS,
+			DEFAULT_SQL_INJECTION_KEY_WORDS.length);
+
+	/**
+	 * 读取当前注入关键字 Pattern 表(返回拷贝,外部改槽位不影响内部)
+	 */
+	public static Pattern[] getSqlInjectionKeyWords() {
+		Pattern[] current = sqlInjectionKeyWords;
+		return Arrays.copyOf(current, current.length);
+	}
+
+	/**
+	 * 替换注入关键字 Pattern 表(防御拷贝写入,拒绝 null/空表/含 null 槽位)。
+	 * SqlToyContext 的 sqlInjectionRegexes 首占路径经此写入;本方法本身是公开扩展点,
+	 * 直接调用会绕过 SqlToyContext 的"首个 context 生效"守卫,应用侧定制请优先走 sqlInjectionRegexes 配置
+	 */
+	public static void setSqlInjectionKeyWords(Pattern[] patterns) {
+		if (patterns == null || patterns.length == 0) {
+			throw new IllegalArgumentException("sqlInjectionKeyWords patterns must not be null or empty!");
+		}
+		for (int i = 0; i < patterns.length; i++) {
+			if (patterns[i] == null) {
+				throw new IllegalArgumentException("sqlInjectionKeyWords patterns[" + i + "] must not be null!");
+			}
+		}
+		sqlInjectionKeyWords = Arrays.copyOf(patterns, patterns.length);
+	}
+
+	/**
+	 * 恢复内置默认注入关键字表;供测试 tearDown 清理,产品路径勿调用。
+	 * 与 setter 一样是公开方法,直接调用同样绕过 SqlToyContext 的首占守卫
+	 */
+	public static void restoreDefaultSqlInjectionKeyWords() {
+		sqlInjectionKeyWords = Arrays.copyOf(DEFAULT_SQL_INJECTION_KEY_WORDS,
+				DEFAULT_SQL_INJECTION_KEY_WORDS.length);
+	}
 
 	// pg 类型转化表达式
 	private static final Pattern PG_CAST_PATTERN = Pattern
@@ -831,12 +870,23 @@ public class SqlUtil {
 					Blob blob = null;
 					try {
 						blob = conn.createBlob();
-						OutputStream out = blob.setBinaryStream(1);
-						out.write((byte[]) paramValue);
-						out.flush();
-						out.close();
+						// 流必须在finally/资源关闭语义下释放,避免write/flush异常时泄漏
+						try (OutputStream out = blob.setBinaryStream(1)) {
+							out.write((byte[]) paramValue);
+							out.flush();
+						}
 						pst.setBlob(paramIndex, blob);
+						// 已成功绑定给PreparedStatement,由驱动负责释放,不能在本地free
+						blob = null;
 					} catch (Exception e) {
+						if (blob != null) {
+							try {
+								blob.free();
+							} catch (Exception freeEx) {
+								logger.warn("failed to free blob after binary stream binding failure: {}",
+										freeEx.getMessage());
+							}
+						}
 						pst.setBytes(paramIndex, (byte[]) paramValue);
 					}
 				}
@@ -1726,8 +1776,53 @@ public class SqlUtil {
 	}
 
 	/**
+	 * 安静关闭 JDBC/AutoCloseable 资源(ResultSet/Statement/Connection 等)。
+	 * <p>
+	 * 失败不向外抛:Connection 关闭失败用 warn(可能泄漏连接,必须可见);ResultSet/Statement
+	 * 关闭失败通常是连接异常的次生结果,用 debug 避免逐查询日志风暴。
+	 * </p>
+	 *
+	 * @param closeables 可关闭资源,null 元素跳过
+	 */
+	public static void closeQuietly(AutoCloseable... closeables) {
+		if (closeables == null) {
+			return;
+		}
+		for (AutoCloseable closeable : closeables) {
+			if (closeable == null) {
+				continue;
+			}
+			try {
+				closeable.close();
+			} catch (Exception e) {
+				if (closeable instanceof Connection) {
+					logger.warn("close connection failed: {}", closeable.getClass().getName(), e);
+				} else {
+					logger.debug("close resource failed: {}", closeable.getClass().getName(), e);
+				}
+			}
+		}
+	}
+
+	/**
+	 * 安静回滚连接。失败 warn 记堆栈、不向外抛(调用方通常已在抛出业务异常)。
+	 *
+	 * @param conn 数据库连接,null 跳过
+	 */
+	public static void rollbackQuietly(Connection conn) {
+		if (conn == null) {
+			return;
+		}
+		try {
+			conn.rollback();
+		} catch (SQLException e) {
+			logger.warn("rollbackQuietly failed, transaction state may be inconsistent", e);
+		}
+	}
+
+	/**
 	 * 提供统一的ResultSet, PreparedStatemenet 关闭功能
-	 * 
+	 *
 	 * @param userData                       传给回调处理器的输入数据
 	 * @param pst                            PreparedStatement预编译语句对象，执行完毕后关闭
 	 * @param rs                             ResultSet结果集对象，执行完毕后关闭
@@ -1743,24 +1838,8 @@ public class SqlUtil {
 			logger.error(se.getMessage(), se);
 			throw se;
 		} finally {
-			// update 2026-9-14 rs与pst关闭拆为独立try-catch:原合并形态下rs.close()抛SQLException会跳过
-			// pst.close(),statement未释放直至连接归还(同文件getSequenceValue已是独立关闭范式)
-			try {
-				if (rs != null) {
-					rs.close();
-					rs = null;
-				}
-			} catch (SQLException se) {
-				logger.error("failed to close the resultSet in preparedStatementProcess!", se);
-			}
-			try {
-				if (pst != null) {
-					pst.close();
-					pst = null;
-				}
-			} catch (SQLException se) {
-				logger.error("preparedStatementProcess method execution failed", se);
-			}
+			// rs与pst独立关闭:原合并形态下rs.close()抛SQLException会跳过pst.close()
+			closeQuietly(rs, pst);
 		}
 		return preparedStatementResultHandler.getResult();
 	}
@@ -1783,27 +1862,12 @@ public class SqlUtil {
 			logger.error(se.getMessage(), se);
 			throw se;
 		} finally {
-			// update 2026-9-14 与preparedStatementProcess同步:rs与pst关闭拆为独立try-catch,原合并形态下
-			// rs.close()抛SQLException会跳过pst.close(),statement未释放直至连接归还
-			try {
-				if (rs != null) {
-					rs.close();
-					rs = null;
-				}
-			} catch (SQLException se) {
-				logger.error("failed to close the resultSet in callableStatementProcess!", se);
-			}
-			try {
-				if (pst != null) {
-					pst.close();
-					pst = null;
-				}
-			} catch (SQLException se) {
-				logger.error("callableStatementProcess method execution failed", se);
-			}
+			// 与preparedStatementProcess同口径:独立安静关闭,避免 rs 失败跳过 pst
+			closeQuietly(rs, pst);
 		}
 		return callableStatementResultHandler.getResult();
 	}
+
 
 	/**
 	 * 剔除sql中的注释(提供三种形态的注释剔除)
@@ -1816,127 +1880,348 @@ public class SqlUtil {
 	}
 
 	/**
-	 * @description 剔除sql注释(单引号字符串/双引号及反引号标识符/方括号标识符内部不识别注释), 保留 oracle hint 与 mysql
-	 *              可执行注释形式的块注释,未闭合注释原样保留交数据库报错; 末尾分号/逗号及空白按原逻辑剔除
+	 * @description 按出现顺序剔除行、块和HTML注释，保留hint与可执行注释。
+	 *              单引号、双引号和反引号内的内容原样保留。
+	 *              末尾空白、分号和逗号仅在整句入口清理。
 	 * @param sql             原始sql
 	 * @param backslashEscape true时单引号内的\'为转义(mysql系)
 	 * @return 剔除注释后的sql
 	 */
 	public static String clearMark(String sql, boolean backslashEscape) {
+		return clearMark(sql, backslashEscape, DBType.UNDEFINE);
+	}
+
+	/**
+	 * 按已知方言的块注释规则剔除注释，SQL Server和PostgreSQL支持嵌套块注释。
+	 * <p>
+	 * 字符串、注释和动态段的正确闭合由使用方负责。行注释处理至行尾，
+	 * 与注释同行的动态段结束符也会被清理。动态段内的标点保留，由使用方组织完整SQL。
+	 *
+	 * @param sql             原始sql
+	 * @param backslashEscape 是否按反斜杠识别引号转义
+	 * @param dbType          数据库类型
+	 * @return 剔除注释并完成整句收尾的sql
+	 */
+	public static String clearMark(String sql, boolean backslashEscape, int dbType) {
 		if (StringUtil.isBlank(sql)) {
 			return sql;
 		}
-		StringBuilder out = new StringBuilder(sql.length());
+		String cleaned = processSqlComments(sql, backslashEscape, dbType, false);
+		// 只裁剪整条 SQL 的末尾，保留 #[...] 内作者写入的空白和标点。
+		int end = cleaned.length();
+		while (end > 0 && Character.isWhitespace(cleaned.charAt(end - 1))) {
+			end--;
+		}
+		if (end > 0 && (cleaned.charAt(end - 1) == ';' || cleaned.charAt(end - 1) == ',')) {
+			end--;
+		}
+		return cleaned.substring(0, end);
+	}
+
+	/**
+	 * 将普通注释替换为等长空白，保留扫描结果与原 SQL 的位置对应。
+	 */
+	public static String maskSqlComments(String sql, boolean backslashEscape, int dbType) {
+		return processSqlComments(sql, backslashEscape, dbType, true);
+	}
+
+	private static String processSqlComments(String sql, boolean backslashEscape, int dbType, boolean mask) {
+		boolean mysql = dbType == DBType.MYSQL || dbType == DBType.MYSQL57 || dbType == DBType.TIDB
+				|| dbType == DBType.DORIS || dbType == DBType.STARROCKS;
+		if (sql == null || (!sql.contains("--") && !sql.contains("/*") && !(mysql && sql.contains("#")))) {
+			return sql;
+		}
+		StringBuilder result = new StringBuilder(sql.length());
+		boolean nested = dbType == DBType.SQLSERVER || dbType == DBType.POSTGRESQL
+				|| dbType == DBType.POSTGRESQL14;
+		int index = 0;
+		while (index < sql.length()) {
+			char current = sql.charAt(index);
+			int quoteEnd = findSqlQuoteEnd(sql, index, backslashEscape, dbType);
+			if (quoteEnd > index) {
+				result.append(sql, index, quoteEnd);
+				index = quoteEnd;
+				continue;
+			}
+			int end;
+			boolean hashComment = mysql && current == '#'
+					&& (index + 1 == sql.length() || (sql.charAt(index + 1) != '[' && sql.charAt(index + 1) != '{'));
+			if (sql.startsWith("--", index) || hashComment) {
+				end = index + (hashComment ? 1 : 2);
+				while (end < sql.length() && sql.charAt(end) != '\n' && sql.charAt(end) != '\r') {
+					end++;
+				}
+			} else if (sql.startsWith("/*", index) || sql.startsWith("<!--", index)) {
+				boolean html = current == '<';
+				int close = html ? sql.indexOf("-->", index + 4)
+						: nested ? findNestedBlockCommentEnd(sql, index + 2) : sql.indexOf("*/", index + 2);
+				end = close + (html ? 3 : 2);
+				if (close < 0) {
+					result.append(current);
+					index++;
+					continue;
+				}
+				if (!html && (sql.charAt(index + 2) == '+' || sql.charAt(index + 2) == '!')) {
+					result.append(sql, index, end);
+					index = end;
+					continue;
+				}
+			} else {
+				result.append(current);
+				index++;
+				continue;
+			}
+			// jre8同步适配:String.repeat(JDK11)改循环填充
+			if (mask) {
+				for (int k = index; k < end; k++) {
+					result.append(BLANK);
+				}
+			} else {
+				result.append(BLANK);
+			}
+			index = end;
+		}
+		return result.toString();
+	}
+
+	/** 将字符串和引号标识符掩为等长空白，供 SQL 结构及函数扫描使用。动态段内的 SQL 继续参与扫描。 */
+	public static String maskSqlQuotes(String sql, boolean backslashEscape, int dbType) {
+		// update 2026-12-13 快速通道:不含任何可起引字符('、"、`、[、$tag$、e'、q')时必然无需掩码,直接返回原引用;
+		// 判断放在入口而非扫描方法内部,扫描方法(含字面量时的热路径)的代码形态保持不变
+		if (sql.indexOf('\'') == -1 && sql.indexOf('$') == -1 && sql.indexOf('"') == -1 && sql.indexOf('`') == -1
+				&& sql.indexOf('[') == -1) {
+			return sql;
+		}
+		return maskSqlQuotes(sql, backslashEscape, dbType, true);
+	}
+
+	/** 参数扫描保留单引号边界及标识符，兼容动态 SQL 和循环参数的既有扫描方式。 */
+	public static String maskSqlLiterals(String sql, boolean backslashEscape) {
+		// update 2026-12-13 快速通道:可起引字符只有'、$tag$、e'、q'(均含'或$),两者皆无时必然无需掩码,直接返回原引用,
+		// 免除常规sql的逐字符扫描(保持原SqlConfigParseUtils.maskLiterals"无单引号直接返回、零开销"的约定)
+		if (sql.indexOf('\'') == -1 && sql.indexOf('$') == -1) {
+			return sql;
+		}
+		return maskSqlQuotes(sql, backslashEscape, DBType.UNDEFINE, false);
+	}
+
+	private static String maskSqlQuotes(String sql, boolean backslashEscape, int dbType, boolean identifiers) {
+		char[] masked = null;
+		int index = 0;
+		while (index < sql.length()) {
+			char current = sql.charAt(index);
+			if (!identifiers && (current == '"' || current == '`' || current == '[')) {
+				index++;
+				continue;
+			}
+			int end = findSqlQuoteEnd(sql, index, backslashEscape, dbType);
+			if (end > index) {
+				if (masked == null) {
+					masked = sql.toCharArray();
+				}
+				Arrays.fill(masked, index, end, ' ');
+				if (!identifiers && current != '$') {
+					masked[current == '\'' ? index : index + 1] = '\'';
+					masked[end - 1] = '\'';
+				}
+				index = end;
+			} else {
+				if (!identifiers && current == '\'') {
+					if (masked == null) {
+						masked = sql.toCharArray();
+					}
+					Arrays.fill(masked, index + 1, sql.length(), ' ');
+					break;
+				}
+				index++;
+			}
+		}
+		return masked == null ? sql : new String(masked);
+	}
+
+	private static int findSqlQuoteEnd(String sql, int start, boolean backslashEscape, int dbType) {
+		char current = sql.charAt(start);
+		if (isEscapeStringStart(sql, start)) {
+			return findQuotedEnd(sql, start + 1, '\'', true);
+		}
+		if (current == '$' && (start == 0 || !Character.isJavaIdentifierPart(sql.codePointBefore(start)))) {
+			return findDollarQuoteEnd(sql, start);
+		}
+		if ((current == 'q' || current == 'Q') && start + 1 < sql.length() && sql.charAt(start + 1) == '\''
+				&& (start == 0 || !Character.isJavaIdentifierPart(sql.codePointBefore(start)))) {
+			return findQQuoteEnd(sql, start);
+		}
+		if (current == '\'' || current == '"' || current == '`') {
+			return findQuotedEnd(sql, start, current, backslashEscape);
+		}
+		if (current == '[' && (dbType == DBType.SQLSERVER || dbType == DBType.SQLITE)
+				&& (start == 0 || sql.charAt(start - 1) != '#')) {
+			// :items[i][j] 是框架参数下标，相邻的 ]] 不能按标识符转义跨过动态段。
+			int parameterStart = start;
+			while (parameterStart > 0 && (Character.isJavaIdentifierPart(sql.charAt(parameterStart - 1))
+					|| sql.charAt(parameterStart - 1) == '[' || sql.charAt(parameterStart - 1) == ']')) {
+				parameterStart--;
+			}
+			if (parameterStart > 0 && sql.charAt(parameterStart - 1) == ':') {
+				return -1;
+			}
+			return findQuotedEnd(sql, start, ']', false);
+		}
+		return -1;
+	}
+
+	private static int findNestedBlockCommentEnd(String sql, int from) {
+		int depth = 1;
+		for (int i = from; i + 1 < sql.length(); i++) {
+			char current = sql.charAt(i);
+			char next = sql.charAt(i + 1);
+			if (current == '/' && next == '*') {
+				depth++;
+				i++;
+			} else if (current == '*' && next == '/') {
+				if (--depth == 0) {
+					return i;
+				}
+				i++;
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * @description 估算向sql尾部追加子句(limit/offset、top、随机、原始sql结束标记等)前所需的分隔符:
+	 *              末行存在未被引号/方括号包裹的--行注释时返回"\n",避免追加内容被行注释吞掉
+	 *              (典型:旁路new SqlToyConfig(id, rawSql)未经过clearMark);其余情况返回" ",
+	 *              与历史拼接文本保持一致。只影响空白,不改变sql语义
+	 *              <p>
+	 *              对mysql \'转义、PostgreSQL $tag$、Oracle q'...'等本方法无法精确解析的方言字面量,
+	 *              只要末行含--就保守返回"\n"(多补一个换行只影响空白;漏判才会导致追加子句被注释吞掉)
+	 *              </p>
+	 * @param sql 已拼装的sql
+	 * @return "\n" 或 " "
+	 */
+	public static String sqlTailSeparator(String sql) {
+		if (sql == null || sql.isEmpty()) {
+			return " ";
+		}
 		int n = sql.length();
-		int i = 0;
-		while (i < n) {
+		// 只看最后一行(以\n切分,单独的\r按行内字符处理:多补一个换行无害,漏判行注释才会出问题)
+		int start = sql.lastIndexOf('\n') + 1;
+		char quote = 0;
+		boolean bracket = false;
+		boolean block = false;
+		for (int i = start; i < n; i++) {
 			char c = sql.charAt(i);
-			// PostgreSQL E'...'转义字符串:反斜杠转义优先于方言开关
-			if ((c == 'E' || c == 'e') && i + 1 < n && sql.charAt(i + 1) == '\'') {
-				int end = findQuotedEnd(sql, i + 1, '\'', true, false);
-				out.append(sql, i, end);
-				i = end;
-				continue;
-			}
-			// PostgreSQL $tag$...$tag$ 美元引用字符串
-			if (c == '$') {
-				int end = findDollarQuoteEnd(sql, i);
-				if (end > i) {
-					out.append(sql, i, end);
-					i = end;
-					continue;
+			if (quote != 0) {
+				if (c == quote) {
+					if (i + 1 < n && sql.charAt(i + 1) == quote) {
+						i++;
+					} else {
+						quote = 0;
+					}
 				}
-			}
-			// Oracle q'[...]' / q'{...}' / q'(...)' / q'<...>' / q'!...!' 引用字符串
-			if ((c == 'q' || c == 'Q') && i + 1 < n && sql.charAt(i + 1) == '\'') {
-				int end = findQQuoteEnd(sql, i);
-				if (end > i) {
-					out.append(sql, i, end);
-					i = end;
-					continue;
-				}
-			}
-			// 字符串/标识符整体原样保留,内部注释标记不参与注释剔除
-			if (c == '\'' || c == '"' || c == '`') {
-				int end = findQuotedEnd(sql, i, c, backslashEscape, false);
-				out.append(sql, i, end);
-				i = end;
 				continue;
 			}
-			if (c == '[') {
-				int end = findQuotedEnd(sql, i, ']', false, true);
-				out.append(sql, i, end);
-				i = end;
-				continue;
-			}
-			// -- 行注释:替换为空白,保留换行以便后续按行处理
-			if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
-				out.append(BLANK);
-				i += 2;
-				while (i < n && sql.charAt(i) != '\n' && sql.charAt(i) != '\r') {
+			if (block) {
+				if (c == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
+					block = false;
 					i++;
 				}
 				continue;
 			}
-			// /*+*&#47;与/*!*&#47;为oracle hint/mysql可执行注释,保留
-			if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
-				if (i + 2 < n && (sql.charAt(i + 2) == '+' || sql.charAt(i + 2) == '!')) {
-					int end = sql.indexOf("*/", i + 2);
-					if (end == -1) {
-						out.append(sql, i, n);
-						break;
+			if (bracket) {
+				if (c == ']') {
+					if (i + 1 < n && sql.charAt(i + 1) == ']') {
+						i++;
+					} else {
+						bracket = false;
 					}
-					out.append(sql, i, end + 2);
-					i = end + 2;
-					continue;
 				}
-				int end = sql.indexOf("*/", i + 2);
-				if (end == -1) {
-					// 未闭合块注释不静默删除,保留原样交数据库报错
-					out.append(sql, i, n);
-					break;
-				}
-				out.append(BLANK);
-				i = end + 2;
 				continue;
 			}
-			// 框架历史<!-- -->注释
-			if (c == '<' && i + 3 < n && sql.charAt(i + 1) == '!' && sql.charAt(i + 2) == '-'
-					&& sql.charAt(i + 3) == '-') {
-				int end = sql.indexOf("-->", i + 4);
-				if (end == -1) {
-					out.append(sql, i, n);
-					break;
-				}
-				out.append(BLANK);
-				i = end + 3;
+			if (c == '\'' || c == '"' || c == '`') {
+				quote = c;
 				continue;
 			}
-			out.append(c);
-			i++;
+			if (c == '[') {
+				bracket = true;
+				continue;
+			}
+			// 块注释内部的--、行标记等不参与判断(如sqltoy_original_mark_end自身的--)
+			if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+				block = true;
+				i++;
+				continue;
+			}
+			// 末行出现行注释标记,追加到同一行的内容都会被吞掉
+			if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+				return "\n";
+			}
 		}
-		// 剔除末尾空白与分号/逗号(保持原行为)
-		int end = out.length();
-		while (end > 0 && Character.isWhitespace(out.charAt(end - 1))) {
-			end--;
+		// update 2026-12-09 保守兜底:上面按标准引号语义扫描,遇到方言字面量可能把真实--误判为字面量内容
+		// (如mysql 'it\'s' -- tail 在标准语义下引号奇偶错位),此时只要末行含--就补换行;误判只多空白
+		String lastLine = sql.substring(start);
+		if (lastLine.indexOf("--") >= 0 && hasAmbiguousQuoteSyntax(lastLine)) {
+			return "\n";
 		}
-		if (end > 0 && (out.charAt(end - 1) == ';' || out.charAt(end - 1) == ',')) {
-			end--;
+		return " ";
+	}
+
+	/**
+	 * @description 判断末行是否含本方法无法精确解析的方言字面量语法:mysql反斜杠转义、PostgreSQL
+	 *              dollar-quote($tag$)、Oracle q-quote(q'...'),或单引号总数不成对(转义会造成奇偶错位)。
+	 *              这些场景下引号状态不可信,行注释判定须保守。
+	 * @param line 末行文本
+	 * @return true表示存在方言字面量/引号奇偶异常
+	 */
+	private static boolean hasAmbiguousQuoteSyntax(String line) {
+		int singleQuotes = 0;
+		for (int i = 0; i < line.length(); i++) {
+			char c = line.charAt(i);
+			if (c == '\'') {
+				singleQuotes++;
+			} else if (c == '\\' || c == '$') {
+				// mysql \' 转义、PostgreSQL $tag$ 引用
+				return true;
+			} else if ((c == 'q' || c == 'Q') && i + 1 < line.length() && line.charAt(i + 1) == '\'') {
+				// Oracle q'[...]' 引用
+				return true;
+			}
 		}
-		return out.substring(0, end);
+		return (singleQuotes & 1) == 1;
+	}
+
+	/**
+	 * @description 定位"#["动态sql段的结束位置:按"["和"]"成对扫描(与SqlConfigParseUtils.processNullConditions
+	 *              定位#[]段所用StringUtil.getSymMarkIndex同口径),段内允许[:ids[i]]这类循环下标写法,
+	 *              不能按首个"]"截断
+	 * @param sql   原始sql
+	 * @param start "["所在下标
+	 * @return 配对"]"之后的下标,未配对返回sql长度
+	 */
+	private static int findPseudoSegmentEnd(String sql, int start) {
+		int close = StringUtil.getSymMarkIndex("[", "]", sql, start);
+		return close < 0 ? sql.length() : close + 1;
+	}
+
+	private static boolean isEscapeStringStart(String sql, int start) {
+		char c = sql.charAt(start);
+		// LIKE'C:\' 中的 E 属于 LIKE 词元，不能开启 PostgreSQL E 字符串。
+		return (c == 'E' || c == 'e') && start + 1 < sql.length() && sql.charAt(start + 1) == '\''
+				&& (start == 0 || !Character.isJavaIdentifierPart(sql.codePointBefore(start)));
 	}
 
 	/**
 	 * @description 从start处的引号开始找闭合位置,支持''、""、``双写转义及[]的]]转义;
 	 *              mysql系backslashEscape=true时\'不终结字符串
-	 * @return 闭合引号后的下标,未闭合返回sql长度
+	 * @return 闭合引号后的下标,未闭合返回-1
 	 */
-	private static int findQuotedEnd(String sql, int start, char quote, boolean backslashEscape, boolean bracket) {
+	private static int findQuotedEnd(String sql, int start, char quote, boolean backslashEscape) {
 		int i = start + 1;
 		int n = sql.length();
 		while (i < n) {
 			char c = sql.charAt(i);
-			if (!bracket && backslashEscape && c == '\\' && i + 1 < n) {
+			if (backslashEscape && c == '\\' && i + 1 < n) {
 				i += 2;
 				continue;
 			}
@@ -1949,7 +2234,7 @@ public class SqlUtil {
 			}
 			i++;
 		}
-		return n;
+		return -1;
 	}
 
 	/**
@@ -2083,22 +2368,7 @@ public class SqlUtil {
 			throw new DataAccessException(
 					"failed to get the value of sequence [" + sequence + "]! error message:" + e.getMessage(), e);
 		} finally {
-			if (rs != null) {
-				try {
-					rs.close();
-				} catch (Exception e) {
-
-				}
-				rs = null;
-			}
-			if (pst != null) {
-				try {
-					pst.close();
-				} catch (Exception e) {
-
-				}
-				pst = null;
-			}
+			closeQuietly(rs, pst);
 		}
 		return id;
 	}
@@ -2146,12 +2416,7 @@ public class SqlUtil {
 		} catch (Exception e) {
 			// update 2026-11-10 setter阶段异常时关闭已创建的statement:
 			// 此前创建到收口(preparedStatementProcess的finally)之间有裸露窗口,异常路径依赖连接归还被池淘汰时兜底回收
-			if (pst != null) {
-				try {
-					pst.close();
-				} catch (Exception ignore) {
-				}
-			}
+			closeQuietly(pst);
 			throw e;
 		}
 		Integer dbType = profile.getDbType();
@@ -2463,11 +2728,7 @@ public class SqlUtil {
 			// 恢复autoCommit(true)按JDBC规范会提交当前事务,已执行的批次被静默部分提交(调用方收到异常
 			// 却已有数据落库);autoCommit=true分支无需回滚,其批次在执行时即已提交
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("batchUpdateByJdbc rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			logger.error(e.getMessage(), e);
 			throw e;
@@ -2481,14 +2742,7 @@ public class SqlUtil {
 					logger.error(se.getMessage(), se);
 				}
 			}
-			try {
-				if (pst != null) {
-					pst.close();
-					pst = null;
-				}
-			} catch (SQLException se) {
-				logger.error(se.getMessage(), se);
-			}
+			closeQuietly(pst);
 		}
 		return updateCount;
 	}
@@ -2847,11 +3101,20 @@ public class SqlUtil {
 	 */
 	public static void executeBatchSql(Connection conn, String sqlContent, Integer batchSize, Boolean autoCommit)
 			throws Exception {
-		String splitSign = DataSourceUtils.getDatabaseSqlSplitSign(conn);
-		// 剔除sql中的注释
-		sqlContent = SqlUtil.clearMark(sqlContent);
+		// 方言识别失败(如无元数据的代理连接)按未识别处理:分割符退化为分号,注释清理按标准SQL口径
+		int dbType = DBType.UNDEFINE;
+		try {
+			dbType = DataSourceUtils.getDBType(conn);
+		} catch (Exception e) {
+			logger.error("executeBatchSql failed to get the database type!", e);
+		}
+		String splitSign = DataSourceUtils.getDatabaseSqlSplitSign(dbType);
+		// 字面量反斜杠转义口径与主sql解析同分层(全局开关 > 连接档案 > 方言):mysql系的\'不再终结字符串
+		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
+		// 剔除sql中的注释,同时按方言识别#注释、嵌套块注释、方括号标识符;清注释与压缩空白须同口径
+		sqlContent = SqlUtil.clearMark(sqlContent, backslashEscape, dbType);
 		if (DataSourceUtils.SQLSERVER_SPLIT_SIGN.equals(splitSign)) {
-			sqlContent = clearMistyChars(sqlContent, BLANK);
+			sqlContent = clearMistyChars(sqlContent, BLANK, backslashEscape);
 		}
 		// 分割成多个子语句
 		String[] statments = StringUtil.splitExcludeSymMark(sqlContent, splitSign, sqlCommentfilters);
@@ -2889,22 +3152,11 @@ public class SqlUtil {
 		} catch (SQLException e) {
 			// 已切换为手动提交的场景失败必须回滚,避免悬挂事务被后续连接复用者意外提交
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("executeBatchSql rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			throw e;
 		} finally {
-			try {
-				if (stat != null) {
-					stat.close();
-					stat = null;
-				}
-			} catch (SQLException se) {
-				logger.error(se.getMessage(), se);
-			}
+			closeQuietly(stat);
 			// 恢复conn原始autoCommit默认值
 			if (hasSetAutoCommit) {
 				try {
@@ -3115,11 +3367,7 @@ public class SqlUtil {
 			// update 2026-9-18 与batchUpdateByJdbc范式对齐:已切换为手动提交的场景失败必须回滚——
 			// 否则finally中恢复autoCommit(true)按JDBC规范会提交当前事务,调用方收到异常却已有数据落库
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("executeSql rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			throw e;
 		} finally {
@@ -3180,11 +3428,7 @@ public class SqlUtil {
 			// update 2026-9-18 与executeSql/batchUpdateByJdbc范式对齐:手动提交场景失败必须回滚,
 			// 避免finally恢复autoCommit(true)时按JDBC规范隐式提交当前事务
 			if (hasSetAutoCommit && !autoCommit.booleanValue()) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					logger.error("insertReturnPrimaryKey rollback failed!", re);
-				}
+				rollbackQuietly(conn);
 			}
 			throw e;
 		} finally {
@@ -3343,7 +3587,8 @@ public class SqlUtil {
 		// update 2026-9-15 修复缓存key跨表碰撞:原tableName+"_"+sql为可歧义拼接(表"staff"+sql
 		// "info_x"与表"staff_info"+sql "x"产生相同key,后调用者命中前者缓存得到错误转换结果),
 		// 改用表名与sql中均不可能出现的\u0000作分隔符
-		String key = entityMeta.getTableName() + "\u0000" + sql;
+		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscape(null);
+		String key = buildConvertFieldsCacheKey(entityMeta, sql, backslashEscape);
 		// update 2026-9-9 从缓存中直接获取,避免每次都处理提升效率
 		// 单次get判空替代containsKey+get双查找
 		String cachedSql = convertSqlMap.get(key);
@@ -3359,7 +3604,6 @@ public class SqlUtil {
 		// 等长掩码串上进行(字面量内容置空白后不再命中,偏移与原串一致,截取拼接仍用原串,
 		// 输出无需"还原"环节);backslashEscape取值与hasUnion同款约定(全局开关>真实连接
 		// 档案>运行时上下文dbType,无上下文按标准SQL语义)
-		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscape(null);
 		String maskedSql = SqlConfigParseUtils.maskLiterals(realSql, backslashEscape);
 		// maskLiterals无单引号快速通道返回原引用,据此判定是否存在字面量:无字面量时检索
 		// 直接落在realSql上,不维护平行掩码串;有字面量时掩码串随替换同步拼接(两串等长且
@@ -3433,6 +3677,21 @@ public class SqlUtil {
 		// 超限时回收约1/4后继续写入,避免"超限即永久不缓存"让动态sql每次重算的性能悬崖
 		CollectionUtil.putBounded(convertSqlMap, key, realSql, CONVERT_SQL_CACHE_MAX_SIZE);
 		return realSql;
+	}
+
+	/**
+	 * 转换结果依赖字面量反斜杠语义与全局保留字状态,二者必须进入静态缓存key。
+	 * schemaTable隔离不同schema下的同名表,entityClass隔离同表不同实体映射(无需逐字段构造映射段);
+	 * 同实体类的字段映射由注解固定,与类名绑定。
+	 */
+	private static String buildConvertFieldsCacheKey(EntityMeta entityMeta, String sql, boolean backslashEscape) {
+		StringBuilder key = new StringBuilder(sql.length() + 96);
+		key.append(entityMeta.getSchemaTable(null, null)).append('\u0000');
+		Class entityClass = entityMeta.getEntityClass();
+		key.append(entityClass == null ? "" : entityClass.getName()).append('\u0000');
+		key.append(backslashEscape ? '1' : '0').append('\u0000');
+		key.append(ReservedWordsUtil.getVersion()).append('\u0000');
+		return key.append('\u0000').append(sql).toString();
 	}
 
 	/**
@@ -3597,8 +3856,9 @@ public class SqlUtil {
 		while (i < n) {
 			char c = source.charAt(i);
 			// PostgreSQL E'...'转义字符串
-			if ((c == 'E' || c == 'e') && i + 1 < n && source.charAt(i + 1) == '\'') {
-				int end = findQuotedEnd(source, i + 1, '\'', true, false);
+			if (isEscapeStringStart(source, i)) {
+				int end = findQuotedEnd(source, i + 1, '\'', true);
+				end = (end < 0) ? n : end;
 				out.append(source, i, end);
 				i = end;
 				outsideWsStart = -1;
@@ -3625,14 +3885,19 @@ public class SqlUtil {
 				}
 			}
 			if (c == '\'' || c == '"' || c == '`') {
-				int end = findQuotedEnd(source, i, c, backslashEscape, false);
+				int end = findQuotedEnd(source, i, c, backslashEscape);
+				end = (end < 0) ? n : end;
 				out.append(source, i, end);
 				i = end;
 				outsideWsStart = -1;
 				continue;
 			}
 			if (c == '[') {
-				int end = findQuotedEnd(source, i, ']', false, true);
+				// update 2026-12-08 #[...]动态段按"["/"]"成对定位,
+				// 避免段内[:ids[i]]的"]"提前收尾后把引号误当字符串起点、后续结构空白不再压缩
+				int end = (i > 0 && source.charAt(i - 1) == '#') ? findPseudoSegmentEnd(source, i)
+						: findQuotedEnd(source, i, ']', false);
+				end = (end < 0) ? n : end;
 				out.append(source, i, end);
 				i = end;
 				outsideWsStart = -1;
@@ -4629,13 +4894,17 @@ public class SqlUtil {
 			patterns = new Pattern[] { RELAXED_WORD };
 			isNegate = true;
 		} else if (sqlInjectionLevel.equals(SqlInjectionLevel.SQL_KEYWORD)) {
-			patterns = SQL_INJECTION_KEY_WORDS;
+			patterns = sqlInjectionKeyWords;
 			isNegate = false;
 		}
 		boolean isInjection = false;
 		if (patterns != null) {
 			for (Pattern pattern : patterns) {
 				for (String paramStr : matchValues) {
+					// 空值本身不构成注入:STRICT_WORD/RELAXED_WORD是白名单取反,不能把空串/空白串误判为注入
+					if (StringUtil.isBlank(paramStr)) {
+						continue;
+					}
 					isInjection = isNegate ? !StringUtil.matches(paramStr, pattern)
 							: StringUtil.matches(paramStr, pattern);
 					if (isInjection) {

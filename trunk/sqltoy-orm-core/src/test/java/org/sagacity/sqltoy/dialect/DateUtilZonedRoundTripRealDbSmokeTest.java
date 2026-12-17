@@ -51,14 +51,14 @@ public class DateUtilZonedRoundTripRealDbSmokeTest {
 			{ "dm", "dm.jdbc.driver.DmDriver", "jdbc:dm://localhost:5236?schema=SYSDBA", "SYSDBA", "Sqltoy@2026",
 					"timestamp(6)" },
 			{ "hana", "com.sap.db.jdbc.Driver", "jdbc:sap://localhost:39041/?databaseName=HXE", "SYSTEM",
-					"Sqltoy2026", "TIMESTAMP" },
+					"Sqltoy@2026", "TIMESTAMP" },
 			{ "clickhouse", "com.clickhouse.jdbc.ClickHouseDriver",
 					"jdbc:clickhouse://localhost:8123/default?user=sqltoy&password=Sqltoy@2026&use_time_zone=Asia/Shanghai",
 					null, null, "DateTime64(3)" },
 			{ "opengauss", "org.opengauss.Driver", "jdbc:opengauss://localhost:5432/postgres", "gaussdb",
 					"Sqltoy@2026", "timestamp" },
 			{ "kingbase", "com.kingbase8.Driver", "jdbc:kingbase8://[::1]:54321/kingbase", "system",
-					"12345678ab", "timestamp" }, };
+					"Sqltoy@2026", "timestamp" }, };
 
 	/** 样本:覆盖今日改动的裸Z/z与既有±HH:mm/[时区ID]形态,毫秒位验证精度无损 */
 	private static final String[] SAMPLES = { "2026-01-15 10:30:00", "2026-01-15T10:30:00Z", "2026-01-15T10:30:00z",

@@ -94,9 +94,10 @@ public class FromUnixTimeWeekDialectTest {
 	@Test
 	public void fromUnixtimeDialectForms() {
 		assertEquals("select to_timestamp(1794314096) from t", c("select from_unixtime(1794314096) from t", "postgresql"));
-		// update 2026-11-11 会话时区补偿:MySQL from_unixtime 按会话时区呈现,故加目标库当前偏移
+		// update 2026-12-13 会话时区补偿+拆天防2038溢出;非位置参数(列/字面量/命名参数)统一无子查询内联形态,
+		// 投影/聚合/GROUP BY 产物一致(避免混合 select+group by 形态不一致致8120),命名参数按名绑定复制安全
 		assertEquals(
-				"select dateadd(second, (1794314096 + (datepart(tzoffset, sysdatetimeoffset()) * 60)), '1970-01-01') from t",
+				"select dateadd(second, (cast(1794314096 as bigint) + (datepart(tzoffset, sysdatetimeoffset()) * 60)) % 86400, dateadd(day, (cast(1794314096 as bigint) + (datepart(tzoffset, sysdatetimeoffset()) * 60)) / 86400, '1970-01-01')) from t",
 				c("select from_unixtime(1794314096) from t", "sqlserver"));
 		// update 2026-11-11 与MySQL会话时区语义对齐(本地墙钟呈现)
 		assertEquals("select datetime(1794314096, 'unixepoch', 'localtime') from t",
@@ -165,18 +166,36 @@ public class FromUnixTimeWeekDialectTest {
 				.contains("(datediff(day, '2000-01-03', ts) % 7 + 7) % 7"));
 		// db2/h2 weekday为转换形态(db2无weekday函数)
 		assertTrue(c("select weekday(ts) from t", "db2").contains("days('2000-01-03')"));
-		assertTrue(c("select weekday(ts) from t", "h2").contains("(dayofweek(ts) + 5) % 7"));
+		// update 2026-12-05 h2原生DAYOFWEEK随JDK翻转(JDK17=ODBC/JDK21+=ISO,2.3.232实测同jar两结果),
+		// 改iso_day_of_week恒定组合(任何JDK下周一=0..周日=6)
+		assertTrue(c("select weekday(ts) from t", "h2").contains("(iso_day_of_week(ts) + 6) % 7"));
 	}
 
 	@Test
 	public void dayofweekForms() {
-		// db2/h2原生DAYOFWEEK即ODBC语义(周日=1),透传
+		// db2原生DAYOFWEEK即ODBC语义(周日=1),透传
 		assertEquals("select dayofweek(ts) from t", c("select dayofweek(ts) from t", "db2"));
-		assertEquals("select dayofweek(ts) from t", c("select dayofweek(ts) from t", "h2"));
+		// update 2026-12-05 h2不再透传(原生DAYOFWEEK随JDK翻转),以iso_day_of_week组合恒定ODBC语义
+		// (ISO周日=7→7%7+1=1,周一=1→2)
+		assertEquals("select iso_day_of_week(ts) % 7 + 1 from t", c("select dayofweek(ts) from t", "h2"));
 		// pg:extract(dow)+1
 		assertEquals("select (extract(dow from (ts))::int + 1) from t", c("select dayofweek(ts) from t", "postgresql"));
 		// sqlite:strftime('%w')+1
 		assertTrue(c("select dayofweek(ts) from t", "sqlite").contains("strftime('%w'"));
+	}
+
+	@Test
+	public void h2WeekFamilyUsesStableIsoComposition() {
+		// update 2026-12-05 h2原生DAYOFWEEK/date_trunc('week')语义随JDK翻转(2.3.232同jar三JDK实测:17周日=1、21/25周日=7),
+		// week族全部改iso_day_of_week恒定组合,任何JDK下结果一致(周一=1..周日=7;回退到周一的天数=(iso+6)%7)
+		assertEquals("select (iso_day_of_week(ts) + 6) % 7 from t", c("select weekday(ts) from t", "h2"));
+		assertEquals("select iso_day_of_week(ts) % 7 + 1 from t", c("select dayofweek(ts) from t", "h2"));
+		String week = c("select week(ts) from t", "h2");
+		assertTrue(week.contains("((7 - iso_day_of_week(") && week.contains("dateadd(day, 1 - dayofyear(ts), ts))")
+				&& !week.contains("(dayofweek("), "week首日偏移须用iso_day_of_week: " + week);
+		String truncWeek = c("select date_trunc('week', ts) from t", "h2");
+		assertTrue(truncWeek.contains("DATEADD('DAY',-((ISO_DAY_OF_WEEK(ts)+6)%7), date_trunc('day',ts))"),
+				"date_trunc('week')须以iso_day_of_week锚定周一: " + truncWeek);
 	}
 
 	@Test

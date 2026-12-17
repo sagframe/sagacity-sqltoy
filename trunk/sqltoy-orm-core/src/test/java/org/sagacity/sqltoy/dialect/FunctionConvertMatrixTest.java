@@ -1,5 +1,6 @@
 package org.sagacity.sqltoy.dialect;
 
+import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -91,7 +92,7 @@ public class FunctionConvertMatrixTest {
 	@Test
 	public void concatOracleMultiArgs() {
 		String converted = convert("select concat(a,b,c) from t", "oracle");
-		assertEquals("select a||b||c from t", converted.replaceAll("\\s+", " ").trim(), "oracle三参concat应转||拼接");
+		assertEquals("select ((a)||(b)||(c)) from t", converted.replaceAll("\\s+", " ").trim(), "oracle三参concat应转括号化||拼接");
 	}
 
 	@Test
@@ -339,15 +340,15 @@ public class FunctionConvertMatrixTest {
 	public void concatAndNowAndSubStrEdges() {
 		// sqlite无concat函数:两参起转||
 		String sqliteConcat = convert("select concat(a,b) from t", "sqlite");
-		assertEquals("select a||b from t", sqliteConcat.replaceAll("\\s+", " ").trim(), "sqlite concat应转||");
+		assertEquals("select ((a)||(b)) from t", sqliteConcat.replaceAll("\\s+", " ").trim(), "sqlite concat应转括号化||");
 		// db2三参转||;两参原生保留
 		String db2Three = convert("select concat(a,b,c) from t", "db2");
-		assertTrue(db2Three.replaceAll("\\s+", " ").trim().contains("a||b||c"), "db2三参concat应转||: " + db2Three);
+		assertTrue(db2Three.replaceAll("\\s+", " ").trim().contains("(a)||(b)||(c)"), "db2三参concat应转括号化||: " + db2Three);
 		String db2Two = convert("select concat(a,b) from t", "db2");
 		assertEquals("select concat(a,b) from t", db2Two.replaceAll("\\s+", " ").trim(), "db2两参concat原生保留");
 		// oceanbase(oracle模式)三参转||,与Nvl/Now等函数的oracle系归属一致
 		String obThree = convert("select concat(a,b,c) from t", "oceanbase");
-		assertTrue(obThree.replaceAll("\\s+", " ").trim().contains("a||b||c"), "oceanbase三参concat应转||: "
+		assertTrue(obThree.replaceAll("\\s+", " ").trim().contains("(a)||(b)||(c)"), "oceanbase三参concat应转括号化||: "
 				+ obThree);
 		// mysql特有now(6)fsp参数:pg目标应丢弃参数
 		String nowPg = convert("select now(6) from t", "postgresql");
@@ -547,8 +548,8 @@ public class FunctionConvertMatrixTest {
 			assertEquals("select (DATEDIFF(DAY,start_time,end_time)/7) from t",
 					ssWeek.replaceAll("\\s+", " ").trim(), "sqlserver周差应为自然天差/7");
 			String ssHour = convert("select datediff(hour,start_time,end_time) from t", "sqlserver");
-			assertEquals("select (DATEDIFF(SECOND,start_time,end_time)/3600) from t",
-					ssHour.replaceAll("\\s+", " ").trim(), "sqlserver小时差应为秒差/3600整除");
+			assertEquals("select CAST(DATEDIFF_BIG(SECOND,start_time,end_time)/3600 AS int) from t",
+					ssHour.replaceAll("\\s+", " ").trim(), "sqlserver小时差应以bigint计算秒差，结果保留int");
 			String ssYear = convert("select datediff(year,start_time,end_time) from t", "sqlserver");
 			assertEquals("select DATEDIFF(YEAR,start_time,end_time) from t", ssYear.replaceAll("\\s+", " ").trim(),
 					"sqlserver年差边界计数恰为年分量差,保持原生");
@@ -570,13 +571,13 @@ public class FunctionConvertMatrixTest {
 			// openGauss系:date-date返回interval(与vanilla PG整数天不同)且无原生datediff,
 			// 两参/三参day走date_part('day',interval)取整数天,周/时走截断换算
 			String og2 = convert("select datediff(end_time,start_time) from t", "opengauss");
-			assertEquals("select (date_part('day',(end_time::date - start_time::date))) from t",
+			assertEquals("select (date_part('day',(date_trunc('day',end_time::timestamp) - date_trunc('day',start_time::timestamp)))) from t",
 					og2.replaceAll("\\s+", " ").trim(), "openGauss两参应为date_part整数天差");
 			String og3Day = convert("select datediff(day,start_time,end_time) from t", "opengauss");
-			assertEquals("select (date_part('day',(end_time::date - start_time::date))) from t",
+			assertEquals("select (date_part('day',(date_trunc('day',end_time::timestamp) - date_trunc('day',start_time::timestamp)))) from t",
 					og3Day.replaceAll("\\s+", " ").trim(), "openGauss三参day应为d2-d1整数天差");
 			String ogWeek = convert("select datediff(week,start_time,end_time) from t", "opengauss");
-			assertEquals("select trunc(date_part('day',(end_time::date - start_time::date))/7) from t",
+			assertEquals("select trunc(date_part('day',(date_trunc('day',end_time::timestamp) - date_trunc('day',start_time::timestamp)))/7) from t",
 					ogWeek.replaceAll("\\s+", " ").trim(), "openGauss周差应为自然天差/7整数截断");
 			String ogHour = convert("select datediff(hour,start_time,end_time) from t", "opengauss");
 			assertEquals("select trunc(extract(epoch from(end_time::timestamp - start_time::timestamp))/3600) from t",

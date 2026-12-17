@@ -39,12 +39,17 @@ public class LeftRight extends IFunction {
 			// update 2026-10-20
 			// 真库实测:mysql的left/right(str,0)与负数长度返回空串,而oracle的substr(str,-0)返回整串、
 			// substr(str,1,0)返回NULL,sqlite的substr(str,-0)同样返回整串;长度字面量<=0统一转
-			// substr(str,1,0)(sqlite得空串,oracle得空值,至少不返回整串);长度表达式原样保留
+			// substr(str,1,0)(sqlite得空串,oracle得空值,至少不返回整串);长度表达式RIGHT侧加括号保优先级
 			String count = args[1].trim();
-			if (count.matches("-?\\d+") && Long.parseLong(count) <= 0) {
+			if (count.matches("-?\\d+(\\.\\d+)?") && Double.parseDouble(count) <= 0) {
 				return "substr(" + args[0] + ",1,0)";
 			}
-			return isLeft ? "substr(" + args[0] + ",1," + args[1] + ")" : "substr(" + args[0] + ",-" + args[1] + ")";
+			if (isLeft) {
+				return "substr(" + args[0] + ",1," + count + ")";
+			}
+			// RIGHT:负起点自尾部取;纯数字裸拼,表达式加括号防 -1+2 被解析成 (-1)+2 而返回整串(真库实测)
+			String neg = count.matches("\\d+(\\.\\d+)?") ? count : "(" + count + ")";
+			return "substr(" + args[0] + ",-" + neg + ")";
 		}
 		return super.IGNORE;
 	}

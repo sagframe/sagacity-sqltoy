@@ -1,5 +1,6 @@
 package org.sagacity.sqltoy.dialect;
 
+import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -107,6 +108,33 @@ public class HanaRealDbSmokeTest {
 		String hanaCurdate = querySingle(convert("select current_date from dummy", "hana")).toString();
 		org.junit.jupiter.api.Assertions.assertTrue(hanaCurdate.matches("\\d{4}-\\d{2}-\\d{2}"),
 				"current_date应返回今天日期: " + hanaCurdate);
+	}
+
+	/** 位置参数(?)的instr族:hana无instr须换名并换序,派生列(from dummy)保证按源顺序绑定,真实hana上取值正确 */
+	@Test
+	public void positionalInstrFamilyOnRealHana() throws Exception {
+		for (String source : new String[] { "select charindex(?,?) from dummy", "select locate(?,?) from dummy",
+				"select position(? in ?) from dummy" }) {
+			String sql = convert(source, "hana");
+			try (PreparedStatement pst = conn.prepareStatement(sql)) {
+				pst.setString(1, "dmi");
+				pst.setString(2, "admin");
+				try (ResultSet rs = pst.executeQuery()) {
+					rs.next();
+					assertEquals(2, ((Number) rs.getObject(1)).intValue(), source + " => " + sql);
+				}
+			}
+		}
+		String three = convert("select charindex(?,?,?) from dummy", "hana");
+		try (PreparedStatement pst = conn.prepareStatement(three)) {
+			pst.setString(1, "a");
+			pst.setString(2, "banana");
+			pst.setInt(3, 4);
+			try (ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				assertEquals(4, ((Number) rs.getObject(1)).intValue(), "sql=" + three);
+			}
+		}
 	}
 
 	/** strpos/instr/charindex→locate(str,sub[,start]),注意与db2/mysql的locate(needle,haystack)参数序相反 */

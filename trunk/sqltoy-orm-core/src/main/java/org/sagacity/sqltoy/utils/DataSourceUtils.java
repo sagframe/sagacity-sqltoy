@@ -71,7 +71,7 @@ public class DataSourceUtils {
 		// 10.x
 		public final static String DB2 = "db2";
 
-		// sqlserver2012或以上版本
+	// sqlserver2016或以上版本
 		public final static String SQLSERVER = "sqlserver";
 		public final static String MSSQL = "mssql";
 
@@ -85,6 +85,9 @@ public class DataSourceUtils {
 
 		// 9.5+ 开始
 		public final static String POSTGRESQL = "postgresql";
+		// postgresql 的常用别名(与 mssql 之于 sqlserver 同口径):用于方言识别与 include 变体命名兼容
+		public final static String POSTGRES = "postgres";
+		public final static String PGSQL = "pgsql";
 		// public final static String POSTGRESQL15 = "postgresql15";
 		public final static String POSTGRESQL14 = "postgresql14";
 		public final static String GREENPLUM = "greenplum";
@@ -211,6 +214,10 @@ public class DataSourceUtils {
 		DBNameTypeMap.put(Dialect.MARIADB, DBType.MYSQL);
 		DBNameTypeMap.put(Dialect.INNOSQL, DBType.MYSQL);
 		DBNameTypeMap.put(Dialect.POSTGRESQL, DBType.POSTGRESQL);
+		// postgres/pgsql 别名归 postgresql 家族(与 mssql→sqlserver、mariadb→mysql 同口径),
+		// 使 getDBType("postgres"/"pgsql") 可识别,且 include 方言变体判定(DIALECTS)天然覆盖 frag_postgres/frag_pgsql 命名
+		DBNameTypeMap.put(Dialect.POSTGRES, DBType.POSTGRESQL);
+		DBNameTypeMap.put(Dialect.PGSQL, DBType.POSTGRESQL);
 		// DBNameTypeMap.put(Dialect.POSTGRESQL15, DBType.POSTGRESQL15);
 		DBNameTypeMap.put(Dialect.POSTGRESQL14, DBType.POSTGRESQL14);
 		DBNameTypeMap.put(Dialect.GREENPLUM, DBType.POSTGRESQL);
@@ -538,11 +545,12 @@ public class DataSourceUtils {
 	 * GSE扩展可并存
 	 * (实测12.1.5容器GSE仍启用、12.1.2容器仅内置),且内置ST_GEOMETRY与db2gse.ST_GEOMETRY为不同UDT
 	 * (函数产物与列类型错配报-408),geometry参数化包装须按GSE存在性分派db2gse前缀或内置非限定形态;
-	 * 非db2为null,探测异常为TRUE(保持既有db2gse形态)。
+	 * 非db2为null;探测异常按版本回落:11.5及以下仅GSE(无内置空间引擎)偏TRUE保GSE形态,12.1起内置可用偏FALSE
+	 * (避免无GSE却误选db2gse前缀致-408),版本未知(-1)回落GSE默认(保持11.5既有行为),并打 warn 带完整堆栈。
 	 * 原probeSqlServerJsonType服务器级json类型探测已移除:merge/insert-ignore统一裸?+coalesce形态,
 	 * 对原生json列与nvarchar承载列双兼容,不再依赖服务器级探测
 	 */
-	private static Boolean probeDB2GseSchema(final Connection conn, int dbType) {
+	private static Boolean probeDB2GseSchema(final Connection conn, int dbType, int majorVersion) {
 		if (dbType != DBType.DB2) {
 			return null;
 		}
@@ -550,7 +558,13 @@ public class DataSourceUtils {
 				ResultSet rs = st.executeQuery("select 1 from syscat.schemata where schemaname='DB2GSE'")) {
 			return rs.next() ? Boolean.TRUE : Boolean.FALSE;
 		} catch (Exception e) {
-			return Boolean.TRUE;
+			// 探测瞬时失败:回落方向随版本。11.5及以下仅GSE(无内置空间引擎)→偏TRUE保GSE形态(修复永久缓存FALSE
+			// 致11.5空间写入持续报-440的回归);12.1起内置可用→偏FALSE(避免无GSE误用db2gse致-408);
+			// 版本未知(-1)回落GSE默认,保持"默认GSE形态(保持11.5既有行为)"的分派优先级
+			boolean fallbackGse = majorVersion < 12;
+			logger.warn("failed to probe DB2 GSE schema (DB2GSE), fallback by version(major={}): treat as {}",
+					majorVersion, fallbackGse ? "present(GSE form)" : "absent(built-in form)", e);
+			return fallbackGse ? Boolean.TRUE : Boolean.FALSE;
 		}
 	}
 
@@ -587,6 +601,8 @@ public class DataSourceUtils {
 		// URL schema为jdbc:starrocks:(FE的9030 MySQL协议端口),产品名依旧伪装MySQL,URL特征优先
 		// 直命中starrocks方言;resolveDialect的引擎探测仅对mysql方言触发,URL命中后自动跳过
 		URL_SCHEMA_DIALECT.put("starrocks", Dialect.STARROCKS);
+		// 金仓(kingbase)URL schema带产品代际号(jdbc:kingbase8:,老驱动jdbc:kingbase:,未来可能kingbase9等),
+		// 精确表难以穷举版本号,统一在getDBDialectByUrl按"kingbase"前缀兜底识别,不在此逐版本登记
 	}
 
 	/**
@@ -599,7 +615,17 @@ public class DataSourceUtils {
 			if (jdbcUrl != null && jdbcUrl.startsWith("jdbc:")) {
 				int schemaEnd = jdbcUrl.indexOf(':', 5);
 				if (schemaEnd > 5) {
-					return URL_SCHEMA_DIALECT.get(jdbcUrl.substring(5, schemaEnd).toLowerCase(Locale.ROOT));
+					String schema = jdbcUrl.substring(5, schemaEnd).toLowerCase(Locale.ROOT);
+					String dialect = URL_SCHEMA_DIALECT.get(schema);
+					if (dialect != null) {
+						return dialect;
+					}
+					// update 2026-12-08 金仓驱动为PG系魔改,个别版本/兼容模式getDatabaseProductName()
+					// 伪装PostgreSQL,仅靠产品名会被误判postgresql(与openGauss同构场景),URL特征优先纠正;
+					// schema带产品代际号(kingbase8/kingbase9...),精确表难穷举,按kingbase前缀兜底覆盖各代际
+					if (schema.startsWith("kingbase")) {
+						return Dialect.KINGBASE;
+					}
 				}
 			}
 		} catch (Exception e) {
@@ -660,7 +686,7 @@ public class DataSourceUtils {
 		String dialect = resolveDialect(conn, resolveDialectByMeta(conn));
 		int dbType = dialectToDbType(dialect, majorVersion);
 		DBProfile profile = new DBProfile(connUrl, dialect, dbType, productName, majorVersion,
-				resolvePGobjectHolder(connUrl, dbType), probeDB2GseSchema(conn, dbType),
+				resolvePGobjectHolder(connUrl, dbType), probeDB2GseSchema(conn, dbType, majorVersion),
 				isBackslashEscapeDbType(dbType));
 		// URL可标识的连接入缓存(并发竞争时保留先入条目)
 		if (urlAsCacheKey) {
@@ -1018,6 +1044,9 @@ public class DataSourceUtils {
 			throw new IllegalArgumentException(
 					"dataSource is null, possible causes:\n 1. the connection pool is misconfigured and no DataSource was created;\n 2. in multi-datasource scenario spring.sqltoy.defaultDataSource=xxx is not configured;\n 3. the dataSource name specified in the dao does not exist, please check!");
 		}
+		// 保存调用前线程上的DBProfile:嵌套processDataSource/嵌套DAO调用结束应恢复外层档案,
+		// 不能无条件清除,否则外层后续的方言判断/方言覆盖会丢失上下文
+		DBProfile previousProfile = SqlToyThreadDataHolder.getDBProfile();
 		Connection conn = sqltoyContext.getConnection(datasource);
 		try {
 			// update 2026-9-12 统一提取数据库方言类型,构建有效执行档案整体传递
@@ -1043,7 +1072,11 @@ public class DataSourceUtils {
 			conn = null;
 			throw new RuntimeException(e);
 		} finally {
-			SqlToyThreadDataHolder.clearDBProfile();
+			if (previousProfile == null) {
+				SqlToyThreadDataHolder.clearDBProfile();
+			} else {
+				SqlToyThreadDataHolder.setDBProfile(previousProfile);
+			}
 			// 释放连接,连接池实际是归还连接，未必一定关闭
 			sqltoyContext.releaseConnection(conn, datasource);
 		}
@@ -1238,7 +1271,7 @@ public class DataSourceUtils {
 			return false;
 		}
 		if (dbType == DBType.MYSQL || dbType == DBType.POSTGRESQL || dbType == DBType.GAUSSDB
-				|| dbType == DBType.SQLSERVER || dbType == DBType.ORACLE || dbType == DBType.DM || dbType == DBType.TIDB
+				|| dbType == DBType.ORACLE || dbType == DBType.DM || dbType == DBType.TIDB
 				|| dbType == DBType.KINGBASE || dbType == DBType.MOGDB || dbType == DBType.STARDB
 				|| dbType == DBType.OSCAR || dbType == DBType.OPENGAUSS || dbType == DBType.VASTBASE
 				|| dbType == DBType.POSTGRESQL14 || dbType == DBType.CLICKHOUSE || dbType == DBType.H2

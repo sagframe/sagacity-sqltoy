@@ -1,5 +1,6 @@
 package org.sagacity.sqltoy.dialect;
 
+import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -150,7 +151,7 @@ public class OceanbaseRealDbSmokeTest {
 		// 不执行仅锁定产物形态(形态正确性由矩阵的oracle系行覆盖,oceanbase与其同分支)
 		assertEquals("select  listagg(name,'-') within group (order by null)  from t",
 				convertOb("select group_concat(name separator '-') from t"), "group_concat产物为oracle系listagg形态");
-		assertEquals("select name||'-'||'x' from t where id=1",
-				convertOb("select concat(name,'-','x') from t where id=1"), "concat三参产物为oracle系||形态");
+		assertEquals("select ((name)||('-')||('x')) from t where id=1",
+				convertOb("select concat(name,'-','x') from t where id=1"), "concat三参产物为oracle系括号化||形态");
 	}
 }

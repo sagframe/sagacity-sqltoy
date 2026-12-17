@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
@@ -22,8 +23,9 @@ import org.sagacity.sqltoy.utils.StringUtil;
  */
 public class SqlConfigParseUtilsEquivalenceTest {
 
-	private static final java.util.regex.Pattern DANGLING = java.util.regex.Pattern
-			.compile("(?i)(\\(\\s*(and|or)\\b|\\b(and|or)\\s*\\))");
+	private static final String WORD_CHAR = "[_\\p{L}\\p{Nd}]";
+	private static final java.util.regex.Pattern DANGLING = java.util.regex.Pattern.compile(
+			"(?i)(\\(\\s*(and|or)(?!" + WORD_CHAR + ")|(?<!" + WORD_CHAR + ")(and|or)\\s*\\))");
 	private static final java.util.regex.Pattern WHERE_END = SqlConfigParseUtils.WHERE_END_PATTERN;
 	private static final java.util.regex.Pattern WHERE_ONE = SqlConfigParseUtils.WHERE_ONE_EQUAL_PATTERN;
 	private static final java.util.regex.Pattern UPDATE_SET = SqlConfigParseUtils.UPDATE_SET_PATTERN;
@@ -215,7 +217,10 @@ public class SqlConfigParseUtilsEquivalenceTest {
 	}
 
 	/**
-	 * 词边界与控制字符的定向用例:Java正则的\b把下划线、CJK、重音字母都当单词字符
+	 * 词边界定向用例:探测与清理正则都以Unicode判词字符(显式字符类,不依赖\b):下划线、CJK、
+	 * 重音字母在两侧都算词内字符。Java正则默认\b的词字符口径随JDK变化(JDK17按Unicode,JDK21起默认ASCII,
+	 * 须UNICODE_CHARACTER_CLASS才恒为Unicode),
+	 * 生产代码用显式字符类与探测同口径,避免清理全局执行时误清字符串字面量内CJK紧邻的连接符。
 	 */
 	@Test
 	public void danglingDetectorUnicodeAndUnderscoreBoundaries() throws Exception {
@@ -226,6 +231,15 @@ public class SqlConfigParseUtilsEquivalenceTest {
 			boolean actual = (Boolean) hasDanglingConnector.invoke(null, sql);
 			assertEquals(expected, actual, "边界探测不一致:" + sql);
 		}
+	}
+
+	@Test
+	public void cjkAdjacentConnectorIsNotRewrittenWhenCleanupRuns() throws Exception {
+		// 真实悬挂连接符触发清理时,同一串里CJK紧邻的(and中)不得被改写(跨JDK稳定)
+		String sql = "select * from t where (x=1 or ) and name='(and中)'";
+		String cleaned = (String) cleanDanglingConnectorInParens.invoke(null, sql);
+		assertFalse(cleaned.contains("or )"), "真正的悬挂连接符应被清理: " + cleaned);
+		assertTrue(cleaned.contains("(and中)"), "CJK紧邻的(and中)不应被改写: " + cleaned);
 	}
 
 	/**

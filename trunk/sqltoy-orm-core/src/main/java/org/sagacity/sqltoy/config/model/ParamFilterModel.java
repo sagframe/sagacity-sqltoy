@@ -7,6 +7,8 @@ import java.util.Set;
 
 import org.sagacity.sqltoy.model.SqlInjectionLevel;
 import org.sagacity.sqltoy.model.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * @project sagacity-sqltoy
@@ -17,6 +19,8 @@ import org.sagacity.sqltoy.model.TimeUnit;
  */
 public class ParamFilterModel implements Serializable {
 	private static final long serialVersionUID = 2608369719903008282L;
+
+	private final static Logger logger = LoggerFactory.getLogger(ParamFilterModel.class);
 
 	public ParamFilterModel() {
 	}
@@ -181,6 +185,20 @@ public class ParamFilterModel implements Serializable {
 	 * 缓存未匹配到key，返回检索词自身
 	 */
 	private boolean cacheNotMatchedReturnSelf = true;
+
+	/**
+	 * cache-arg 处理失败策略:fail-fast(默认,抛异常) / tighten(置为单 null 元素哨兵,in 渲染
+	 * in (null) 恒 0 行,收紧查询范围)。
+	 * 不覆盖“未匹配到key”的正常路径(仍走 unmatched-return-self /
+	 * cache-not-matched-value)。
+	 */
+	private String cacheFailPolicy = CACHE_FAIL_POLICY_FAIL_FAST;
+
+	/** cache-arg 失败时抛异常,避免条件未过滤扩大查询范围 */
+	public static final String CACHE_FAIL_POLICY_FAIL_FAST = "fail-fast";
+
+	/** cache-arg 失败时将匹配结果置为单 null 元素哨兵(非空数组,保留 #[...] 条件),收紧查询条件 */
+	public static final String CACHE_FAIL_POLICY_TIGHTEN = "tighten";
 
 	/**
 	 * sql注入验证等级
@@ -507,10 +525,15 @@ public class ParamFilterModel implements Serializable {
 	}
 
 	/**
+	 * 设置最大匹配量;<=0 属误配,保持原有上限不覆盖(0 在匹配器里等价于"一个 key 都不匹配",
+	 * 旧实现因先处理首行而返回 1 个,语义不一致)。与 CacheMatchFilter#matchSize 的"<=0 忽略"一致。
+	 *
 	 * @param cacheMappingMax the cacheMappingMax to set
 	 */
 	public void setCacheMappingMax(int cacheMappingMax) {
-		this.cacheMappingMax = cacheMappingMax;
+		if (cacheMappingMax > 0) {
+			this.cacheMappingMax = cacheMappingMax;
+		}
 	}
 
 	/**
@@ -597,6 +620,60 @@ public class ParamFilterModel implements Serializable {
 
 	public void setCacheNotMatchedReturnSelf(boolean cacheNotMatchedReturnSelf) {
 		this.cacheNotMatchedReturnSelf = cacheNotMatchedReturnSelf;
+	}
+
+	public String getCacheFailPolicy() {
+		return cacheFailPolicy;
+	}
+
+	/**
+	 * 设置 cache-arg 失败策略。合法值:fail-fast / tighten(及同义 failfast、throw /
+	 * safe、empty);空白回落 fail-fast,无法识别的值回落 fail-fast 并告警(避免拼写错误静默变成 fail-fast)。
+	 *
+	 * @param cacheFailPolicy 失败策略
+	 */
+	public void setCacheFailPolicy(String cacheFailPolicy) {
+		String parsed = parseCacheFailPolicy(cacheFailPolicy);
+		if (parsed == null) {
+			logger.warn(
+					"sqltoy: unrecognized cache-arg fail-policy [{}], fallback to fail-fast; expected fail-fast|tighten (synonyms: failfast/throw, safe/empty)",
+					cacheFailPolicy);
+			parsed = CACHE_FAIL_POLICY_FAIL_FAST;
+		}
+		this.cacheFailPolicy = parsed;
+	}
+
+	/**
+	 * 归一化 cache-arg 失败策略;非法或空白回落 fail-fast。
+	 *
+	 * @param policy 原始配置
+	 * @return fail-fast 或 tighten
+	 */
+	public static String normalizeCacheFailPolicy(String policy) {
+		String parsed = parseCacheFailPolicy(policy);
+		return (parsed == null) ? CACHE_FAIL_POLICY_FAIL_FAST : parsed;
+	}
+
+	/**
+	 * 解析 cache-arg 失败策略。
+	 *
+	 * @param policy 原始配置
+	 * @return fail-fast / tighten;空白按默认 fail-fast;无法识别返回 null(由调用方决定告警/回落)
+	 */
+	private static String parseCacheFailPolicy(String policy) {
+		if (policy == null || policy.trim().isEmpty()) {
+			return CACHE_FAIL_POLICY_FAIL_FAST;
+		}
+		String normalized = policy.trim().toLowerCase(Locale.ROOT);
+		if (CACHE_FAIL_POLICY_TIGHTEN.equals(normalized) || "safe".equals(normalized)
+				|| "empty".equals(normalized)) {
+			return CACHE_FAIL_POLICY_TIGHTEN;
+		}
+		if (CACHE_FAIL_POLICY_FAIL_FAST.equals(normalized) || "failfast".equals(normalized)
+				|| "throw".equals(normalized)) {
+			return CACHE_FAIL_POLICY_FAIL_FAST;
+		}
+		return null;
 	}
 
 	public String getAddQuote() {

@@ -36,11 +36,22 @@ public class Week extends IFunction {
 
 	@Override
 	public String wrap(int dialect, String functionName, boolean hasArgs, String... args) {
-		if (args == null || args.length == 0) {
+		// 仅转换单参形式，保留 week(d,mode) 和 DB2 dayofweek(d,firstDay)。
+		if (args == null || args.length != 1) {
 			return super.IGNORE;
 		}
 		String funLow = functionName.toLowerCase(Locale.ROOT);
 		String d = args[0].trim();
+		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.KINGBASE
+				|| dialect == DBType.OPENGAUSS || dialect == DBType.HIGHGO || dialect == DBType.GAUSSDB
+				|| dialect == DBType.MOGDB || dialect == DBType.VASTBASE || dialect == DBType.STARDB
+				|| dialect == DBType.OSCAR || dialect == DBType.DB2
+				|| (dialect == DBType.H2 && "week".equals(funLow))) {
+			d = FunctionUtils.castTimestampParam(d);
+			if (!d.equals(args[0].trim()) && dialect == DBType.DB2 && "dayofweek".equals(funLow)) {
+				return "dayofweek(" + d + ")";
+			}
+		}
 		// update 2026-11-11 PG系字面量入参显式定形:week('2026-11-11') 会生成 extract(doy from
 		// ('...')),
 		// PG对unknown类型歧义报 "function pg_catalog.extract(unknown, unknown) is not
@@ -91,10 +102,6 @@ public class Week extends IFunction {
 		if ("dayofweek".equals(funLow)) {
 			return wrapDayofweek(dialect, d);
 		}
-		// week:带mode参数(8种语义各异)仅MySQL原生,其余响亮
-		if (args.length >= 2) {
-			return super.IGNORE;
-		}
 		return wrapWeek(dialect, d);
 	}
 
@@ -139,17 +146,24 @@ public class Week extends IFunction {
 			return "(cast(strftime('%w', " + datetime + ") as integer) + 6) % 7";
 		}
 		if (dialect == DBType.H2) {
-			// h2的dayofweek周日=1(ODBC):周日→6/周一→0
-			return "(dayofweek(" + d + ") + 5) % 7";
+			// update 2026-12-05 h2原生DAYOFWEEK的语义随JDK翻转(2.3.232实测:JDK17为ODBC周日=1..周六=7,
+			// JDK21+为ISO周一=1..周日=7,同一jar两结果),不再依赖原生函数,以恒为ISO的iso_day_of_week
+			// 显式组合(周一=1..周日=7),任何JDK下都得到MySQL weekday语义(周一=0..周日=6)
+			return "(iso_day_of_week(" + d + ") + 6) % 7";
 		}
 		return super.IGNORE;
 	}
 
 	/** dayofweek(d):周日=1..周六=7(ODBC) */
 	private String wrapDayofweek(int dialect, String d) {
-		// db2/h2原生DAYOFWEEK即ODBC语义
-		if (dialect == DBType.DB2 || dialect == DBType.H2) {
+		// db2原生DAYOFWEEK即ODBC语义
+		if (dialect == DBType.DB2) {
 			return super.IGNORE;
+		}
+		// update 2026-12-05 h2原生DAYOFWEEK随JDK翻转(见wrapWeekday),不再透传,以iso_day_of_week
+		// 组合出恒定的ODBC语义(周日=1..周六=7):ISO周日=7→7%7+1=1,周一=1→2
+		if (dialect == DBType.H2) {
+			return "iso_day_of_week(" + d + ") % 7 + 1";
 		}
 		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
 				|| dialect == DBType.OCEANBASE) {
@@ -228,8 +242,10 @@ public class Week extends IFunction {
 		if (dialect == DBType.H2) {
 			// jan1=dateadd(day,1-dayofyear(d),d);jan1_dow0=dayofweek(jan1)-1;
 			// fs_doy=(7-jan1_dow0)%7+1;h2的int/int为整数除法
+			// update 2026-12-05 dow0(周日=0)原取dayofweek(jan1)-1,同因DAYOFWEEK随JDK翻转,
+			// 改iso_day_of_week(jan1)%7(ODBC-1与ISO%7恒等:ODBC=ISO%7+1)
 			String jan1 = "dateadd(day, 1 - dayofyear(" + d + "), " + d + ")";
-			String fsDoy = "((7 - (dayofweek(" + jan1 + ") - 1)) % 7 + 1)";
+			String fsDoy = "((7 - iso_day_of_week(" + jan1 + ") % 7) % 7 + 1)";
 			String doy = "dayofyear(" + d + ")";
 			return "(case when " + doy + " < " + fsDoy + " then 0 else (" + doy + " - " + fsDoy + ")/7 + 1 end)";
 		}

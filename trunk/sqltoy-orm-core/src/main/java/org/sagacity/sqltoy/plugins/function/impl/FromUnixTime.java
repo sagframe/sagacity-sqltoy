@@ -99,10 +99,7 @@ public class FromUnixTime extends IFunction {
 			return "to_timestamp(" + n + ")";
 		}
 		if (dialect == DBType.SQLSERVER) {
-			// 固定偏移时区下加当前偏移对齐MySQL墙钟呈现;SQLServer无会话时区名,
-			// 命名时区的历史DST需调用方显式处理,不能由当前偏移推导
-			String tzOffset = "(datepart(tzoffset, sysdatetimeoffset()) * 60)";
-			return "dateadd(second, (" + n + " + " + tzOffset + "), '1970-01-01')";
+			return sqlServerEpoch(n, dialect);
 		}
 		if (dialect == DBType.SQLITE) {
 			// update 2026-11-11 与MySQL会话时区语义对齐(本地墙钟呈现),原缺少localtime恒为UTC文本
@@ -138,6 +135,30 @@ public class FromUnixTime extends IFunction {
 			return "add_seconds('1970-01-01 00:00:00', (" + n + " + " + tzOffset + "))";
 		}
 		return super.IGNORE;
+	}
+
+	/**
+	 * SQLServer epoch→墙钟拆天形态。固定偏移时区下加当前偏移对齐MySQL墙钟呈现;SQLServer无会话时区名,
+	 * 命名时区历史DST需调用方显式处理,不能由当前偏移推导。dateadd(second)的int在2038后epoch溢出,故拆天+日内秒。
+	 * <p>
+	 * 遵循"做有把握的事,没把握就 IGNORE,不让结果更差"与"只考虑实际项目场景"原则,按实参是否含字面位置参数 ? 分流:
+	 * 列/字面量/命名参数(实际项目聚合/分桶都对列或命名参数):统一无子查询内联拆天形态,投影/聚合/GROUP BY 产物
+	 * 完全一致——避免同一查询 select 与 group by 两处形态不一致致 SQLServer 8120(列不在 group by 中);
+	 * 命名参数按名绑定复制安全,n 引用两次无字面 ? 复制,拆天溢出安全。
+	 * 含字面 ?:内联会复制 ? 错绑,用 sqltoy_args VALUES 子查询让 ? 只求值一次。
+	 * (聚合/GROUP BY 套 from_unixtime(?) 实际项目不会写——聚合对列而非绑定参数;该想象场景即便出现,
+	 * 框架默认 wrapWithoutSubquery 即 IGNORE 原样保留,无需在此另设覆写。)
+	 * dateadd/datepart 在 SQLServer 原生透传,产物 @include 二次解析幂等。
+	 * </p>
+	 */
+	private String sqlServerEpoch(String n, int dialect) {
+		String tzOffset = "(datepart(tzoffset, sysdatetimeoffset()) * 60)";
+		String v = "cast(" + n + " as bigint) + " + tzOffset;
+		if (hasPositionalArg(dialect, n)) {
+			return selectFromArgumentValues("dateadd(second, v % 86400, dateadd(day, v / 86400, '1970-01-01'))",
+					new String[] { v }, "v");
+		}
+		return "dateadd(second, (" + v + ") % 86400, dateadd(day, (" + v + ") / 86400, '1970-01-01'))";
 	}
 
 	/**

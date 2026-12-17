@@ -1,6 +1,8 @@
 package org.sagacity.sqltoy.dialect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -20,6 +22,7 @@ import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.config.model.SqlType;
 import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
+import org.sagacity.sqltoy.dialect.utils.CountSqlUtils;
 
 /**
  * union-all-count优化(UNION_ALL_REGEX修复后首次真正生效)的真实链路场景矩阵:
@@ -54,6 +57,9 @@ public class UnionAllCountEndToEndTest {
 			st.execute("insert into t3 values (1,1)");
 			st.execute("insert into t3 values (2,1)");
 			st.execute("insert into t3 values (3,2)");
+			st.execute("drop table if exists gb");
+			st.execute("create table gb (a int)");
+			st.execute("insert into gb values (10),(10),(20)");
 		}
 		context = new SqlToyContext();
 		context.setConnectionFactory(new org.sagacity.sqltoy.integration.ConnectionFactory() {
@@ -168,6 +174,105 @@ public class UnionAllCountEndToEndTest {
 		// group by分支:count(1)按组计数,sum(row_count)=总行数
 		String sql = "select a, count(1) cnt from t1 group by a union all select b, count(1) cnt from t2 group by b";
 		assertEquals(directCount(sql), unionAllCount(sql, null), "group by分支应正确");
+	}
+
+	@Test
+	public void groupByDuplicateValues() throws Exception {
+		String sql = "select a, count(1) cnt from gb group by a union all select b, 0 cnt from t2 where 1=0";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "组内多行时 union-all-count 应返回分组行数而非底层行数");
+	}
+
+	@Test
+	public void havingBranch() throws Exception {
+		String sql = "select a, count(1) cnt from gb group by a having count(1) > 1 "
+				+ "union all select b, 0 cnt from t2 where 1=0";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "having 分支应正确");
+	}
+
+	@Test
+	public void aggregateWithoutGroupBy() throws Exception {
+		String sql = "select count(1) cnt from t1 union all select count(1) cnt from t2";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "无 group by 的聚合分支应正确");
+	}
+
+	@Test
+	public void noFromBranchesFallBackToWrappedCount() throws Exception {
+		String sql = "select 1 as a union all select 2 as a";
+		assertEquals(2L, directCount(sql), "无 from 分支的直接结果行数");
+		assertEquals(directCount(sql), unionAllCount(sql, null), "无 from 分支不能截断 select,应整体包裹");
+	}
+
+	@Test
+	public void scalarSubqueryAggregateBranch() throws Exception {
+		String sql = "select (select count(1) from t2) c from t1 union all select 0 c from t2";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "标量子查询内聚合不应误判为外层聚合");
+	}
+
+	@Test
+	public void subqueryGroupByBranch() throws Exception {
+		String sql = "select x from (select a x from t1 group by a) s union all select b from t2";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "子查询内 group by 不应误判为外层分组");
+	}
+
+	@Test
+	public void literalKeywordBranch() throws Exception {
+		String sql = "select remark, 'group by' as tag from t1 "
+				+ "union all select 'limit 5' as remark, 'having' as tag from t2";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "字面量内 group by/limit/having 不得触发回退误判");
+	}
+
+	@Test
+	public void nestedAggregateFunctionBranch() throws Exception {
+		String sql = "select coalesce(sum(a), 0) c from t1 union all select count(1) c from t2";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "函数嵌套聚合分支应整体包裹计数");
+	}
+
+	@Test
+	public void standardEscapedQuoteLiteralKeywordBranch() throws Exception {
+		String sql = "select 'it''s group by' as x from t1 union all select 'limit' as x from t2";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "标准SQL双引号转义字面量不得误判");
+	}
+
+	@Test
+	public void limitBranchFallsBackToWrappedCount() throws Exception {
+		String sql = "(select a from t1 limit 2) union all (select b from t2 limit 1)";
+		assertEquals(directCount(sql), unionAllCount(sql, null), "带limit的括号分支必须整体包裹计数");
+	}
+
+	@Test
+	public void withPrefixAndGroupByBranch() throws Exception {
+		String sql = "with w as (select a from t1) "
+				+ "select a, count(1) c from w group by a union all select b, 0 c from t2";
+		SqlToyConfig config = SqlConfigParseUtils.parseSqlToyConfig(sql, "h2", SqlType.search);
+		config.setUnionAllCount(true);
+		QueryExecutor queryExecutor = new QueryExecutor(sql);
+		assertEquals(directCount(sql),
+				DialectFactory.getInstance().getCountBySql(context, queryExecutor, config, dataSource).longValue(),
+				"with 前缀+group by 分支应正确计数");
+	}
+
+	@Test
+	public void branchClassification() {
+		assertTrue(CountSqlUtils.isBranchCountOptimizable(
+				"select a from t1 where a > 10", false), "简单分支应保留 from 裁剪优化");
+		assertTrue(CountSqlUtils.isBranchCountOptimizable(
+				"select x from (select a x from t1 group by a) s", false),
+				"子查询内 group by 不应误判为外层分组");
+		assertTrue(CountSqlUtils.isBranchCountOptimizable(
+				"select (select count(1) from t2) c from t1", false),
+				"标量子查询内聚合不应误判为外层聚合");
+		assertFalse(CountSqlUtils.isBranchCountOptimizable(
+				"select a, count(1) cnt from t1 group by a", false), "顶层 group by 必须回退");
+		assertFalse(CountSqlUtils.isBranchCountOptimizable(
+				"select count(1) cnt from t1", false), "顶层聚合必须回退");
+		assertFalse(CountSqlUtils.isBranchCountOptimizable(
+				"select coalesce(sum(a), 0) c from gb", false), "函数参数内聚合也必须回退");
+		assertTrue(CountSqlUtils.isBranchCountOptimizable(
+				"select coalesce(a, 0) c from gb", false), "普通函数表达式仍可走 from 裁剪");
+		assertFalse(CountSqlUtils.isBranchCountOptimizable(
+				"select distinct a from t1", false), "顶层 distinct 必须回退");
+		assertFalse(CountSqlUtils.isBranchCountOptimizable(
+				"select a from t1 limit 5", false), "顶层 limit 必须回退");
 	}
 
 	@Test

@@ -1,6 +1,12 @@
 package org.sagacity.sqltoy.plugins.function;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
+
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -8,10 +14,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
+import org.sagacity.sqltoy.config.model.SqlToyResult;
+import org.sagacity.sqltoy.plugins.function.impl.AddMonths;
+import org.sagacity.sqltoy.plugins.function.impl.DateTrunc;
+import org.sagacity.sqltoy.plugins.function.impl.Extract;
+import org.sagacity.sqltoy.plugins.function.impl.LastDay;
+import org.sagacity.sqltoy.utils.BeanUtil;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
+import org.sagacity.sqltoy.utils.SqlUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +39,11 @@ import org.slf4j.LoggerFactory;
  */
 public class FunctionUtils {
 	private final static Logger logger = LoggerFactory.getLogger(FunctionUtils.class);
+
+	// jre8同步适配:new HashSet<>(Arrays.asList(JDK9))改HashSet
+	private static final Set<String> SQLSERVER_AGGREGATES = new HashSet<>(Arrays.asList("avg", "checksum_agg", "count",
+			"count_big", "grouping", "grouping_id", "max", "min", "stdev", "stdevp", "string_agg", "sum", "var", "varp",
+			"approx_count_distinct", "approx_percentile_cont", "approx_percentile_disc"));
 
 	private final static String funPackage = "org.sagacity.sqltoy.plugins.function.impl.";
 	// update 2026-9-6 提供默认函数配置
@@ -56,6 +75,17 @@ public class FunctionUtils {
 			funPackage.concat("FromUnixTime"), funPackage.concat("Week"),
 			// update 2026-10-11 mod取模(18环境仅sqlserver无mod函数,转%运算符)
 			funPackage.concat("Mod") };
+
+	/**
+	 * 内置函数实现类的简单类名(小写):旧包路径归一仅对内置函数生效,应用自定义函数类原样保留
+	 */
+	private final static Set<String> BUILT_IN_FUNCTION_NAMES = new HashSet<String>();
+
+	static {
+		for (String function : functions) {
+			BUILT_IN_FUNCTION_NAMES.add(function.substring(function.lastIndexOf(".") + 1).toLowerCase(Locale.ROOT));
+		}
+	}
 
 	private final static Map<String, String> functionNames = new HashMap<String, String>() {
 		{
@@ -131,8 +161,9 @@ public class FunctionUtils {
 			function = functionConverts.get(i);
 			if (matchDialect(function.dialects(), dialectLow)) {
 				if (preCheckMask == null) {
-					preCheckMask = SqlConfigParseUtils.maskLiterals(dialectSql,
-							SqlConfigParseUtils.isBackslashEscapeDialect(dbType));
+					boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
+					preCheckMask = SqlUtil.maskSqlQuotes(
+							SqlUtil.maskSqlComments(dialectSql, backslashEscape, dbType), backslashEscape, dbType);
 				}
 				hasMatch = function.regex().matcher(preCheckMask).find();
 			}
@@ -179,12 +210,13 @@ public class FunctionUtils {
 	 *              条件上下文(where/having/when/on/and/or/not)返回false。基于字面量掩码串向前
 	 *              扫描最近的顶层token,列名/函数名等未知token继续向前找上下文关键字。
 	 * @param maskedSql    字面量掩码后的SQL(与原串等长)
+	 * @param start        本次扫描的起点
 	 * @param endExclusive 函数名起始位置(不含)
 	 * @return true=投影/值上下文,false=条件上下文
 	 */
-	private static boolean isProjectionContext(String maskedSql, int endExclusive) {
+	private static boolean isProjectionContext(String maskedSql, int start, int endExclusive) {
 		int i = endExclusive - 1;
-		while (i >= 0) {
+		while (i >= start) {
 			char c = maskedSql.charAt(i);
 			if (Character.isWhitespace(c) || c == '(' || c == ')') {
 				i--;
@@ -192,7 +224,7 @@ public class FunctionUtils {
 			}
 			if (Character.isLetterOrDigit(c) || c == '_' || c == '$') {
 				int end = i + 1;
-				while (i >= 0) {
+				while (i >= start) {
 					char w = maskedSql.charAt(i);
 					if (Character.isLetterOrDigit(w) || w == '_' || w == '$') {
 						i--;
@@ -231,39 +263,77 @@ public class FunctionUtils {
 	 * @return
 	 */
 	private static String replaceFunction(String sqlContent, int dbType, IFunction function) {
-		String dialectSql = sqlContent;
 		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
 		// update 2026-9-5
 		// 函数匹配在字面量掩码串上进行(掩码串与原串等长、位置一致),内容截取仍基于原串:规避字面量内的函数文本(如'nvl(a,b)')被误转换破坏字面量
-		String maskSql = SqlConfigParseUtils.maskLiterals(dialectSql, backslashEscape);
+		// @value 等运行时 SQL 仍可能含注释。扫描时忽略注释，透传时从原文输出。
+		String codeSql = SqlUtil.maskSqlComments(sqlContent, backslashEscape, dbType);
+		String maskSql = SqlUtil.maskSqlQuotes(codeSql, backslashEscape, dbType);
 		Matcher matcher = function.regex().matcher(maskSql);
-		int index = -1;
-		String functionParams;
-		String[] args = null;
-		int matchedIndex;
-		int endMarkIndex = -1;
-		StringBuilder result = new StringBuilder();
-		String wrapResult;
-		String functionName = null;
-		boolean hasArgs = true;
-		String matchedGroup;
-		while (matcher.find()) {
-			index = matcher.start();
-			matchedGroup = matcher.group();
-			// 是 function()模式
-			if (matchedGroup.endsWith("(")) {
-				hasArgs = true;
-			} else {
-				hasArgs = false;
+		StringBuilder result = new StringBuilder(sqlContent.length());
+		// 保留完整的语句掩码，守卫回看时仍能识别前面的 WITH 等关键字。
+		int appendFrom = 0;
+		int searchFrom = 0;
+		while (matcher.find(searchFrom)) {
+			int matchedIndex = matcher.start() + 1;
+			int lastMatched = matcher.end() - 1;
+			boolean hasArgs = maskSql.charAt(lastMatched) == '(';
+			// 限定名守卫:schema.func(为显式限定调用,改写会产生悬空前缀(pg_catalog.((a)||(b)))非法SQL,整体跳过。
+			// 续搜从end()-1的分隔符起:正则把开括号/尾部\W吃进匹配,直接continue会漏掉同一适配器紧邻嵌套
+			// (pg_catalog.concat(concat(..)))与裸关键字紧邻(as sysdate,current_timestamp)
+			if (isQualifiedCall(maskSql, matchedIndex)) {
+				searchFrom = lastMatched;
+				continue;
 			}
-			matchedIndex = index + 1;
-			// 函数(:args) 存在参数
+			// 表名/CTE/别名结构守卫:insert into X(、create table X(、WITH [RECURSIVE] X(col)、AS 裸别名、
+			// IF NOT EXISTS X(、REFERENCES X(、CREATE FUNCTION X(、CREATE [MATERIALIZED] VIEW X(col) 是标识符
+			// 定义而非函数调用,改写产生非法SQL。START WITH year(...)为Oracle层次查询真函数,须放行
+			String precedingWord = wordBefore(maskSql, matchedIndex);
+			if ("into".equalsIgnoreCase(precedingWord) || "table".equalsIgnoreCase(precedingWord)
+					|| "recursive".equalsIgnoreCase(precedingWord) || "as".equalsIgnoreCase(precedingWord)
+					|| "exists".equalsIgnoreCase(precedingWord) || "references".equalsIgnoreCase(precedingWord)
+					|| "function".equalsIgnoreCase(precedingWord) || "procedure".equalsIgnoreCase(precedingWord)
+					|| "view".equalsIgnoreCase(precedingWord)) {
+				searchFrom = lastMatched;
+				continue;
+			}
+			// CREATE [UNIQUE] INDEX ... ON [ONLY] 目标表(cols):ON/ONLY后是表名定义;JOIN ... ON后的函数
+			// 仍须转换(判定限定在当前语句内,不跨分号)
+			if (("on".equalsIgnoreCase(precedingWord) || "only".equalsIgnoreCase(precedingWord))
+					&& isCreateIndexOn(maskSql, matchedIndex)) {
+				searchFrom = lastMatched;
+				continue;
+			}
+			if ("with".equalsIgnoreCase(precedingWord)) {
+				int p = matchedIndex - 1;
+				while (p >= 0 && Character.isWhitespace(maskSql.charAt(p))) {
+					p--;
+				}
+				p -= precedingWord.length();
+				if (!"start".equalsIgnoreCase(wordBefore(maskSql, p))) {
+					searchFrom = lastMatched;
+					continue;
+				}
+			}
+			String functionName = sqlContent.substring(matchedIndex, lastMatched);
+			String[] args = null;
+			int endMarkIndex = lastMatched;
 			if (hasArgs) {
-				functionName = dialectSql.substring(matchedIndex, dialectSql.indexOf("(", matchedIndex));
-				// 引号感知配对:规避函数参数中字面量内的括号(如nvl(remark,'('))被误当参数终结符
-				endMarkIndex = StringUtil.getSymMarkIndexSkipQuoted("(", ")", dialectSql, matchedIndex,
-						backslashEscape);
-				functionParams = dialectSql.substring(dialectSql.indexOf("(", matchedIndex) + 1, endMarkIndex);
+				// 引号感知配对，跳过函数参数中字面量内的括号。
+				int closeArgs = StringUtil.getSymMarkIndex("(", ")", maskSql, lastMatched);
+				if (closeArgs <= lastMatched) {
+					searchFrom = lastMatched;
+					continue;
+				}
+				endMarkIndex = closeArgs;
+				// CTE 名守卫:name(cols) AS (...) / AS [NOT] MATERIALIZED (...) 且必须处于 WITH 子句
+				// (逗号并列CTE的前词为空,首个/递归CTE已由with/recursive前词覆盖);仅凭") AS ("会误伤
+				// FROM 表函数带列定义清单(如 from audit_json_row(...) as (id integer)),故叠加WITH子句结构判定
+				if (isCteDefinition(maskSql, endMarkIndex) && isInWithClause(maskSql, matchedIndex)) {
+					searchFrom = lastMatched;
+					continue;
+				}
+				String functionParams = codeSql.substring(lastMatched + 1, closeArgs);
 				// update 2026-10-9
 				// 参数中包含同样的函数，通过递归替换;参数串首位的嵌套函数(如nvl(nvl(a,b),c)、nvl(ifnull(a,b),c)
 				// 的内层)无前导\W字符正则无法命中而漏转换,加空格哨兵参与探测与递归后精确剥离(replaceFunction保持串首字符,substring(1)恰好去除哨兵)
@@ -271,19 +341,13 @@ public class FunctionUtils {
 				if (StringUtil.matches(recursionParams, function.regex())) {
 					functionParams = replaceFunction(recursionParams, dbType, function).substring(1);
 				}
-				if (functionParams == null || functionParams.trim().equals("")) {
-					args = null;
-				} else {
-					args = splitFunctionArgs(functionParams, backslashEscape);
+				if (!functionParams.trim().isEmpty()) {
+					args = splitFunctionArgs(functionParams, backslashEscape, dbType);
 				}
-			} else {
-				args = null;
-				endMarkIndex = matcher.end() - 1;
-				functionName = dialectSql.substring(matchedIndex, endMarkIndex);
 			}
 			// update 2026-10-4 尾部子句钩子:在字面量掩码串上探测(掩码与原串等长同位,防字面量内within group等文本误伤),
 			// 命中后在原串按平衡括号消费整个子句(防order by f(x)内嵌括号截断),suffix原文交由wrapWithSuffix
-			// 处理;endMarkIndex延伸后,IGNORE/替换两条路径与maskSql裁剪自然连带消费suffix,无需平行逻辑
+			// 处理;endMarkIndex延伸后,IGNORE/替换均会消费整个 suffix
 			String suffix = null;
 			if (hasArgs && function.suffixPattern() != null) {
 				Matcher suffixMatcher = function.suffixPattern().matcher(maskSql);
@@ -292,43 +356,37 @@ public class FunctionUtils {
 					if (function.suffixNeedsParen()) {
 						// pattern以\(结尾,region为绝对偏移,开括号位置即end()-1
 						int openIdx = suffixMatcher.end() - 1;
-						int closeIdx = StringUtil.getSymMarkIndexSkipQuoted("(", ")", dialectSql, openIdx,
-								backslashEscape);
+						int closeIdx = StringUtil.getSymMarkIndex("(", ")", maskSql, openIdx);
 						if (closeIdx > openIdx) {
-							suffix = dialectSql.substring(endMarkIndex + 1, closeIdx + 1);
+							suffix = codeSql.substring(endMarkIndex + 1, closeIdx + 1);
 							endMarkIndex = closeIdx;
 						}
 					} else {
 						// update 2026-10-11 裸操作符子句(如find_in_set后的">0"):无括号外壳,按pattern命中长度消费;matcher以
 						// region起点(endMarkIndex+1)为基准,end()为绝对终点,消费至end()-1与括号形态的closeIdx口径对齐
-						suffix = dialectSql.substring(endMarkIndex + 1, suffixMatcher.end());
+						suffix = codeSql.substring(endMarkIndex + 1, suffixMatcher.end());
 						endMarkIndex = suffixMatcher.end() - 1;
 					}
 				}
 			}
-			boolean projection = isProjectionContext(maskSql, matchedIndex);
-			wrapResult = (suffix == null) ? function.wrap(dbType, functionName, hasArgs, projection, args)
+			boolean projection = isProjectionContext(maskSql, appendFrom, matchedIndex);
+			String wrapResult = (suffix == null) ? function.wrap(dbType, functionName, hasArgs, projection, args)
 					: function.wrapWithSuffix(dbType, functionName, suffix, args);
-			if (null == wrapResult) {
-				result.append(dialectSql.substring(0, endMarkIndex + 1));
-			} else {
-				result.append(dialectSql.substring(0, matchedIndex)).append(wrapResult);
+			if (dbType == DBType.SQLSERVER && wrapResult != null
+					&& wrapResult.contains(") " + IFunction.ARGUMENT_VALUES_ALIAS + "(")
+					&& isSqlServerSubqueryRestricted(maskSql, matchedIndex)) {
+				wrapResult = suffix == null ? function.wrapWithoutSubquery(dbType, functionName, hasArgs, args) : null;
 			}
-			if (hasArgs) {
-				dialectSql = dialectSql.substring(endMarkIndex + 1);
-				maskSql = maskSql.substring(endMarkIndex + 1);
-			} else if (null == wrapResult) {
-				// update 2026-10-4
-				// 裸形态IGNORE分隔符重复:IGNORE分支已append至endMarkIndex+1(含\W分隔符),若仍从endMarkIndex续接会导致分隔符输出两次(sysdate,,name)
-				dialectSql = dialectSql.substring(endMarkIndex + 1);
-				maskSql = maskSql.substring(endMarkIndex + 1);
+			int next = hasArgs ? endMarkIndex + 1 : endMarkIndex;
+			if (wrapResult != null) {
+				result.append(sqlContent, appendFrom, matchedIndex).append(wrapResult);
 			} else {
-				dialectSql = dialectSql.substring(endMarkIndex);
-				maskSql = maskSql.substring(endMarkIndex);
+				result.append(sqlContent, appendFrom, next);
 			}
-			matcher.reset(maskSql);
+			appendFrom = next;
+			searchFrom = next;
 		}
-		result.append(dialectSql);
+		result.append(sqlContent, appendFrom, sqlContent.length());
 		return result.toString();
 	}
 
@@ -344,34 +402,19 @@ public class FunctionUtils {
 	 * @return 按顶层逗号切分后的参数数组,null入参返回null
 	 */
 	static String[] splitFunctionArgs(String source, boolean backslashEscape) {
+		return splitFunctionArgs(source, backslashEscape, DBType.UNDEFINE);
+	}
+
+	private static String[] splitFunctionArgs(String source, boolean backslashEscape, int dbType) {
 		if (source == null) {
 			return null;
 		}
 		List<String> result = new ArrayList<String>();
+		String masked = SqlUtil.maskSqlQuotes(source, backslashEscape, dbType);
 		int start = 0;
 		int depth = 0;
-		char quote = 0;
 		for (int i = 0, n = source.length(); i < n; i++) {
-			char c = source.charAt(i);
-			if (quote != 0) {
-				if (c == quote) {
-					// mysql系:\'为转义引号,先于''成对转义判断,避免'\''被当成两个成对转义引号
-					if (backslashEscape && isEscapedByOddBackslash(source, i)) {
-						continue;
-					}
-					// ''/"":字面量内的成对转义引号
-					if (i + 1 < n && source.charAt(i + 1) == quote) {
-						i++;
-						continue;
-					}
-					quote = 0;
-				}
-				continue;
-			}
-			if (c == '\'' || c == '"') {
-				quote = c;
-				continue;
-			}
+			char c = masked.charAt(i);
 			if (c == '(' || c == '[' || c == '{') {
 				depth++;
 				continue;
@@ -391,15 +434,319 @@ public class FunctionUtils {
 		return result.toArray(new String[0]);
 	}
 
-	/**
-	 * 判断quoteIndex处的引号是否被奇数个连续反斜杠转义(仅mysql系方言调用)
-	 */
-	private static boolean isEscapedByOddBackslash(String source, int quoteIndex) {
-		int backslashCount = 0;
-		for (int i = quoteIndex - 1; i >= 0 && source.charAt(i) == '\\'; i--) {
-			backslashCount++;
+	/** SQL Server 禁止在聚合实参、GROUP BY 和 OUTPUT 中使用标量子查询。 */
+	private static boolean isSqlServerSubqueryRestricted(String sql, int index) {
+		int depth = 0;
+		for (int i = index - 1; i >= 0; i--) {
+			char c = sql.charAt(i);
+			if (c == ')') {
+				depth++;
+			} else if (c == '(') {
+				if (depth > 0) {
+					depth--;
+				} else if (SQLSERVER_AGGREGATES.contains(wordBefore(sql, i).toLowerCase(Locale.ROOT))) {
+					return true;
+				}
+			} else if (depth == 0 && c == ';') {
+				return false;
+			} else if (depth == 0 && isIdentifierPart(c)) {
+				String word = wordBefore(sql, i + 1).toLowerCase(Locale.ROOT);
+				i -= word.length() - 1;
+				// :name、@variable 和限定列名不作为子句关键字。
+				if (i > 0 && ":@.".indexOf(sql.charAt(i - 1)) >= 0) {
+					continue;
+				}
+				if ("by".equals(word)) {
+					String clause = wordBefore(sql, i);
+					if ("group".equalsIgnoreCase(clause) || "order".equalsIgnoreCase(clause)) {
+						return "group".equalsIgnoreCase(clause);
+					}
+				}
+				if ("output".equals(word)) {
+					return true;
+				}
+				if ("select".equals(word) || "where".equals(word) || "having".equals(word)) {
+					return false;
+				}
+			}
 		}
-		return (backslashCount & 1) == 1;
+		return false;
+	}
+
+	/** 取 index 前最近的词，用于结构判断。 */
+	private static String wordBefore(String sql, int index) {
+		int end = index;
+		while (end > 0 && Character.isWhitespace(sql.charAt(end - 1))) {
+			end--;
+		}
+		int start = end;
+		while (start > 0 && isIdentifierPart(sql.charAt(start - 1))) {
+			start--;
+		}
+		return sql.substring(start, end);
+	}
+
+	/**
+	 * CTE/视图列清单守卫:name(cols) AS (...) 或 AS [NOT] MATERIALIZED (...) 是标识符定义而非函数调用。
+	 * 只接受闭括号后紧跟 AS [(NOT )MATERIALIZED] ( 的严格后缀(函数别名只能是标识符,真实调用不会命中)。
+	 *
+	 * @param maskedSql  字面量掩码串
+	 * @param closeIndex 函数参数闭括号下标
+	 * @return true表示属于CTE/视图列清单定义
+	 */
+	private static boolean isCteDefinition(String maskedSql, int closeIndex) {
+		if (closeIndex < 0) {
+			return false;
+		}
+		int i = skipWhitespace(maskedSql, closeIndex + 1);
+		if (!wordAt(maskedSql, i, "as")) {
+			return false;
+		}
+		i = skipWhitespace(maskedSql, i + 2);
+		if (wordAt(maskedSql, i, "not")) {
+			i = skipWhitespace(maskedSql, i + 3);
+		}
+		if (wordAt(maskedSql, i, "materialized")) {
+			i = skipWhitespace(maskedSql, i + 12);
+		}
+		return i < maskedSql.length() && maskedSql.charAt(i) == '(';
+	}
+
+	/**
+	 * CREATE [UNIQUE|BITMAP|FULLTEXT|SPATIAL|CLUSTERED|NONCLUSTERED|...] INDEX ... ON [ONLY] 判定:
+	 * 用于区分DDL目标表名与JOIN ... ON后的真实函数调用。自匹配点反向按词校验,只有最近一个ON(或ON ONLY)
+	 * 就是某条CREATE INDEX的目标表、且函数名位置恰好是该表名时才认定。反向扫描遇到分号或其他语句关键字
+	 * 即结束,因此分号分隔与仅换行分隔的批处理均逐句独立,JOIN ... ON后的函数不会被误伤。
+	 */
+	private static boolean isCreateIndexOn(String maskedSql, int functionNameIndex) {
+		int depth = 0;
+		boolean seenOn = false;
+		boolean seenIndex = false;
+		int i = functionNameIndex - 1;
+		while (i >= 0) {
+			char c = maskedSql.charAt(i);
+			if (c == '"' || c == '`' || c == ']') {
+				int open = quotedStartBefore(maskedSql, i);
+				if (open < 0) {
+					return false;
+				}
+				i = open - 1;
+				continue;
+			}
+			if (c == ')') {
+				depth++;
+				i--;
+				continue;
+			}
+			if (c == '(') {
+				if (depth == 0) {
+					return false;
+				}
+				depth--;
+				i--;
+				continue;
+			}
+			if (depth != 0) {
+				i--;
+				continue;
+			}
+			if (c == ';') {
+				return false;
+			}
+			if (isIdentifierPart(c)) {
+				int end = i + 1;
+				while (i >= 0 && isIdentifierPart(maskedSql.charAt(i))) {
+					i--;
+				}
+				String word = maskedSql.substring(i + 1, end);
+				if (!seenOn) {
+					if ("only".equalsIgnoreCase(word)) {
+						continue;
+					}
+					if ("on".equalsIgnoreCase(word)) {
+						seenOn = true;
+						continue;
+					}
+					return false;
+				}
+				if (!seenIndex) {
+					if ("index".equalsIgnoreCase(word)) {
+						seenIndex = true;
+						continue;
+					}
+					// IF NOT EXISTS 等索引修饰词(位于INDEX与ON之间)
+					if ("if".equalsIgnoreCase(word) || "not".equalsIgnoreCase(word)
+							|| "exists".equalsIgnoreCase(word)) {
+						continue;
+					}
+					if (isStatementKeyword(word)) {
+						return false;
+					}
+					// 索引名/USING BTREE等其余词均跳过
+					continue;
+				}
+				if ("create".equalsIgnoreCase(word)) {
+					return true;
+				}
+				if (isIndexModifier(word)) {
+					continue;
+				}
+				return false;
+			}
+			i--;
+		}
+		return false;
+	}
+
+	/**
+	 * 语句起始关键字:反向判定时用于识别已跨入其它语句(分号可省略的SQL Server批处理)
+	 */
+	private static boolean isStatementKeyword(String word) {
+		return "select".equalsIgnoreCase(word) || "insert".equalsIgnoreCase(word) || "update".equalsIgnoreCase(word)
+				|| "delete".equalsIgnoreCase(word) || "merge".equalsIgnoreCase(word) || "create".equalsIgnoreCase(word)
+				|| "alter".equalsIgnoreCase(word) || "drop".equalsIgnoreCase(word) || "truncate".equalsIgnoreCase(word)
+				|| "declare".equalsIgnoreCase(word) || "set".equalsIgnoreCase(word) || "begin".equalsIgnoreCase(word)
+				|| "if".equalsIgnoreCase(word) || "with".equalsIgnoreCase(word) || "return".equalsIgnoreCase(word)
+				|| "exec".equalsIgnoreCase(word) || "execute".equalsIgnoreCase(word) || "use".equalsIgnoreCase(word)
+				|| "grant".equalsIgnoreCase(word) || "revoke".equalsIgnoreCase(word)
+				|| "commit".equalsIgnoreCase(word) || "rollback".equalsIgnoreCase(word)
+				|| "print".equalsIgnoreCase(word);
+	}
+
+	/**
+	 * CREATE与INDEX之间的索引类型修饰词
+	 */
+	private static boolean isIndexModifier(String word) {
+		return "unique".equalsIgnoreCase(word) || "bitmap".equalsIgnoreCase(word)
+				|| "fulltext".equalsIgnoreCase(word) || "spatial".equalsIgnoreCase(word)
+				|| "clustered".equalsIgnoreCase(word) || "nonclustered".equalsIgnoreCase(word)
+				|| "columnstore".equalsIgnoreCase(word) || "or".equalsIgnoreCase(word)
+				|| "replace".equalsIgnoreCase(word);
+	}
+
+	/**
+	 * 判定匹配点是否处于WITH子句的CTE名位:同一括号层级内向前最近的顶层语句关键字为WITH/RECURSIVE。
+	 * CTE体被括号包裹,反向扫描时按其层级整体跳过,故CTE体内函数不会被误判;遇到当前子句起始"("或
+	 * SELECT/INSERT/UPDATE/DELETE/MERGE即结束判定。仅用于已通过") AS ("形态判定的候选,
+	 * 避免把FROM表函数带列定义清单(如 from audit_json_row(...) as (id integer))误判为CTE。
+	 */
+	private static boolean isInWithClause(String maskedSql, int nameIndex) {
+		int depth = 0;
+		int i = nameIndex - 1;
+		while (i >= 0) {
+			char c = maskedSql.charAt(i);
+			// 引号/方括号标识符整体跳过(内容可能含括号/关键字),避免破坏层级与关键字判定
+			if (c == '"' || c == '`' || c == ']') {
+				int open = quotedStartBefore(maskedSql, i);
+				if (open < 0) {
+					return false;
+				}
+				i = open - 1;
+				continue;
+			}
+			if (c == ')') {
+				depth++;
+				i--;
+				continue;
+			}
+			if (c == '(') {
+				if (depth == 0) {
+					return false;
+				}
+				depth--;
+				i--;
+				continue;
+			}
+			if (depth != 0) {
+				i--;
+				continue;
+			}
+			if (c == ';') {
+				return false;
+			}
+			if (isIdentifierPart(c)) {
+				int end = i + 1;
+				while (i >= 0 && isIdentifierPart(maskedSql.charAt(i))) {
+					i--;
+				}
+				String word = maskedSql.substring(i + 1, end);
+				if ("with".equalsIgnoreCase(word)) {
+					// Oracle层次查询的START WITH不是CTE
+					return !"start".equalsIgnoreCase(wordBefore(maskedSql, i + 1));
+				}
+				if ("recursive".equalsIgnoreCase(word)) {
+					return true;
+				}
+				if ("select".equalsIgnoreCase(word) || "insert".equalsIgnoreCase(word)
+						|| "update".equalsIgnoreCase(word) || "delete".equalsIgnoreCase(word)
+						|| "merge".equalsIgnoreCase(word)) {
+					return false;
+				}
+				continue;
+			}
+			i--;
+		}
+		return false;
+	}
+
+	/**
+	 * 反向定位引号/方括号标识符的开标记下标(未闭合返回-1);""/``/]]成对转义整体跳过
+	 */
+	private static int quotedStartBefore(String sql, int closeIndex) {
+		char close = sql.charAt(closeIndex);
+		char open = (close == ']') ? '[' : close;
+		int i = closeIndex - 1;
+		while (i >= 0) {
+			char c = sql.charAt(i);
+			if (c == close && i > 0 && sql.charAt(i - 1) == close) {
+				i -= 2;
+				continue;
+			}
+			if (c == open) {
+				return i;
+			}
+			i--;
+		}
+		return -1;
+	}
+
+	private static int skipWhitespace(String sql, int index) {
+		int i = (index < 0) ? 0 : index;
+		while (i < sql.length() && Character.isWhitespace(sql.charAt(i))) {
+			i++;
+		}
+		return i;
+	}
+
+	private static boolean isQualifiedCall(String sql, int nameIndex) {
+		int index = nameIndex - 1;
+		while (index >= 0 && Character.isWhitespace(sql.charAt(index))) {
+			index--;
+		}
+		return index >= 0 && sql.charAt(index) == '.';
+	}
+
+	private static boolean isIdentifierPart(char c) {
+		return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+	}
+
+	private static boolean wordAt(String sql, int index, String lowerWord) {
+		int end = index + lowerWord.length();
+		if (index < 0 || end > sql.length() || !sql.regionMatches(true, index, lowerWord, 0, lowerWord.length())) {
+			return false;
+		}
+		if (end < sql.length()) {
+			char c = sql.charAt(end);
+			return !isIdentifierPart(c);
+		}
+		return true;
+	}
+
+	/**
+	 * 清空函数转换器列表(SqlToyContext 持有者 destroy 还原 JVM 静态投影时调用)
+	 */
+	public static void clearFunctionConverts() {
+		functionConverts = new ArrayList<IFunction>();
 	}
 
 	/**
@@ -412,7 +759,8 @@ public class FunctionUtils {
 		List<IFunction> converts = new ArrayList<IFunction>();
 		try {
 			for (String functionName : resolveFunctionClassNames(functionAry)) {
-				converts.add((IFunction) (Class.forName(functionName).getDeclaredConstructor().newInstance()));
+				// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
+				converts.add((IFunction) (BeanUtil.loadClass(functionName, null).getDeclaredConstructor().newInstance()));
 			}
 		} catch (Exception e) {
 			logger.error("setFunctionConverts method execution failed", e);
@@ -464,9 +812,11 @@ public class FunctionUtils {
 		String className;
 		for (int i = 0, n = realConverts.size(); i < n; i++) {
 			String functionName = realConverts.get(i).trim();
-			// sql函数包名变更,修正调整后的包路径,保持兼容
-			if (functionName.startsWith("org.sagacity.sqltoy")) {
-				functionName = funPackage.concat(functionName.substring(functionName.lastIndexOf(".") + 1));
+			// 旧包路径归一仅对内置函数类名生效:自定义函数类(即使位于 org.sagacity.sqltoy 命名空间下)原样保留,否则整份配置会静默失效
+			String simpleName = functionName.substring(functionName.lastIndexOf(".") + 1);
+			if (functionName.startsWith("org.sagacity.sqltoy") && !functionName.startsWith(funPackage)
+					&& BUILT_IN_FUNCTION_NAMES.contains(simpleName.toLowerCase(Locale.ROOT))) {
+				functionName = funPackage.concat(simpleName);
 			} // trim、nvl等简写模式
 			else if (!functionName.contains(".") && functionNames.containsKey(functionName.toLowerCase(Locale.ROOT))) {
 				functionName = funPackage.concat(functionNames.get(functionName.toLowerCase(Locale.ROOT)));
@@ -503,6 +853,137 @@ public class FunctionUtils {
 		}
 		String tmp = value.trim();
 		return tmp.length() > 1 && tmp.startsWith("'") && tmp.endsWith("'") && tmp.indexOf('\'', 1) == tmp.length() - 1;
+	}
+
+	/** 日期函数存在重载时，仅对独立参数定型，保留列、表达式和已有的显式类型。 */
+	public static String castTimestampParam(String value) {
+		if (value == null) {
+			return null;
+		}
+		String trimmed = value.trim();
+		if ("?".equals(trimmed) || (trimmed.startsWith(":") && IFunction.isNamedParameter(trimmed))) {
+			return "cast(" + trimmed + " as timestamp)";
+		}
+		return value;
+	}
+
+	/** 日期运算同时要求字符串字面量和参数具备明确的日期类型。 */
+	public static String castTimestampArg(String value) {
+		return isQuotedLiteral(value) ? "cast(" + value.trim() + " as timestamp)" : castTimestampParam(value);
+	}
+
+	private static final Pattern PG_DATE_ARGUMENT = Pattern.compile("(?i)(?:"
+			+ "(extract)\\(\\s*\\w+\\s+from\\s+"
+			+ "|date_trunc\\(\\s*'\\w+'\\s*,\\s*)(\\?)\\s*\\)");
+	private static final Pattern ISO_DATE_TIME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}(?:[ T]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)?");
+	/**
+	 * openGauss 系(含 Vastbase 等)的原生 add_months/last_day 只声明 timestamp without time zone
+	 * 重载,OffsetDateTime/ZonedDateTime 绑定为 timestamptz 时报 function does not exist
+	 * (Vastbase G100 真库实测); HighGo 上 ISO String 参数也没有隐式 varchar→timestamp 转换
+	 * (真库实测 function add_months(character varying, integer) does not exist)。
+	 * 只在实参确为带时区对象或 ISO 日期字符串时补 cast, LocalDate/Timestamp 保持原生调用不变。
+	 */
+	private static final Pattern PG_TIMESTAMP_ONLY_ARGUMENT = Pattern.compile(
+			"(?i)(?:add_months|last_day)\\(\\s*(\\?)\\s*(?=[,)])");
+
+	private static boolean isDateArgument(Object value) {
+		return value instanceof LocalDate || value instanceof LocalDateTime
+				|| (value instanceof java.util.Date && !(value instanceof java.sql.Time))
+				|| (value instanceof String && ISO_DATE_TIME.matcher((String) value).matches());
+	}
+
+	/**
+	 * PG 的 EXTRACT 和 date_trunc 还支持 interval 和带时区的时间戳。结构缓存之后依据本次实参定型，
+	 * 此时字面量中的问号尚处于转义状态，SQL 中的问号与参数一一对应。
+	 */
+	public static void resolvePgDateArguments(SqlToyResult result) {
+		Object[] values = result.getParamsValue();
+		String sql = result.getSql();
+		List<IFunction> converters = functionConverts;
+		if (values == null || values.length == 0 || converters.isEmpty() || sql.indexOf('(') < 0) {
+			return;
+		}
+		Matcher matcher = PG_DATE_ARGUMENT.matcher(sql);
+		StringBuilder typed = null;
+		int start = 0;
+		int index = 0;
+		int offset = 0;
+		while (matcher.find()) {
+			int nameIndex = matcher.start();
+			if ((nameIndex > 0 && isIdentifierPart(sql.charAt(nameIndex - 1))) || isQualifiedCall(sql, nameIndex)) {
+				continue;
+			}
+			int position = matcher.start(2);
+			while (offset < position) {
+				if (sql.charAt(offset++) == '?') {
+					index++;
+				}
+			}
+			if (index >= values.length) {
+				return;
+			}
+			Class<?> adapter = matcher.group(1) == null ? DateTrunc.class : Extract.class;
+			if (isDateArgument(values[index]) && converters.stream().anyMatch(f -> f.getClass() == adapter)) {
+				if (typed == null) {
+					typed = new StringBuilder(sql.length());
+				}
+				typed.append(sql, start, position).append("cast(? as timestamp)");
+				start = position + 1;
+			}
+		}
+		if (typed != null) {
+			result.setSql(typed.append(sql, start, sql.length()).toString());
+		}
+		resolvePgTimestampOnlyArguments(result);
+	}
+
+	/**
+	 * 仅 PG/openGauss 系原生 add_months/last_day 的带时区实参或 ISO 日期字符串需要降为 timestamp
+	 * (无时区重载/无隐式 varchar 转换)。已显式 cast 的形态不匹配, 因而重复解析幂等;
+	 * LocalDate/Timestamp 保持原生调用不变(与既有断言一致)。
+	 */
+	private static void resolvePgTimestampOnlyArguments(SqlToyResult result) {
+		Object[] values = result.getParamsValue();
+		String sql = result.getSql();
+		List<IFunction> converters = functionConverts;
+		if (values == null || values.length == 0 || converters.isEmpty() || sql.indexOf('(') < 0) {
+			return;
+		}
+		if (converters.stream().noneMatch(f -> f.getClass() == AddMonths.class || f.getClass() == LastDay.class)) {
+			return;
+		}
+		Matcher matcher = PG_TIMESTAMP_ONLY_ARGUMENT.matcher(sql);
+		StringBuilder typed = null;
+		int start = 0;
+		int index = 0;
+		int offset = 0;
+		while (matcher.find()) {
+			int nameIndex = matcher.start();
+			if ((nameIndex > 0 && isIdentifierPart(sql.charAt(nameIndex - 1))) || isQualifiedCall(sql, nameIndex)) {
+				continue;
+			}
+			int position = matcher.start(1);
+			while (offset < position) {
+				if (sql.charAt(offset++) == '?') {
+					index++;
+				}
+			}
+			if (index >= values.length) {
+				return;
+			}
+			Object value = values[index];
+			if (value instanceof OffsetDateTime || value instanceof ZonedDateTime || (value instanceof String
+					&& ISO_DATE_TIME.matcher((String) value).matches())) {
+				if (typed == null) {
+					typed = new StringBuilder(sql.length());
+				}
+				typed.append(sql, start, position).append("cast(? as timestamp)");
+				start = position + 1;
+			}
+		}
+		if (typed != null) {
+			result.setSql(typed.append(sql, start, sql.length()).toString());
+		}
 	}
 
 	/**

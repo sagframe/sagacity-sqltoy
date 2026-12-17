@@ -1125,10 +1125,7 @@ public class DefaultDialectUtils {
 							}
 						});
 			} finally {
-				try {
-					stmt.close();
-				} catch (SQLException e) {
-				}
+				SqlUtil.closeQuietly(stmt);
 			}
 		}
 		return null;

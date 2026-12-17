@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<sqltoy xmlns="http://www.sagframe.com/schema/sqltoy"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://www.sagframe.com/schema/sqltoy https://sagframe.github.io/schema/sqltoy.xsd">
+
+	<!-- 单文件形态 sqlResourcesDir 的扫描夹具:仅用于验证资源路径解析,不参与 SQL 执行 -->
+	<sql id="aot_single_file_probe">
+		<value><![CDATA[
+		select 1
+		]]></value>
+	</sql>
+</sqltoy>
