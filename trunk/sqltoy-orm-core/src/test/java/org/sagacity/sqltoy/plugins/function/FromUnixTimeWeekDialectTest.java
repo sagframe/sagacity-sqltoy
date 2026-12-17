@@ -94,9 +94,10 @@ public class FromUnixTimeWeekDialectTest {
 	@Test
 	public void fromUnixtimeDialectForms() {
 		assertEquals("select to_timestamp(1794314096) from t", c("select from_unixtime(1794314096) from t", "postgresql"));
-		// update 2026-11-11 会话时区补偿:MySQL from_unixtime 按会话时区呈现,故加目标库当前偏移
+		// update 2026-12-13 会话时区补偿+拆天防2038溢出;非位置参数(列/字面量/命名参数)统一无子查询内联形态,
+		// 投影/聚合/GROUP BY 产物一致(避免混合 select+group by 形态不一致致8120),命名参数按名绑定复制安全
 		assertEquals(
-				"select dateadd(second, (1794314096 + (datepart(tzoffset, sysdatetimeoffset()) * 60)), '1970-01-01') from t",
+				"select dateadd(second, (cast(1794314096 as bigint) + (datepart(tzoffset, sysdatetimeoffset()) * 60)) % 86400, dateadd(day, (cast(1794314096 as bigint) + (datepart(tzoffset, sysdatetimeoffset()) * 60)) / 86400, '1970-01-01')) from t",
 				c("select from_unixtime(1794314096) from t", "sqlserver"));
 		// update 2026-11-11 与MySQL会话时区语义对齐(本地墙钟呈现)
 		assertEquals("select datetime(1794314096, 'unixepoch', 'localtime') from t",

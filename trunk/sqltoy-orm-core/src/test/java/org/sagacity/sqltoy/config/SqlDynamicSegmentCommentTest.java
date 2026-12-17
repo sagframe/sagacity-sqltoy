@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.config.model.SqlToyResult;
 import org.sagacity.sqltoy.config.model.SqlType;
 import org.sagacity.sqltoy.utils.SqlUtil;
 
@@ -73,9 +74,36 @@ public class SqlDynamicSegmentCommentTest {
 	}
 
 	@Test
-	public void sqlServerBracketIdentifierEscapingUnchanged() {
-		// 非#[]场景仍是sqlserver方括号标识符:]]为转义,块注释不被剔除
-		assertEquals("select [a]]/*b*/] from t", clearMark("select [a]]/*b*/] from t"));
+	public void bracketTextUsesBaselineBlockCommentRule() {
+		assertEquals("select [a]] ] from t", clearMark("select [a]]/*b*/] from t"));
 		assertEquals("select [a]]b] from t", clearMark("select [a]]b] from t"));
+	}
+
+	@Test
+	public void segmentTrailingCommaPreserved() {
+		// 段尾逗号是"可选末项"写法(order by/group by/set 列表)的分隔符,不是整条sql的收尾逗号;
+		// 段内递归剔注释时不得顺带剔除,否则该段保留时会少一个逗号(拼出 a desc b desc)
+		assertEquals("select 1 from t order by #[@blank(:p) a desc,] b desc",
+				clearMark("select 1 from t order by #[@blank(:p) a desc,] b desc"));
+	}
+
+	@Test
+	public void blankSegmentKeepsOrderByCommaWhenParamPresent() {
+		// 端到端:参数存在→@blank段保留,两个排序项之间必须仍有逗号
+		SqlToyResult result = SqlConfigParseUtils.processSql(
+				parse("select * from t order by #[@blank(:p) a desc,] b desc", "kingbase"),
+				new String[] { "p" }, new Object[] { "PROCESSING" });
+		String parsed = result.getSql().replaceAll("\\s+", " ").trim();
+		assertTrue(parsed.endsWith("order by a desc, b desc"), parsed);
+	}
+
+	@Test
+	public void blankSegmentDroppedStillLeavesValidOrderBy() {
+		// 端到端:参数缺失→整段剔除,order by 退化为 b desc,不得残留悬空逗号
+		SqlToyResult result = SqlConfigParseUtils.processSql(
+				parse("select * from t order by #[@blank(:p) a desc,] b desc", "kingbase"),
+				new String[] { "p" }, new Object[] { null });
+		String parsed = result.getSql().replaceAll("\\s+", " ").trim();
+		assertTrue(parsed.endsWith("order by b desc"), parsed);
 	}
 }

@@ -66,6 +66,7 @@ import org.sagacity.sqltoy.model.StoreResult;
 import org.sagacity.sqltoy.model.inner.QueryExecutorExtend;
 import org.sagacity.sqltoy.plugins.IUnifyFieldsHandler;
 import org.sagacity.sqltoy.plugins.SqlInterceptor;
+import org.sagacity.sqltoy.plugins.interceptors.TenantFilterInterceptor;
 import org.sagacity.sqltoy.plugins.secure.DesensitizeProvider;
 import org.sagacity.sqltoy.plugins.secure.FieldsSecureProvider;
 import org.sagacity.sqltoy.plugins.sharding.ShardingUtils;
@@ -657,7 +658,21 @@ public class DialectUtils {
 		QueryExecutorExtend extend = queryExecutor.getInnerModel();
 		// update 2026-9-23 realDialectFirst:顶层查询的sqlId变体在连接外按配置方言解析完成(线程档案未绑定),
 		// 此处连接档案在手,按真实方言重解析变体(真实方言变体不存在时保持原config,配置方言变体不降级为base)
-		sqlToyConfig = sqlToyContext.resolveRealDialectVariant(extend.sql, sqlToyConfig, profile);
+		SqlToyConfig resolved = sqlToyContext.resolveRealDialectVariant(extend.sql, sqlToyConfig, profile);
+		if (resolved != sqlToyConfig) {
+			QueryExecutorBuilder.checkCountSqlConflict(resolved, extend.countSql);
+			String attachedCountSql = StringUtil.isBlank(extend.countSql) ? null : sqlToyConfig.getCountSql(null);
+			if (attachedCountSql != null) {
+				resolved = resolved.clone();
+				// 直接传入的 count 按真实方言从原文适配，@include 沿用入口已展开的 SQL。
+				if (sqlToyConfig.getSourceCountSql() != null) {
+					SqlConfigParseUtils.configureCountSql(resolved, sqlToyConfig.getSourceCountSql(), profile.getRealDialect());
+				} else {
+					resolved.setCountSql(attachedCountSql);
+				}
+			}
+			sqlToyConfig = resolved;
+		}
 		// 本身就是:named参数形式或sql中没有任何参数
 		boolean isNamed = false;
 		// 在QueryExecutorBuilder中已经对wrappedParamNames做了判断赋值
@@ -699,8 +714,12 @@ public class DialectUtils {
 		if (extend.linkModel != null) {
 			result.setLinkModel(extend.linkModel);
 		}
-		// ?传参且分页模式,原因是分页存在取count场景，在@fast()情况下无法断定paramValues的值跟?的参数对应关系
-		if (!isNamed && wrapNamed) {
+		// XML 位置参数分页先编号，再按执行方言适配函数。
+		String pagingSource = wrapNamed && extend.wrappedParamNames && !result.isNamedParam()
+				? result.getPagingSourceSql() : null;
+		if (pagingSource != null) {
+			preparePositionalPageSql(result, pagingSource, dialect);
+		} else if (!isNamed && wrapNamed) {
 			SqlParamsModel sqlParams;
 			// 将?形式的参数替换成:named形式参数
 			// 存在fast查询
@@ -718,10 +737,11 @@ public class DialectUtils {
 				result.setFastSql(fastSql);
 				index = index + sqlParams.getParamCnt();
 				// 尾部
-				String tailSql = SqlConfigParseUtils.clearDblQuestMark(result.getFastTailSql(null));
+				String tailSql = SqlConfigParseUtils.clearDblQuestMark(result.getFastTailSql(null).concat(" "));
 				sqlParams = convertParamsToNamed(tailSql, index);
 				tailSql = SqlConfigParseUtils.recoverDblQuestMark(sqlParams.getSql());
 				result.setFastTailSql(tailSql);
+				index += sqlParams.getParamCnt();
 				// 完整sql
 				result.setSql(fastPreSql.concat(" (").concat(fastSql).concat(") ").concat(tailSql));
 				// 构造对应?参数个数的:named模式参数名数组
@@ -735,9 +755,7 @@ public class DialectUtils {
 				result.setSql(SqlConfigParseUtils.recoverDblQuestMark(sqlParams.getSql()));
 				result.setParamsName(sqlParams.getParamsName());
 			}
-			// 自定义分页的count sql，一般无需定义
-			sqlParams = convertParamsToNamed(SqlConfigParseUtils.clearDblQuestMark(result.getCountSql(null)), 0);
-			result.setCountSql(SqlConfigParseUtils.recoverDblQuestMark(sqlParams.getSql()));
+			namePagingCountParams(result, result.resolveSqlDialect(dialect));
 			// 清空方言缓存
 			result.clearDialectSql();
 			SqlConfigParseUtils.processFastWith(result, dialect);
@@ -746,6 +764,61 @@ public class DialectUtils {
 		ShardingUtils.replaceShardingSqlToyConfig(sqlToyContext, result, tableShardings, dialect,
 				extend.getTableShardingParamsName(), extend.getTableShardingParamsValue());
 		return result;
+	}
+
+	// count 中的函数可能重复或调换实参，按原文编号后再适配，保持与主查询的参数顺序一致。
+	private static void namePagingCountParams(SqlToyConfig config, String dialect) {
+		String source = config.getSourceCountSql();
+		if (source == null) {
+			config.setCountSql(namePagingParams(config.getCountSql(null)).getSql());
+		} else {
+			String cleaned = SqlConfigParseUtils.clearCountSql(source, dialect);
+			SqlParamsModel sourceParams = namePagingParams(cleaned);
+			SqlParamsModel convertedParams = namePagingParams(config.getCountSql(dialect));
+			// 代码 SQL 在位置参数下完成函数适配。若占位符数量保持不变，count 沿用同样的适配产物，
+			// 避免编号后再次转换原本保守透传的函数，导致主查询与 count 的日期口径不同。
+			if (config.getId() == null && sourceParams.getParamCnt() == convertedParams.getParamCnt()) {
+				config.setCountSql(convertedParams.getSql());
+			} else {
+				SqlConfigParseUtils.configureCountSql(config, sourceParams.getSql(), dialect);
+			}
+		}
+	}
+
+	private static void preparePositionalPageSql(SqlToyConfig config, String pagingSource, String dialect) {
+		String sqlDialect = config.resolveSqlDialect(dialect);
+		if (StringUtil.isBlank(sqlDialect) || DataSourceUtils.Dialect.UNDEFINE.equalsIgnoreCase(sqlDialect)) {
+			sqlDialect = config.getDialect();
+		}
+		// 先分配参数名，再适配函数，保留源码中每个 ? 与实参的对应关系。
+		SqlParamsModel params = namePagingParams(pagingSource);
+		SqlToyConfig parsed = SqlConfigParseUtils.parseSqlToyConfig(params.getSql(), sqlDialect, config.getSqlType());
+		namePagingCountParams(config, sqlDialect);
+		String countSql = config.getCountSql(sqlDialect);
+
+		config.setSql(parsed.getSql());
+		config.setDialect(sqlDialect);
+		config.setParamsName(params.getParamsName());
+		config.setHasWith(parsed.isHasWith());
+		config.setHasUnion(parsed.isHasUnion());
+		config.setHasFast(parsed.isHasFast());
+		config.setIgnoreBracket(parsed.isIgnoreBracket());
+		config.setFastPreSql(parsed.getFastPreSql(null));
+		config.setFastSql(parsed.getFastSql(null));
+		config.setFastTailSql(parsed.getFastTailSql(null));
+		config.setFastWithSql(parsed.getFastWithSql(null));
+		config.setFastWithIndex(parsed.getFastWithIndex());
+		config.setCountSql(countSql);
+	}
+
+	/** 分页编号沿用框架内部参数名，保留 JDBC 转义问号和句尾的参数。 */
+	public static SqlParamsModel namePagingParams(String sql) {
+		if (StringUtil.isBlank(sql)) {
+			return new SqlParamsModel();
+		}
+		SqlParamsModel params = convertParamsToNamed(SqlConfigParseUtils.clearDblQuestMark(sql.concat(" ")), 0);
+		params.setSql(SqlConfigParseUtils.recoverDblQuestMark(params.getSql()));
+		return params;
 	}
 
 	/**
@@ -1375,7 +1448,9 @@ public class DialectUtils {
 		// update 2026-11-15
 		// key同步纳入unifyFieldsHandler与DBProfile维度(与insert/insertIgnore一致)
 		String sqlCacheKey = DialectExtUtils.getCacheKey(entityMeta, tableName, profile, pkStrategy,
-				unifyFieldsHandler);
+				unifyFieldsHandler, sequence, isAssignPK);
+		// mergeIgnore SQL还拼接了fromTable作为数据源,必须进入key,避免不同来源表复用同一merge语句
+		sqlCacheKey = sqlCacheKey + "|from=" + ((fromTable == null) ? "-" : fromTable);
 		String mergeIgnoreSql = mergeIgnoreSqlCache.get(sqlCacheKey);
 		if (null != mergeIgnoreSql) {
 			return mergeIgnoreSql;
@@ -3353,6 +3428,8 @@ public class DialectUtils {
 			throw new IllegalArgumentException(realTable
 					+ " delete operate is illegal,table must has primary key and all primaryKey's value must has value!");
 		}
+		String cascadeParentSql = cascadeDeleteParentSql(sqlToyContext, entityMeta, realTable, OperateType.delete,
+				dbType);
 		// 级联删除子表数据
 		if (!entityMeta.getCascadeModels().isEmpty()) {
 			int mapFieldSize;
@@ -3370,19 +3447,30 @@ public class DialectUtils {
 									+ "] value is null, please check!");
 						}
 					}
-					Integer[] subTableFieldType = new Integer[mapFieldSize];
+					int parentParamSize = cascadeParentSql == null ? 0 : idValues.length;
+					Integer[] subTableFieldType = new Integer[mapFieldSize + parentParamSize];
 					for (int i = 0, n = mapFieldSize; i < n; i++) {
 						subTableFieldType[i] = subMeta.getColumnJdbcType(cascadeModel.getMappedFields()[i]);
 					}
+					String subDeleteSql = ReservedWordsUtil.convertSql(cascadeModel.getDeleteSubTableSql(), dbType);
 					SqlExecuteStat.debug("cascade delete", null);
 					SqlToyConfig sqlToyConfig = new SqlToyConfig(DataSourceUtils.getDialect(dbType));
 					sqlToyConfig.setSqlType(SqlType.delete);
-					sqlToyConfig.setSql(cascadeModel.getDeleteSubTableSql());
+					sqlToyConfig.setSql(subDeleteSql);
 					sqlToyConfig.setParamsName(cascadeModel.getFields());
-					SqlToyResult sqlToyResult = new SqlToyResult(cascadeModel.getDeleteSubTableSql(), mainFieldValues);
+					SqlToyResult sqlToyResult = new SqlToyResult(subDeleteSql, mainFieldValues);
 					// update 2022-9-10 调用sql执行拦截器(doInterceptors)
 					sqlToyResult = doInterceptors(sqlToyContext, sqlToyConfig, OperateType.deleteAll, sqlToyResult,
 							cascadeModel.getMappedType(), profile);
+					if (cascadeParentSql != null) {
+						sqlToyResult.setSql(sqlToyResult.getSql() + " and exists (" + cascadeParentSql + ")");
+						Object[] childParams = sqlToyResult.getParamsValue();
+						Object[] params = new Object[childParams.length + parentParamSize];
+						System.arraycopy(childParams, 0, params, 0, childParams.length);
+						System.arraycopy(idValues, 0, params, childParams.length, parentParamSize);
+						System.arraycopy(parameterTypes, 0, subTableFieldType, mapFieldSize, parentParamSize);
+						sqlToyResult.setParamsValue(params);
+					}
 					SqlUtil.executeSql(sqlToyContext.getTypeHandler(), sqlToyResult.getSql(),
 							sqlToyResult.getParamsValue(), subTableFieldType, conn, profile, null, true);
 				}
@@ -3446,6 +3534,8 @@ public class DialectUtils {
 		}
 		// 数据库是否支持(field1,field2) in (:value1,:value2) 多字段in
 		boolean supportMultiFieldIn = DataSourceUtils.isSupportMultiFieldIn(dbType);
+		String cascadeParentSql = cascadeDeleteParentSql(sqlToyContext, entityMeta, realTable, OperateType.deleteAll,
+				dbType);
 		// 级联批量删除子表数据
 		if (!entityMeta.getCascadeModels().isEmpty()) {
 			EntityMeta subTableMeta;
@@ -3472,12 +3562,13 @@ public class DialectUtils {
 						meter++;
 					}
 					// 单主键或多主键且数据库支持in 多字段
-					if (mapFieldSize == 1 || supportMultiFieldIn) {
+					if (cascadeParentSql == null && (mapFieldSize == 1 || supportMultiFieldIn)) {
 						deleteByIds(sqlToyContext, subTableMeta, cascadeModel.getFields(),
 								cascadeModel.getMappedFields(), conn, profile, autoCommit,
 								subTableMeta.getSchemaTable(null, null), entities);
 					} else {
-						Integer[] subTableFieldType = new Integer[mapFieldSize];
+						int parentParamSize = cascadeParentSql == null ? 0 : idsLength;
+						Integer[] subTableFieldType = new Integer[mapFieldSize + parentParamSize];
 						for (int i = 0, n = mapFieldSize; i < n; i++) {
 							subTableFieldType[i] = subTableMeta.getColumnJdbcType(cascadeModel.getMappedFields()[i]);
 						}
@@ -3494,6 +3585,19 @@ public class DialectUtils {
 									sqlToyResult, cascadeModel.getMappedType(), profile);
 							realSql = sqlToyResult.getSql();
 							realParams = CollectionUtil.arrayToList(sqlToyResult.getParamsValue());
+						}
+						if (cascadeParentSql != null) {
+							realSql += " and exists (" + cascadeParentSql + ")";
+							System.arraycopy(parameterTypes, 0, subTableFieldType, mapFieldSize, parentParamSize);
+							List<Object[]> guardedParams = new ArrayList<Object[]>(realParams.size());
+							for (int i = 0; i < realParams.size(); i++) {
+								Object[] childParams = realParams.get(i);
+								Object[] params = new Object[childParams.length + parentParamSize];
+								System.arraycopy(childParams, 0, params, 0, childParams.length);
+								System.arraycopy(idValues.get(i), 0, params, childParams.length, parentParamSize);
+								guardedParams.add(params);
+							}
+							realParams = guardedParams;
 						}
 						SqlExecuteStat.showSql("cascade delete sub table records", realSql, null);
 						SqlUtil.batchUpdateForPOJO(sqlToyContext.getTypeHandler(), realSql, realParams,
@@ -3526,6 +3630,35 @@ public class DialectUtils {
 		SqlExecuteStat.showSql("batch delete [" + realParams.size() + "] rows", realSql, null);
 		return SqlUtil.batchUpdateForPOJO(sqlToyContext.getTypeHandler(), realSql, realParams, parameterTypes,
 				batchSize, autoCommit, conn, profile);
+	}
+
+	// 子表删除在同一条 SQL 中检查父记录的租户范围，保持先子后父的外键删除顺序。
+	private static String cascadeDeleteParentSql(SqlToyContext sqlToyContext, EntityMeta entityMeta, String table,
+			OperateType operateType, Integer dbType) {
+		if (entityMeta.getCascadeModels().isEmpty() || entityMeta.getTenantField() == null
+				|| !sqlToyContext.hasSqlInterceptors()) {
+			return null;
+		}
+		String sql = ReservedWordsUtil.convertSql("select 1 from " + table + " " + entityMeta.getIdArgWhereSql(), dbType);
+		SqlToyConfig config = new SqlToyConfig(DataSourceUtils.getDialect(dbType));
+		config.setSql(sql);
+		config.setSqlType(SqlType.delete);
+		config.setParamsName(entityMeta.getIdArray());
+		SqlToyResult result = new SqlToyResult(sql, new Object[entityMeta.getIdArray().length]);
+		for (SqlInterceptor interceptor : sqlToyContext.getSqlInterceptors()) {
+			if (interceptor instanceof TenantFilterInterceptor) {
+				result = interceptor.decorate(sqlToyContext, config, operateType, result, entityMeta.getEntityClass(),
+						dbType);
+			}
+		}
+		if (sql.equals(result.getSql())) {
+			return null;
+		}
+		if (dbType == DBType.MYSQL || dbType == DBType.MYSQL57) {
+			// LIMIT 阻止派生表合并，兼容树结构在同一张表中检查父记录并删除子记录。
+			return "select 1 from (" + result.getSql() + " limit 1) sqltoy_cascade_parent";
+		}
+		return result.getSql();
 	}
 
 	/**

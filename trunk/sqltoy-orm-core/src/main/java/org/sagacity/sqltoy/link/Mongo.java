@@ -459,9 +459,11 @@ public class Mongo extends BaseLink {
 	private MongoQuery getMongoQuery() throws Exception {
 		if (this.mongoQuery == null) {
 			// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
-			mongoQuery = (MongoQuery) BeanUtil.loadClass(sqlToyContext.getMongoQueryClass(), null)
+			MongoQuery query = (MongoQuery) BeanUtil.loadClass(sqlToyContext.getMongoQueryClass(), null)
 					.getDeclaredConstructor().newInstance();
-			mongoQuery.initialize(sqlToyContext);
+			query.initialize(sqlToyContext);
+			// 初始化成功后再发布:失败时不残留半初始化查询对象,下一次调用可重试
+			this.mongoQuery = query;
 		}
 		return mongoQuery;
 	}

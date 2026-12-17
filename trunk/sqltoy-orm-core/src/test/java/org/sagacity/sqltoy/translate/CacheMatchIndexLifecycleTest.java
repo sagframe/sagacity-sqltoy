@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -15,10 +17,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.integration.AppContext;
 import org.sagacity.sqltoy.model.FIFOMap;
 import org.sagacity.sqltoy.model.inner.TranslateExtend;
+import org.sagacity.sqltoy.model.IgnoreKeyCaseMap;
+import org.sagacity.sqltoy.translate.cache.TranslateCacheManager;
 import org.sagacity.sqltoy.translate.cache.impl.FIFODynamicFetchCacheManager;
+import org.sagacity.sqltoy.translate.model.CheckerConfigModel;
 import org.sagacity.sqltoy.translate.model.DynamicCacheHolder;
 import org.sagacity.sqltoy.translate.model.TranslateConfigModel;
 
@@ -174,6 +180,71 @@ public class CacheMatchIndexLifecycleTest {
 		});
 	}
 
+	@Test
+	public void dynamicGroupedClearWithNullTypeClearsAllGroups() throws Exception {
+		TranslateManager tm = new TranslateManager();
+		manager = new FIFODynamicFetchCacheManager();
+		manager.setTranslateManager(tm);
+		SqlToyContext context = new SqlToyContext();
+		context.setDynamicFecthCacheManager(manager);
+		TranslateConfigModel model = fifoModel("life_group_clear", 10);
+		model.setDynamicCache(true);
+		IgnoreKeyCaseMap<String, TranslateConfigModel> models = new IgnoreKeyCaseMap<>();
+		models.put("life_group_clear", model);
+		setManagerField(tm, "translateMap", models);
+		setManagerField(tm, "sqlToyContext", context);
+		setManagerField(tm, "translateCacheManager", new NoopCacheManager());
+		@SuppressWarnings("unchecked")
+		HashMap<String, Object[]> groupA = (HashMap<String, Object[]>) manager.getDynamicCache(model, "A");
+		@SuppressWarnings("unchecked")
+		HashMap<String, Object[]> groupB = (HashMap<String, Object[]>) manager.getDynamicCache(model, "B");
+		groupA.put("k1", new Object[] { "k1", "A" });
+		groupB.put("k2", new Object[] { "k2", "B" });
+		tm.clear("life_group_clear", null);
+		@SuppressWarnings("unchecked")
+		HashMap<String, Object[]> reopenedA = (HashMap<String, Object[]>) manager.getDynamicCache(model, "A");
+		@SuppressWarnings("unchecked")
+		HashMap<String, Object[]> reopenedB = (HashMap<String, Object[]>) manager.getDynamicCache(model, "B");
+		assertTrue(reopenedA.isEmpty(), "cacheType=null 清理动态缓存时应清掉所有分组");
+		assertTrue(reopenedB.isEmpty(), "cacheType=null 清理动态缓存时应清掉所有分组");
+	}
+
+	@Test
+	public void removeCacheClearsDynamicDataAndSkipsGlobalChecker() throws Exception {
+		TranslateManager tm = new TranslateManager();
+		manager = new FIFODynamicFetchCacheManager();
+		manager.setTranslateManager(tm);
+		SqlToyContext context = new SqlToyContext();
+		context.setDynamicFecthCacheManager(manager);
+		TranslateConfigModel model = fifoModel("life_remove", 10);
+		model.setDynamicCache(true);
+		IgnoreKeyCaseMap<String, TranslateConfigModel> models = new IgnoreKeyCaseMap<>();
+		models.put("life_remove", model);
+		setManagerField(tm, "translateMap", models);
+		setManagerField(tm, "sqlToyContext", context);
+		setManagerField(tm, "translateCacheManager", new NoopCacheManager());
+		CheckerConfigModel globalChecker = new CheckerConfigModel();
+		globalChecker.setId("global-checker");
+		globalChecker.setType("service");
+		globalChecker.setService("svc");
+		globalChecker.setMethod("check");
+		globalChecker.setIncrement(false);
+		setManagerField(tm, "updateCheckers", new CopyOnWriteArrayList<>(List.of(globalChecker)));
+		@SuppressWarnings("unchecked")
+		HashMap<String, Object[]> cache = (HashMap<String, Object[]>) manager.getDynamicCache(model, "A");
+		cache.put("k1", new Object[] { "k1", "A" });
+		java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean(false);
+		try {
+			tm.removeCache("life_remove");
+		} catch (Exception e) {
+			failed.set(true);
+		}
+		assertTrue(!failed.get(), "removeCache 不应因全局 checker cache 为 null 抛 NPE");
+		@SuppressWarnings("unchecked")
+		HashMap<String, Object[]> reopened = (HashMap<String, Object[]>) manager.getDynamicCache(model, "A");
+		assertTrue(reopened.isEmpty(), "removeCache 应清理动态缓存数据");
+	}
+
 	/** 淘汰回调抛异常不得打断 put:回调内会执行失效动作(可能触发用户租户解析) */
 	@Test
 	public void fifoEvictListenerFailureDoesNotBreakPut() {
@@ -218,5 +289,41 @@ public class CacheMatchIndexLifecycleTest {
 		Method method = FIFODynamicFetchCacheManager.class.getDeclaredMethod("checkAndRemoveTimeoutData");
 		method.setAccessible(true);
 		method.invoke(mgr);
+	}
+
+	private static void setManagerField(TranslateManager tm, String name, Object value) throws Exception {
+		Field field = TranslateManager.class.getDeclaredField(name);
+		field.setAccessible(true);
+		field.set(tm, value);
+	}
+
+	private static class NoopCacheManager extends TranslateCacheManager {
+		@Override
+		public boolean hasCache(String cacheName) {
+			return false;
+		}
+
+		@Override
+		public HashMap<String, Object[]> getCache(String cacheName, String cacheType) {
+			return null;
+		}
+
+		@Override
+		public void put(TranslateConfigModel cacheConfig, String cacheName, String cacheKey,
+				HashMap<String, Object[]> cacheValue) {
+		}
+
+		@Override
+		public void clear(String cacheName, String cacheType) {
+		}
+
+		@Override
+		public boolean init() {
+			return true;
+		}
+
+		@Override
+		public void destroy() {
+		}
 	}
 }

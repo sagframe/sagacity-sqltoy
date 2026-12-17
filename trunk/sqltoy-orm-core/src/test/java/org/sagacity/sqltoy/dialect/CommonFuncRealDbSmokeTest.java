@@ -39,7 +39,7 @@ public class CommonFuncRealDbSmokeTest {
 			{ "opengauss", "org.opengauss.Driver", "jdbc:opengauss://localhost:5432/postgres", "gaussdb",
 					"Sqltoy@2026", "opengauss" },
 			{ "kingbase", "com.kingbase8.Driver", "jdbc:kingbase8://[::1]:54321/kingbase", "system",
-					"12345678ab", "kingbase" },
+					"Sqltoy@2026", "kingbase" },
 			{ "mysql", "com.mysql.cj.jdbc.Driver",
 					"jdbc:mysql://localhost:3307/sqltoy?useSSL=false&allowPublicKeyRetrieval=true", "root",
 					"Sqltoy@2026", "mysql" },
@@ -51,12 +51,12 @@ public class CommonFuncRealDbSmokeTest {
 			{ "dm", "dm.jdbc.driver.DmDriver", "jdbc:dm://localhost:5236?schema=SYSDBA", "SYSDBA", "Sqltoy@2026",
 					"dm" },
 			{ "hana", "com.sap.db.jdbc.Driver", "jdbc:sap://localhost:39041/?databaseName=HXE", "SYSTEM",
-					"Sqltoy2026", "hana" },
+					"Sqltoy@2026", "hana" },
 			{ "clickhouse", "com.clickhouse.jdbc.ClickHouseDriver",
 					"jdbc:clickhouse://localhost:8123/default?user=sqltoy&password=Sqltoy@2026", null, null,
 					"clickhouse" },
 			{ "oceanbase", "com.oceanbase.jdbc.Driver", "jdbc:oceanbase://localhost:2881/test", "root@test",
-					"Sqltoy2026", "mysql" },
+					"Sqltoy@2026", "mysql" },
 			// update 2026-10-11 补齐docker全部关系型库(连接信息对齐sqltoy-verify)
 			{ "vastbase", "cn.com.vastbase.Driver", "jdbc:vastbase://localhost:5436/postgres", "sqltoy",
 					"Sqltoy@2026", "vastbase" },
@@ -320,20 +320,46 @@ public class CommonFuncRealDbSmokeTest {
 				}
 			}
 		}
-		// pg16真库:uuid_generate_v4源归一gen_random_uuid()真执行;
-		// uuidv7/uuidv4/uuid_generate_v7为pg18/扩展形态,pg16透传后真库确报不存在(响亮自证)
+		// PostgreSQL真库:根据当前连接 majorVersion 判断原生 uuidv7/uuidv4 的可执行预期;
+		// uuid_generate_v7 仍取决于 uuid-ossp 扩展是否安装,按实际函数是否存在判断
 		try (Connection conn = DriverManager.getConnection(
 				"jdbc:postgresql://localhost:5433/postgres", "postgres", "Sqltoy@2026")) {
 			String v4 = execOne(conn, c("select uuid_generate_v4()", "postgresql")).toString();
 			org.junit.jupiter.api.Assertions.assertTrue(v4.length() == 36 && v4.charAt(8) == '-',
 					"pg的uuid_generate_v4应归一gen_random_uuid执行: " + v4);
-			String[] loud = { "uuidv7", "uuidv4", "uuid_generate_v7" };
-			for (String f : loud) {
+			int majorVersion = conn.getMetaData().getDatabaseMajorVersion();
+			for (String f : new String[] { "uuidv7", "uuidv4" }) {
 				String sql = c("select " + f + "()", "postgresql");
 				try (PreparedStatement pst = conn.prepareStatement(sql); ResultSet rs = pst.executeQuery()) {
-					failures.add("pg16 " + f + " 应响亮失败但可执行: " + sql);
+					rs.next();
+					String actual = String.valueOf(rs.getObject(1));
+					if (majorVersion < 18 || actual.length() != 36 || actual.charAt(8) != '-') {
+						failures.add("pg" + majorVersion + " " + f + " 执行结果不符合预期: " + actual + " sql=" + sql);
+					}
 				} catch (Exception e) {
-					// 期望路径:pg16无该函数/扩展,真库报错即透传设计的响亮自证
+					// PG18+ 应原生支持 uuidv7/uuidv4;旧版本透传报错仍符合既有设计
+					if (majorVersion >= 18) {
+						failures.add("pg" + majorVersion + " " + f + " 应可执行但报错: " + e + " sql=" + sql);
+					}
+				}
+			}
+			boolean hasV7Extension;
+			try (PreparedStatement pst = conn
+					.prepareStatement("select count(*) from pg_proc where proname='uuid_generate_v7'");
+					ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				hasV7Extension = rs.getInt(1) > 0;
+			}
+			String v7ExtSql = c("select uuid_generate_v7()", "postgresql");
+			try (PreparedStatement pst = conn.prepareStatement(v7ExtSql); ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				String actual = String.valueOf(rs.getObject(1));
+				if (!hasV7Extension || actual.length() != 36 || actual.charAt(8) != '-') {
+					failures.add("pg uuid_generate_v7 执行结果不符合预期: " + actual + " sql=" + v7ExtSql);
+				}
+			} catch (Exception e) {
+				if (hasV7Extension) {
+					failures.add("pg uuid_generate_v7 扩展函数存在但执行失败: " + e + " sql=" + v7ExtSql);
 				}
 			}
 		}

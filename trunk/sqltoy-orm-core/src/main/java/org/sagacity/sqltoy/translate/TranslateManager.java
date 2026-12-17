@@ -236,8 +236,10 @@ public class TranslateManager {
 					}
 					if (cache != null) {
 						// update 2022-1-4 增加缓存使用时cache-index 合法性校验
-						if (cache.size() > 0) {
-							cacheEltLength = cache.values().iterator().next().length;
+						synchronized (cache) {
+							cacheEltLength = cache.isEmpty() ? -1 : cache.values().iterator().next().length;
+						}
+						if (cacheEltLength >= 0) {
 							if (extend.index >= cacheEltLength) {
 								throw new IllegalArgumentException("cache value array index out of bounds:cacheName:"
 										+ extend.cache + ", column:" + extend.column + ",cache-indexs:(" + extend.index
@@ -355,11 +357,18 @@ public class TranslateManager {
 	}
 
 	/**
-	 * 提供对外的访问(如要做增量更新可以对这里的数据进行修改即可达到缓存的更新作用)
+	 * 提供对外的只读访问(如页面下拉框、checkbox、suggest 组件等取数)。
+	 * <p>
+	 * <b>返回的是缓存 live map,严禁调用方原地修改(put/remove/clear/改值)</b>:原地修改不会触发
+	 * cache-arg 倒排索引({@link CacheMatchIndex})失效,会导致索引永久陈旧、等值匹配漏配,
+	 * 残留参数经 like 兜底甚至放宽查询范围(数据权限风险)。
+	 * 更新缓存请改用 {@link #putCacheData(String, String, HashMap)}(静态缓存整体替换,动态缓存按key合并,
+	 * 均同步失效索引),或 {@link #clear(String, String)} 后重新拉取。
+	 * </p>
 	 * 
 	 * @param cacheName
 	 * @param cacheType (一般为null,不为空时一般用于数据字典等同于dictType)
-	 * @return
+	 * @return 缓存数据 live map,仅供只读使用,不得原地修改
 	 */
 	public HashMap<String, Object[]> getCacheData(String cacheName, String cacheType) {
 		TranslateConfigModel cacheModel = translateMap.get(cacheName);
@@ -382,7 +391,12 @@ public class TranslateManager {
 	}
 
 	/**
-	 * 更新单个缓存的整体数据
+	 * 更新单个缓存数据并同步失效 cache-arg 倒排索引。
+	 * <p>
+	 * 静态缓存({@code dynamicCache=false})按整份 cacheValue 替换原有数据;动态缓存
+	 * ({@code dynamicCache=true})按 key 执行 {@code putAll} 增量合并,未出现在 cacheValue 中的旧 key
+	 * 会保留。需要清空动态缓存请使用 {@link #clear(String, String)}。
+	 * </p>
 	 * 
 	 * @param cacheName
 	 * @param cacheType  (默认为null，针对诸如数据字典类型的，对应字典类型)
@@ -421,7 +435,9 @@ public class TranslateManager {
 			if (cacheModel != null) {
 				String realCacheType = TranslateUtils.getRealCacheType(sqlToyContext, cacheType);
 				if (cacheModel.isDynamicCache()) {
-					sqlToyContext.getDynamicFecthCacheManager().getDynamicCache(cacheModel, realCacheType).clear();
+					// 动态缓存与静态缓存同口径:cacheType 为 null 时清理该 cache 下全部类型,
+					// 否则 grouped 动态缓存只清掉 null 类型,其余分组数据残留。
+					sqlToyContext.getDynamicFecthCacheManager().clear(cacheModel.getCache(), realCacheType);
 				} else {
 					translateCacheManager.clear(cacheModel.getCache(), realCacheType);
 				}
@@ -474,7 +490,11 @@ public class TranslateManager {
 			return;
 		}
 		translateMap.remove(cacheName);
-		if (translateCacheManager != null) {
+		if (cacheModel.isDynamicCache()) {
+			if (sqlToyContext != null && sqlToyContext.getDynamicFecthCacheManager() != null) {
+				sqlToyContext.getDynamicFecthCacheManager().clear(cacheModel.getCache(), null);
+			}
+		} else if (translateCacheManager != null) {
 			// 清除缓存数据
 			translateCacheManager.clear(cacheModel.getCache(), null);
 		}
@@ -483,7 +503,7 @@ public class TranslateManager {
 		CheckerConfigModel checker;
 		for (int i = 0; i < updateCheckers.size(); i++) {
 			checker = updateCheckers.get(i);
-			if (checker.getCache().equalsIgnoreCase(cacheName)) {
+			if (checker.getCache() != null && checker.getCache().equalsIgnoreCase(cacheName)) {
 				updateCheckers.remove(i);
 				break;
 			}

@@ -80,6 +80,20 @@ public class ProcessSqlCacheEquivalenceTest {
 	}
 
 	@Test
+	public void indexedNamedParameterDoesNotEnterStructureCache() {
+		String sql = "select * from t where 1=1 #[and a=:ids[0]]";
+		String[] names = { "ids" };
+		ProcessSqlStructureCache.clear();
+		SqlToyResult withValue = SqlConfigParseUtils.processSql(sql, names,
+				new Object[] { java.util.Collections.singletonList("x") }, "mysql");
+		assertEquals(0, ProcessSqlStructureCache.size(), "带下标命名参数可能按基名取元素值,不得写入结构缓存");
+		SqlToyResult withNull = SqlConfigParseUtils.processSql(sql, names,
+				new Object[] { java.util.Collections.singletonList(null) }, "mysql");
+		assertEquals(0, ProcessSqlStructureCache.size());
+		assertNotEquals(withValue.getSql(), withNull.getSql(), "基名元素值不同必须得到不同结构");
+	}
+
+	@Test
 	public void isPredicateDoesNotEnterStructureCache() {
 		String sql = "select * from t where 1=1 #[and c is :c]";
 		ProcessSqlStructureCache.clear();

@@ -15,6 +15,7 @@ import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.model.KeyAndIndex;
 import org.sagacity.sqltoy.config.model.ShardingStrategyConfig;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.dialect.utils.DialectUtils;
 import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.model.DataAuthFilterConfig;
 import org.sagacity.sqltoy.model.IgnoreKeyCaseMap;
@@ -40,6 +41,13 @@ public class QueryExecutorBuilder {
 	 * 定义日志
 	 */
 	protected final static Logger logger = LoggerFactory.getLogger(QueryExecutorBuilder.class);
+
+	public static void checkCountSqlConflict(SqlToyConfig config, String countSql) {
+		if (StringUtil.isNotBlank(countSql) && StringUtil.isNotBlank(config.getCountSql(null))) {
+			throw new DataAccessException("SQL ID [" + config.getId()
+					+ "] already defines <count-sql>. Remove QueryExecutor.countSql() for this query.");
+		}
+	}
 
 	public static void initQueryExecutor(SqlToyContext sqlToyContext, QueryExecutorExtend extend,
 			SqlToyConfig sqlToyConfig, boolean wrapNamedArgs) {
@@ -428,16 +436,19 @@ public class QueryExecutorBuilder {
 				|| (queryExecutorExtend.paramsName != null && queryExecutorExtend.paramsName.length > 0)) {
 			return false;
 		}
-		// ?参数个数
-		int argCount = StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(sqlToyConfig.getSql()),
-				SqlConfigParseUtils.ARG_REGEX);
+		// XML 分页按源码中的 ? 校验参数个数，函数适配可能重复或调整占位符。
+		String sourceSql = wrapNamedArgs ? sqlToyConfig.getPagingSourceSql() : null;
+		String positionalSql = sourceSql == null ? sqlToyConfig.getSql() : sourceSql;
+		int argCount = sourceSql == null
+				? StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(positionalSql), SqlConfigParseUtils.ARG_REGEX)
+				: DialectUtils.namePagingParams(sourceSql).getParamCnt();
 		// 存在?传参
 		if (argCount > 0) {
 			// 验证传参数量合法性
 			int valuesSize = (queryExecutorExtend.paramsValue == null) ? 0 : queryExecutorExtend.paramsValue.length;
 			// update 2022-7-18 增强单参且为in (?) 模式传参兼容性处理
 			if (argCount == 1 && valuesSize > 1
-					&& StringUtil.matches(sqlToyConfig.getSql(), SqlConfigParseUtils.IN_PATTERN)) {
+					&& StringUtil.matches(positionalSql, SqlConfigParseUtils.IN_PATTERN)) {
 				queryExecutorExtend.paramsValue = new Object[] { queryExecutorExtend.paramsValue };
 				valuesSize = 1;
 			}

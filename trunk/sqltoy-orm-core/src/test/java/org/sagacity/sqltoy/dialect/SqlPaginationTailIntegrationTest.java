@@ -4,11 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
+import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.config.model.SqlType;
+import org.sagacity.sqltoy.dao.impl.DefaultLazyDaoImpl;
 import org.sagacity.sqltoy.dialect.utils.DialectUtils;
+import org.sagacity.sqltoy.integration.impl.SimpleConnectionFactory;
+import org.sagacity.sqltoy.model.Page;
+import org.sagacity.sqltoy.model.QueryExecutor;
+import org.sagacity.sqltoy.model.QueryResult;
 import org.sagacity.sqltoy.utils.SqlUtil;
 import org.sagacity.sqltoy.utils.SqlUtilsExt;
 
@@ -128,5 +137,45 @@ public class SqlPaginationTailIntegrationTest {
 	public void unclosedBlockCommentIsNotSilentlyFixed() {
 		String sql = "select 1 /* unclosed";
 		assertEquals(" ", SqlUtil.sqlTailSeparator(sql), "非法sql不注入闭合标记: " + sql);
+	}
+	@Test
+	public void dynamicOrderCommaChangesPaginationOnlyWhenSegmentIsIncluded() {
+		String sql = "select id from (select 1 as id, 0 as is_urgent, 30 as create_time "
+				+ "union all select 2, 1, 10 union all select 3, 1, 20) as base "
+				+ "order by #[@blank(:palletStatus) base.is_urgent desc,] base.create_time desc";
+		DefaultLazyDaoImpl dao = newH2Dao();
+		QueryResult present = dao.findPageByQuery(new Page<>(1, 1),
+				new QueryExecutor(sql, new String[] { "palletStatus" }, new Object[] { "OPEN" }).resultType(Integer.class));
+		assertEquals(3L, present.getRecordCount());
+		assertEquals(List.of(3), present.getRows());
+		QueryResult missing = dao.findPageByQuery(new Page<>(1, 1),
+				new QueryExecutor(sql, new String[] { "palletStatus" }, new Object[] { null }).resultType(Integer.class));
+		assertEquals(3L, missing.getRecordCount());
+		assertEquals(List.of(1), missing.getRows());
+	}
+
+	@Test
+	public void quotedLoopParameterAndTailCommentKeepPageOffset() {
+		String sql = "select base.id from (select 1 as id union all select 2 union all select 3) as base where 1=1 "
+				+ "#[@if(size(:ids)>0) and (@loop(:ids, \" cast(':ids[i]' as integer)=base.id \", \" or \"))] "
+				+ "order by base.id -- 目的港ID";
+		QueryExecutor query = new QueryExecutor(sql, new String[] { "ids" }, new Object[] { new Integer[] { 1, 3 } })
+				.resultType(Integer.class);
+		QueryResult page = newH2Dao().findPageByQuery(new Page<>(1, 2), query);
+		assertEquals(2L, page.getRecordCount());
+		assertEquals(List.of(3), page.getRows());
+	}
+
+	private static DefaultLazyDaoImpl newH2Dao() {
+		JdbcDataSource dataSource = new JdbcDataSource();
+		dataSource.setURL("jdbc:h2:mem:sqlCommentPage");
+		dataSource.setUser("sa");
+		SqlToyContext context = new SqlToyContext();
+		context.setDialect("h2");
+		context.setConnectionFactory(new SimpleConnectionFactory());
+		DefaultLazyDaoImpl dao = new DefaultLazyDaoImpl();
+		dao.setSqlToyContext(context);
+		dao.setDataSource(dataSource);
+		return dao;
 	}
 }

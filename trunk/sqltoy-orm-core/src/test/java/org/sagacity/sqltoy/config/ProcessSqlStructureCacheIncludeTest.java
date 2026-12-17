@@ -319,12 +319,13 @@ public class ProcessSqlStructureCacheIncludeTest {
 	}
 
 	@Test
-	public void destroyClearsStructureCache() {
+	public void destroyKeepsSharedStructureCache() {
 		String sql = "select * from t where 1=1 #[and a=:a]";
 		SqlConfigParseUtils.processSql(sql, new String[] { "a" }, new Object[] { "A" }, "mysql");
 		assertTrue(ProcessSqlStructureCache.size() > 0);
 		context.destroy();
-		assertEquals(0, ProcessSqlStructureCache.size(), "SqlToyContext.destroy() 必须清空结构缓存");
+		assertTrue(ProcessSqlStructureCache.size() > 0,
+				"SqlToyContext.destroy() 不应清空其它context仍可复用的JVM级共享结构缓存");
 		context = null;
 	}
 

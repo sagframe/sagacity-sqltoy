@@ -147,10 +147,12 @@ public class CrossDbAdapter {
 				if (StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN)) {
 					SqlToyConfig countSqlConfig = sqlToyContext.getSqlToyConfig(countSql, SqlType.search, dialect,
 							QueryExecutorBuilder.getParamValues(queryExecutor));
-					sqlToyConfig.setCountSql(countSqlConfig.getSql());
+					// 保留展开后的count源码(含原始?),供分页命名/跨方言重解析;直接存产物会丢失sourceCountSql
+					String countSource = countSqlConfig.getSourceSql() != null ? countSqlConfig.getSourceSql()
+							: countSqlConfig.getSql();
+					SqlConfigParseUtils.configureCountSql(sqlToyConfig, countSource, dialect);
 				} else {
-					// update 2026-12-09 自定义countSql未经配置解析:先按方言清理注释
-					sqlToyConfig.setCountSql(SqlConfigParseUtils.clearCountSql(countSql, dialect));
+					SqlConfigParseUtils.configureCountSql(sqlToyConfig, countSql, dialect);
 				}
 			}
 			try {

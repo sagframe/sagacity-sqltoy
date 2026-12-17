@@ -317,8 +317,8 @@ public class SqlScriptLoader {
 			}
 			// 存在@include("sqlId") 重新组织sql
 			if (result != null && result.isHasIncludeSql()) {
-				// 替换include的实际sql
-				String sql = result.getSql();
+				// 替换include的实际sql:取转换前源码(转换产物不可逆,二次适配会错)
+				String sql = result.getSourceSql() == null ? result.getSql() : result.getSourceSql();
 				boolean isParamInclude = StringUtil.matches(sql, SqlToyConstants.INCLUDE_PARAM_PATTERN);
 				// 复制一份，避免直接修改sql缓存中的模型
 				// @include(:param)模式sql随参数变化必须每次clone;@include(sqlId)仅当被include的sqlId
@@ -327,11 +327,15 @@ public class SqlScriptLoader {
 				String originalDialect = result.getDialect();
 				result = result.clone();
 				result.clearDialectSql();
-				String countSql = result.getCountSql(null);
+				String countSqlSource = result.getSourceCountSql() == null ? result.getCountSql(null)
+						: result.getSourceCountSql();
+				String countSql = SqlConfigParseUtils.clearCountSql(countSqlSource, originalDialect);
+				boolean hasCountInclude = countSql != null && StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN);
 				// update 2024-09-19 @fast(@include(「sqlId」)) 场景:result.getSql()
 				// 已经剔除了@fast,导致再次解析时无法判断是@fast语句,需拼接上@fast还原原本的sql
 				// (SqlToyConfig.setSql(fastPreSql.concat(「(」).concat(fastSql).concat(「)」).concat(fastTailSql))已剔除@fast)
-				if (result.isHasFast()) {
+				// 有源码时直接用源码(含@fast与@include原貌),无需拼接还原
+				if (result.isHasFast() && result.getSourceSql() == null) {
 					sql = result.getFastPreSql(null).concat(" @fast(").concat(result.getFastSql(null)).concat(") ")
 							.concat(result.getFastTailSql(null));
 				}
@@ -354,18 +358,18 @@ public class SqlScriptLoader {
 				result.setFastTailSql(tmpConfig.getFastTailSql(null));
 				result.setFastWithSql(tmpConfig.getFastWithSql(null));
 				result.setSql(tmpConfig.getSql());
+				result.setSourceSql(tmpConfig.getSourceSql());
 				result.setParamsName(tmpConfig.getParamsName());
-				if (countSql != null && StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN)) {
+				if (hasCountInclude) {
+					isParamInclude |= StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PARAM_PATTERN);
 					Include.beginDialectSensitiveTracking();
 					try {
 						countSql = MacroUtils.replaceMacros(countSql, (Map) sqlCache, paramValues, false, macros,
 								dialect);
 					} finally {
-						includeDialectSensitive = includeDialectSensitive
-								|| Include.endDialectSensitiveTracking();
+						includeDialectSensitive |= Include.endDialectSensitiveTracking();
 					}
-					// countSql同样保持通用形态,查询时通过getCountSql(dialect)按方言惰性转换并缓存
-					result.setCountSql(countSql);
+					SqlConfigParseUtils.configureCountSql(result, countSql, originalDialect);
 				}
 				// 2023-8-19 增加了@include(:scriptName) 模式，每次都是动态的
 				// 完全是@include(sqlId)模式且 include 不存在方言变体时，下次无需再进行sql拼装，提升性能
@@ -376,10 +380,9 @@ public class SqlScriptLoader {
 				}
 			}
 		} else {
-			// blankToNull参与缓存key:blank过滤器固化在缓存实例上,相同sql不同blankToNull需独立的缓存条目
-			// (true保持原有key,search查询默认即true避免主路径变化;false尾部加\u0000标记,
-			// 该字符不会出现在正常sql文本中,防止与某条真实sql的key尾部字符碰撞导致两种条目互串)
-			String codeSqlKey = blankToNull ? sqlKey : sqlKey.concat(String.valueOf((char) 0));
+			// 解析结果包含目标方言、快分页结构和空白参数过滤器,三者均参与缓存key
+			// (原key缺方言:同一代码SQL先按sqlite解析后,postgresql请求命中sqlite产物,跨方言复用错配)
+			String codeSqlKey = realDialect + (char) 0 + sqlType + (char) 0 + (blankToNull ? "1" : "0") + sqlKey;
 			result = codeSqlCache.get(codeSqlKey);
 			if (result == null) {
 				boolean hasInclude = StringUtil.matches(sqlKey, SqlToyConstants.INCLUDE_PATTERN);

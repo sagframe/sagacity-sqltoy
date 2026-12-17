@@ -4,7 +4,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>6.0.18</version>
+	<version>6.0.20</version>
 	<name>sagacity-sqltoy-spring-starter</name>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
 	<description>sqltoy springboot starter</description>
@@ -14,7 +14,7 @@
 		<spring-boot.version>4.2.0</spring-boot.version>
 		<!-- 测试:与Spring Boot BOM中的spring-data-redis版本保持一致 -->
 		<spring-data-keyvalue.version>4.2.0</spring-data-keyvalue.version>
-		<mongo.version>5.15.0</mongo.version>
+		<mongo.version>5.17.0</mongo.version>
 		<caffeine.version>3.3.1</caffeine.version>
 		<byte-buddy.version>1.18.17</byte-buddy.version>
 		<!-- 测试:EXT_TYPE_DRIVER_CLASSES 条件登记覆盖用的 JDBC 驱动,版本与 core 保持一致 -->
@@ -56,6 +56,25 @@
 				<version>${spring-boot.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<!-- update 2026-12-14 mongo 驱动须整套同版本:spring-boot-dependencies 托管的 driver-core/bson/
+			     bson-record-codec(4.2.0 为 5.13.0)会覆盖显式声明的 driver-sync 的传递版本,混版运行期即报
+			     NoClassDefFoundError(com.mongodb.internal.observability.micrometer.SpanScope 为 5.17.0 新增类);
+			     本 POM 声明优先于导入 BOM,使传递依赖与 ${mongo.version} 对齐 -->
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>mongodb-driver-core</artifactId>
+				<version>${mongo.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>bson</artifactId>
+				<version>${mongo.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>bson-record-codec</artifactId>
+				<version>${mongo.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
@@ -211,7 +230,7 @@
 		<dependency>
 			<groupId>com.github.fppt</groupId>
 			<artifactId>jedis-mock</artifactId>
-			<version>1.1.21</version>
+			<version>1.1.22</version>
 			<scope>test</scope>
 		</dependency>
 		<!-- spring-data-redis 在本模块以 provided+排除传递依赖引入,测试时补回RedisTemplate初始化所需的keyvalue -->

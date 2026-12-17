@@ -1,5 +1,6 @@
 package org.sagacity.sqltoy.translate;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -114,7 +115,11 @@ public final class CacheArgExactMatcher {
 		// 降级:按 map 迭代序直接扫描(候选过密/索引构建被并发修改打断),与旧实现同一算法。
 		// 注意:此处直接迭代调用方 HashMap,持续并发结构性修改仍会抛 CME(与旧实现一致),
 		// 不吞掉——失败方向安全(调用方 fail-fast 报错/tighten 收紧),吞掉才会静默产出错值
-		for (Object[] row : cacheDataMap.values()) {
+		List<Object[]> rows;
+		synchronized (cacheDataMap) {
+			rows = new ArrayList<Object[]>(cacheDataMap.values());
+		}
+		for (Object[] row : rows) {
 			if (matched >= maxLimit || matchLowAry.isEmpty()) {
 				break;
 			}
@@ -161,9 +166,12 @@ public final class CacheArgExactMatcher {
 			}
 			for (String mapKey : keys) {
 				Integer order = index.orderOf(mapKey);
-				if (order != null) {
-					orderedCandidates.put(order, mapKey);
+				if (order == null) {
+					// key 在 keyOrder 快照之后才写入(写路径失效索引前的竞态):
+					// 放弃候选集合并按 live map 扫描,避免新 key 在当前查询中漏配。
+					return null;
 				}
+				orderedCandidates.put(order, mapKey);
 			}
 		}
 		return orderedCandidates;

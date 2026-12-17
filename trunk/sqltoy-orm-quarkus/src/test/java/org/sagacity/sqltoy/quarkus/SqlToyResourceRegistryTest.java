@@ -230,6 +230,52 @@ public class SqlToyResourceRegistryTest {
 	}
 
 	@Test
+	public void startupObserverPreservesResourcesRegisteredAfterProducerInitialization() {
+		SqlToyContextProducer producer = new SqlToyContextProducer();
+		producer.openResources();
+		AtomicInteger closes = new AtomicInteger();
+		SqlToyResourceRegistry.register(closes::incrementAndGet);
+		SqlToyLifecycleObserver observer = new SqlToyLifecycleObserver();
+		observer.contextProducer = producer;
+		observer.onStartup(null);
+		producer.openResources();
+		assertEquals(0, closes.get());
+		observer.onShutdown(null);
+		assertEquals(1, closes.get());
+	}
+
+	@Test
+	public void observerOpensRegistryWhenDefaultContextProducerIsOverridden() {
+		SqlToyResourceRegistry.closeAllAndSeal();
+		SqlToyLifecycleObserver observer = new SqlToyLifecycleObserver();
+		observer.contextProducer = new SqlToyContextProducer();
+		observer.onStartup(null);
+		AtomicBoolean closed = new AtomicBoolean();
+		SqlToyResourceRegistry.register(() -> closed.set(true));
+		assertFalse(closed.get());
+		observer.onShutdown(null);
+		assertTrue(closed.get());
+	}
+
+	@Test
+	public void newProducerInitializesTheNextApplicationLifecycle() {
+		SqlToyContextProducer first = new SqlToyContextProducer();
+		first.openResources();
+		AtomicInteger firstCloses = new AtomicInteger();
+		SqlToyResourceRegistry.register(firstCloses::incrementAndGet);
+		SqlToyResourceRegistry.closeAllAndSeal();
+		SqlToyContextProducer second = new SqlToyContextProducer();
+		second.openResources();
+		AtomicInteger secondCloses = new AtomicInteger();
+		SqlToyResourceRegistry.register(secondCloses::incrementAndGet);
+		second.openResources();
+		assertEquals(1, firstCloses.get());
+		assertEquals(0, secondCloses.get());
+		SqlToyResourceRegistry.closeAllAndSeal();
+		assertEquals(1, secondCloses.get());
+	}
+
+	@Test
 	public void nullRegistrationIsIgnored() {
 		assertDoesNotThrow(() -> SqlToyResourceRegistry.register(null));
 		assertDoesNotThrow(SqlToyResourceRegistry::closeAll);

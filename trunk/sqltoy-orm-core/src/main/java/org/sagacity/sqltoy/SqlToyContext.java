@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
 import javax.sql.DataSource;
 
 import org.sagacity.sqltoy.config.EntityManager;
-import org.sagacity.sqltoy.config.ProcessSqlStructureCache;
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.SqlScriptLoader;
 import org.sagacity.sqltoy.config.model.ElasticEndpoint;
@@ -630,9 +629,16 @@ public class SqlToyContext {
 		try {
 			doInitialize();
 		} catch (Exception e) {
-			// 初始化失败:不仅释放首占权,还须还原已写入的静态投影——否则注入正则/函数转换等
-			// 脏值残留,后续空 context 无法纠正(与 destroy 持有者释放同口径)
-			releaseOwnedStaticState();
+			// 初始化失败:清理已启动的 script/translate watcher、缓存管理器等实例资源,
+			// 并释放首占权/还原静态投影;否则失败启动会遗留守护线程和半初始化资源,
+			// 且后续空 context 无法纠正脏值(与 destroy 持有者释放同口径)。
+			// destroy 内部已按资源隔离异常并在 finally 中释放静态首占,不能让它覆盖原始初始化异常。
+			try {
+				destroy();
+			} catch (Exception cleanupEx) {
+				logger.warn("failed to cleanup resources after sqltoy context initialize failure: {}",
+						cleanupEx.getMessage(), cleanupEx);
+			}
 			throw e;
 		}
 	}
@@ -1058,8 +1064,13 @@ public class SqlToyContext {
 				sqlKey = "select * ".concat(sqlKey);
 			}
 		}
-		return scriptLoader.getSqlConfig(sqlKey, sqlType, dialect, QueryExecutorBuilder.getParamValues(queryExecutor),
-				queryExecutor.getInnerModel().blankToNull);
+		SqlToyConfig config = scriptLoader.getSqlConfig(sqlKey, sqlType, dialect,
+				QueryExecutorBuilder.getParamValues(queryExecutor), extend.blankToNull);
+		if (config != null && StringUtil.isNotBlank(extend.countSql)) {
+			QueryExecutorBuilder.checkCountSqlConflict(config, extend.countSql);
+			return config.clone();
+		}
+		return config;
 	}
 
 	/**
@@ -1574,8 +1585,8 @@ public class SqlToyContext {
 			// 清理失败仅记录,不能中断其余资源的销毁
 			logger.error("exception occurred during sqltoy context resource destroy!", e);
 		} finally {
-			// processSql 结构缓存为 JVM 静态表;销毁时清空,避免热更新/多 context 残留旧 SQL 键
-			ProcessSqlStructureCache.clear();
+			// processSql 结构缓存为带容量上限的JVM级静态表,键含完整SQL/方言/转义口径,与context实例无关;
+			// 不能因单个context销毁清空其它context仍可复用的缓存条目,由全局容量策略自然淘汰
 			// 无论实例资源清理是否异常,持有者都必须释放 JVM 静态首占,避免锁死后续上下文
 			releaseOwnedStaticState();
 		}

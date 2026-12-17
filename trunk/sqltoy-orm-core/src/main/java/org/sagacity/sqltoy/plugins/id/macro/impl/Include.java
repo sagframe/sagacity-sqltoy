@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.id.macro.impl;
 import java.util.Map;
 
 import org.sagacity.sqltoy.SqlToyConstants;
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.plugins.id.macro.AbstractMacro;
 import org.sagacity.sqltoy.utils.BeanUtil;
@@ -83,7 +84,11 @@ public class Include extends AbstractMacro {
 		if (StringUtil.matches(sqlToyConfig.getSql(), SqlToyConstants.INCLUDE_PATTERN)) {
 			return "(not support @include(sqlId) multinest!)";
 		}
-		return sqlToyConfig.getSql();
+		String sourceSql = sqlToyConfig.getSourceSql();
+		if (sourceSql == null) {
+			return sqlToyConfig.getSql();
+		}
+		return sqlToyConfig.isHasFast() ? SqlConfigParseUtils.unwrapFastSql(sourceSql) : sourceSql;
 	}
 
 	/**

@@ -9,8 +9,7 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 /**
  * @project sagacity-sqltoy
  * @description unix_timestamp([date])的跨库适配(2026-11-10 补齐,update 2026-11-11
- *              时区一致性):MySQL系/DM原生
- *              (dm8自带且会话时区感知正确);PG系extract(epoch)(按会话时区);sqlserver
+ *              时区一致性):MySQL系原生，DM按会话时区转UTC后计算天差和日内秒，PG系extract(epoch)(按会话时区);sqlserver
  *              datediff(second)-会话时区偏移; DB2 days+midnight_seconds-CURRENT
  *              TIMEZONE偏移(hhmmss换算秒);H2显式转timestamptz
  *              (按会话时区及入参日期应用DST);Oracle用sys_extract_utc(
@@ -38,15 +37,29 @@ public class UnixTimestamp extends IFunction {
 	public String wrap(int dialect, String functionName, boolean hasArgs, String... args) {
 		// 无参:当前时间戳;有参:取首参(ts表达式)
 		boolean hasTs = args != null && args.length > 0 && !args[0].trim().isEmpty();
-		// MySQL系/DM原生
-		// update 2026-11-11 DM归原生透传:dm8自带unix_timestamp且语义与MySQL一致(真库实测
-		// unix_timestamp('2026-11-11 10:00:00')=1794362400,即+08墙钟的绝对epoch;无参取当前时刻),
-		// 此前"dm墙钟差偏8小时"的实测是组合公式的问题,原生函数本身时区感知正确
+		// MySQL系原生
+		// update 2026-12-10 DM移出自带unix_timestamp的版本(部分8.1.3.x缺失,真库实测报无效函数名),
+		// 统一走下方DM转换表达式:仅用各版本共有的from_tz/sys_extract_utc/datepart,语义与原生一致
+		// (会话时区墙钟→绝对epoch),跨版本安全
 		// update 2026-11-12 OB移出:框架约定dialect=oceanbase即Oracle模式租户(与DateDiff/GroupConcat
 		// 一致),MySQL模式应配dialect=mysql;OB Oracle模式无unix_timestamp,走下方Oracle系转换
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
-				|| dialect == DBType.STARROCKS || dialect == DBType.DM) {
+				|| dialect == DBType.STARROCKS) {
 			return super.IGNORE;
+		}
+		if (dialect == DBType.DM) {
+			// DM8 的 datediff(second) 在 2038 年溢出，拆为 bigint 天差和日内秒。
+			if (hasTs) {
+				String wallClock = "cast(" + args[0].trim() + " as timestamp)";
+				// 位置参数只绑定一次，列和表达式内联以支持 GROUP BY。
+				if (hasPositionalArg(dialect, args[0])) {
+					return "(select " + dmEpoch("v") + " from (select " + wallClock + " as v from dual) sag_unixepoch)";
+				}
+				return dmEpoch(wallClock);
+			}
+			return "(select cast(cast(v as date) - cast(timestamp '1970-01-01' as date) as bigint)*86400"
+					+ " + cast(to_char(v,'HH24') as int)*3600 + cast(to_char(v,'MI') as int)*60 + cast(to_char(v,'SS') as int)"
+					+ " from (select sys_extract_utc(from_tz(systimestamp, sessiontimezone)) as v from dual) sag_unixepoch)";
 		}
 		// update 2026-11-10
 		// CH修正:无unix_timestamp函数(真库报UNKNOWN_FUNCTION,提示toUnixTimestamp),
@@ -64,14 +77,13 @@ public class UnixTimestamp extends IFunction {
 					? "(extract(epoch from (" + FunctionUtils.castLiteralTimestamp(args[0].trim()) + ")::timestamptz))"
 					: "(extract(epoch from now()))";
 		}
-		// update 2026-11-11 Oracle补映射(FROM_TZ+会话命名时区,DST感知);DM归原生透传(见上方原生分支注释)
 		if (dialect == DBType.SQLSERVER) {
 			// 固定偏移时区下减当前偏移对齐MySQL会话墙钟语义;SQLServer无会话时区名,
 			// 命名时区的历史DST需调用方显式处理,不能由当前偏移推导。
-			// datediff(second)返回int:1970基准下2038年内不溢出
+			// DATEDIFF_BIG自SQL Server 2016起可用，避免1970基准下的int溢出。
 			String tzOffset = "(datepart(tzoffset, sysdatetimeoffset()) * 60)";
-			return hasTs ? "(datediff(second, '1970-01-01', " + args[0].trim() + ") - " + tzOffset + ")"
-					: "(datediff(second, '1970-01-01', getdate()) - " + tzOffset + ")";
+			return hasTs ? "(datediff_big(second, '1970-01-01', " + args[0].trim() + ") - " + tzOffset + ")"
+					: "(datediff_big(second, '1970-01-01', getdate()) - " + tzOffset + ")";
 		}
 		if (dialect == DBType.DB2) {
 			// days+midnight_seconds为墙钟差;CURRENT TIMEZONE为DECIMAL(6,0)的hhmmss持续时间,
@@ -129,6 +141,15 @@ public class UnixTimestamp extends IFunction {
 					: "(seconds_between('1970-01-01 00:00:00', current_timestamp) - " + tzOffset + ")";
 		}
 		return super.IGNORE;
+	}
+
+	private static String dmEpoch(String wallClock) {
+		// DM8 可能提前计算 CASE 分支，先用 NVL 保护 sys_extract_utc，再按原值判空。
+		// 此处改用 COALESCE 会使 GROUP BY 后的 ORDER BY 1 报 -4013。
+		String utc = "sys_extract_utc(from_tz(nvl(" + wallClock + ",timestamp '1970-01-01'), sessiontimezone))";
+		return "(case when " + wallClock + " is null then null else cast(cast(" + utc
+				+ " as date) - cast(timestamp '1970-01-01' as date) as bigint)*86400"
+				+ " + cast(to_char(" + utc + ",'SSSSS') as int) end)";
 	}
 
 	/**

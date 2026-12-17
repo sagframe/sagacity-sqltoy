@@ -21,7 +21,7 @@ import org.sagacity.sqltoy.plugins.function.FunctionUtils;
  * 1)DateDiff:date类型含时间(::date不截断时间,与oracle DATE同语义),date-date返回小数天
  *   (1天12小时=1.5),天差须trunc向零截断方为自然天差(vanilla PG为整数天,无需trunc);
  * 2)Concat:sys.concat(text,text)两参遮蔽pg_catalog.concat(VARIADIC "any"),三参起报
- *   函数不存在,须转||拼接(V9下||将null按空串处理,与concat跳过null语义一致)
+ *   函数不存在,须转括号化||拼接(dialect=kingbase为类PG形态,||即拼接;MySQL/Oracle模式配各自方言)
  */
 public class KingbaseFunctionConvertTest {
 

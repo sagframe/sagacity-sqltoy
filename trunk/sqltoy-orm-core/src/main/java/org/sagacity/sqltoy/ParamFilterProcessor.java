@@ -93,7 +93,7 @@ public class ParamFilterProcessor {
 
 	/**
 	 * 对查询条件参数进行filter过滤加工处理(如:判断是否为null、日期格式转换等等)
-	 * 
+	 *
 	 * @param sqlToyContext
 	 * @param paramArgs
 	 * @param values
@@ -102,6 +102,22 @@ public class ParamFilterProcessor {
 	 */
 	public static Object[] filterValue(SqlToyContext sqlToyContext, String[] paramArgs, Object[] values,
 			List<ParamFilterModel> filters) {
+		return filterValue(sqlToyContext, paramArgs, values, filters, null);
+	}
+
+	/**
+	 * 对查询条件参数进行filter过滤加工处理(如:判断是否为null、日期格式转换等等)
+	 *
+	 * @param sqlToyContext
+	 * @param paramArgs     全参名(sql自身参数、cache-arg并入的参数、filters参数、分库分表参数)
+	 * @param values
+	 * @param filters
+	 * @param sqlParamsName sql自身声明的参数名(即sql中:paramName的解析结果),cache-arg别名必须在其内;
+	 *                      为null表示未知,别名退回按全参名校验
+	 * @return
+	 */
+	public static Object[] filterValue(SqlToyContext sqlToyContext, String[] paramArgs, Object[] values,
+			List<ParamFilterModel> filters, String[] sqlParamsName) {
 		if ((filters == null || filters.size() == 0) || values == null || values.length == 0) {
 			return values;
 		}
@@ -139,7 +155,7 @@ public class ParamFilterProcessor {
 				filterExclusive(paramIndexMap, paramFilterModel, paramValues);
 			} // 缓存中提取精准查询参数作为sql查询条件值
 			else if ("cache-arg".equals(filterType)) {
-				filterCache(sqlToyContext, paramIndexMap, paramFilterModel, paramValues);
+				filterCache(sqlToyContext, paramIndexMap, paramFilterModel, paramValues, sqlParamsName);
 			} else if ("clone".equals(filterType)) {
 				filterClone(paramIndexMap, paramFilterModel, paramValues);
 			}
@@ -193,7 +209,7 @@ public class ParamFilterProcessor {
 	 * @param paramValues
 	 */
 	private static void filterCache(SqlToyContext sqlToyContext, HashMap<String, Integer> paramIndexMap,
-			ParamFilterModel paramFilterModel, Object[] paramValues) {
+			ParamFilterModel paramFilterModel, Object[] paramValues, String[] sqlParamsName) {
 		String paramName = paramFilterModel.getParam() == null ? null
 				: paramFilterModel.getParam().toLowerCase(Locale.ROOT);
 		int index = (paramName == null || paramIndexMap.get(paramName) == null) ? -1 : paramIndexMap.get(paramName);
@@ -218,21 +234,29 @@ public class ParamFilterProcessor {
 			if (paramValueAry.isEmpty()) {
 				return;
 			}
+			// 配置错误必须先于参数值转换校验:含 null 元素时先转小写会抛 NPE,落入 tighten 分支后
+			// 因别名无效又写不进哨兵,原参数被保留进 SQL(放宽范围)。别名无效一律响亮失败。
+			// update 2026-12-17 校验基准分治:有别名时匹配结果写入 sql 中的 :alias,别名必须是 sql 自身声明的参数——
+			// xml 解析期已把别名并入 cacheArgNames(经 getFullParamNames 进入全参名),按全参名 containsKey 判断恒为真,
+			// 拼写错误的别名查不出来(匹配结果写进别名位、sql 中真实参数仍为 null,#[...] 条件段被整段剔除,查询放宽为全表);
+			// 无别名时结果写回源参数,源参数允许只出现在 cache-arg 中,仍按全参名校验
+			String aliasName = paramFilterModel.getAliasName();
+			boolean hasAlias = StringUtil.isNotBlank(aliasName);
+			if (!hasAlias) {
+				aliasName = paramFilterModel.getParam();
+			}
+			String aliasLow = aliasName.toLowerCase(Locale.ROOT);
+			boolean aliasValid = (hasAlias && sqlParamsName != null) ? isSqlDeclaredParam(sqlParamsName, aliasLow)
+					: paramIndexMap.containsKey(aliasLow);
+			if (!aliasValid) {
+				throw new CacheArgFailFastException(
+						"sqltoy: cache-arg config error, alias [" + aliasName + "] for cache ["
+								+ paramFilterModel.getCacheName() + "] does not exist in the actual sql params!");
+			}
 			// 将传递匹配条件转小写
 			List<String> matchLowAry = new ArrayList<String>();
 			for (String str : paramValueAry) {
 				matchLowAry.add(str.toLowerCase(Locale.ROOT));
-			}
-			// 是否将转化的值按新的条件参数存储
-			String aliasName = paramFilterModel.getAliasName();
-			if (StringUtil.isBlank(aliasName)) {
-				aliasName = paramFilterModel.getParam();
-			}
-			if (!paramIndexMap.containsKey(aliasName.toLowerCase(Locale.ROOT))) {
-				// 配置错误:响亮失败,避免别名无效时原参数原样进入SQL扩大范围
-				throw new CacheArgFailFastException(
-						"sqltoy: cache-arg config error, alias [" + aliasName + "] for cache ["
-								+ paramFilterModel.getCacheName() + "] does not exist in the actual sql params!");
 			}
 			// 获取缓存数据
 			HashMap<String, Object[]> cacheDataMap = sqlToyContext.getTranslateManager()
@@ -438,6 +462,25 @@ public class ParamFilterProcessor {
 	}
 
 	/**
+	 * cache-arg 别名是否为 sql 自身声明的参数(大小写不敏感)
+	 *
+	 * @param sqlParamsName sql 自身声明的参数名
+	 * @param aliasLow      已转小写的别名
+	 * @return
+	 */
+	private static boolean isSqlDeclaredParam(String[] sqlParamsName, String aliasLow) {
+		if (sqlParamsName == null) {
+			return false;
+		}
+		for (String item : sqlParamsName) {
+			if (item != null && item.toLowerCase(Locale.ROOT).equals(aliasLow)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * 将 cache-arg 匹配结果写入别名参数或源参数。
 	 *
 	 * @param paramIndexMap    参数名→下标
@@ -450,9 +493,12 @@ public class ParamFilterProcessor {
 			Object[] paramValues, int paramIndex, Object[] matched) {
 		if (StringUtil.isNotBlank(paramFilterModel.getAliasName())) {
 			Integer aliasIndex = paramIndexMap.get(paramFilterModel.getAliasName().toLowerCase(Locale.ROOT));
-			if (aliasIndex != null) {
-				paramValues[aliasIndex] = matched;
+			if (aliasIndex == null) {
+				throw new CacheArgFailFastException(
+						"sqltoy: cache-arg config error, alias [" + paramFilterModel.getAliasName() + "] for cache ["
+								+ paramFilterModel.getCacheName() + "] does not exist in the actual sql params!");
 			}
+			paramValues[aliasIndex] = matched;
 			return;
 		}
 		if (paramIndex >= 0) {

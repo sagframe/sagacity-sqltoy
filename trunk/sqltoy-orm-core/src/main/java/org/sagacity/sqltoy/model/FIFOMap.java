@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.model;
 
 import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,7 +82,7 @@ public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 		if (evict) {
 			Runnable listener = afterEvictListener;
 			if (listener != null) {
-				// 回调运行在 put 路径上(且持有本 map 的锁):失效动作失败不得打断缓存写入,
+				// 回调运行在 put/putAll 路径上(且持有本 map 的锁):失效动作失败不得打断缓存写入,
 				// 否则一次索引失效异常会让动态缓存回写失败(回调内可能调用租户解析等用户代码)
 				try {
 					listener.run();
@@ -120,6 +121,20 @@ public class FIFOMap<K, V> extends LinkedHashMap<K, V> {
 	@Override
 	public synchronized void clear() {
 		super.clear();
+	}
+
+	// update 2026-12-13 补 putAll/containsKey 同步:HashMap.putAll 内部走 putMapEntries→putVal,
+	// 绕过被覆写的 synchronized put,并发 putAll/put 可致 LinkedHashMap 丢条目/链表损坏(accessOrder=true 尤甚);
+	// 翻译动态缓存热路径(SqlToyDaoSupport/TranslateUtils putAll、CacheUpdateWatcher containsKey)多线程并发,须同步。
+	// putAll 持锁后淘汰回调亦持本 map 锁(与 put 同口径),回调走 ConcurrentHashMap 无锁环,size() 同线程可重入,无死锁。
+	@Override
+	public synchronized void putAll(Map<? extends K, ? extends V> m) {
+		super.putAll(m);
+	}
+
+	@Override
+	public synchronized boolean containsKey(Object key) {
+		return super.containsKey(key);
 	}
 
 	// 新增：暴露最大容量，方便使用者获取

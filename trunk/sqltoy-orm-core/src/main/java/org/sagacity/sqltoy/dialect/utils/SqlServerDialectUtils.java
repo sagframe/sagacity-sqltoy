@@ -161,7 +161,7 @@ public class SqlServerDialectUtils {
 			return loadSql;
 		}
 		// 复用既有注释清理:后续定位基于无注释sql
-		String sql = SqlUtil.clearMark(loadSql, true);
+		String sql = SqlUtil.clearMark(loadSql, false, DBType.SQLSERVER);
 		LockTableRef tableRef = findLockTable(sql); // 只看目标表自身是否已有锁提示:子查询/其他join表上的with(nolock)不能抑制目标表加锁
 		TableHint existingHint = findTableHint(sql, tableRef);
 		if (hasTableLock(sql, tableRef, existingHint)) {

@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory;
  * @project sagacity-sqltoy
  * @description sqltoy 扩展内"非 CDI 管理"资源的关闭登记:部分扩展点(如分布式 ID 生成器)由 sqltoy core 经
  *              Class.forName 反射实例化,不受容器生命周期管理,其持有的连接等资源在此登记,由
- *              {@link SqlToyShutdownObserver} 在应用关闭时统一释放。
+ *              {@link SqlToyLifecycleObserver} 在应用关闭时统一释放。
  *              <p>
  *              closeAll/closeAllAndSeal 先在同一把锁内原子取走当前全部登记项,再在锁外逐项关闭;并发关闭不会重复关闭
  *              同一资源,单项关闭失败(含 LinkageError)只记录日志、不中断其余资源。closeAllAndSeal 额外进入 closed

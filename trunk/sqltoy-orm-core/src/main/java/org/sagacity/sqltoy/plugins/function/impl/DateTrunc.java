@@ -25,6 +25,7 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
  */
 public class DateTrunc extends IFunction {
 	private static Pattern regex = Pattern.compile("(?i)\\W(trunc|date_trunc|trunc_timestamp)\\(");
+	private static final Pattern ISO_DATE_LITERAL = Pattern.compile("'\\d{4}-\\d{2}-\\d{2}'");
 
 	@Override
 	public String dialects() {
@@ -39,8 +40,8 @@ public class DateTrunc extends IFunction {
 	@Override
 	public String wrap(int dialect, String functionName, boolean hasArgs, String... args) {
 		String funLow = functionName.toLowerCase(Locale.ROOT);
-		// 1参trunc(x):全库透传(oracle的日截断原生;亦保护数值trunc用法)
-		if (args == null || args.length < 2) {
+		// 仅适配两参形式，保留单参截断及 PostgreSQL 三参 date_trunc 的显式时区。
+		if (args == null || args.length != 2) {
 			return super.IGNORE;
 		}
 		String base;
@@ -55,6 +56,17 @@ public class DateTrunc extends IFunction {
 			unitWord = args[1].trim().replace("'", "");
 		}
 		String unit = normalizeUnit(unitWord);
+		String timeUnit = unitWord.toLowerCase(Locale.ROOT);
+		if ("date_trunc".equals(funLow) && ("hour".equals(timeUnit) || "minute".equals(timeUnit)
+				|| "second".equals(timeUnit)) && (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14
+						|| dialect == DBType.KINGBASE || dialect == DBType.OPENGAUSS || dialect == DBType.DB2
+						|| dialect == DBType.H2)) {
+			String typedBase = (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14)
+					? FunctionUtils.castLiteralTimestamp(base)
+					: FunctionUtils.castTimestampArg(base);
+			return typedBase.equals(base) ? super.IGNORE
+					: "date_trunc('" + timeUnit + "'," + typedBase + ")";
+		}
 		if (unit == null) {
 			// update 2026-11-10 数值截断trunc(123.45,2):转发数值映射(Oracle/PG系用户写法在
 			// MySQL系/doris等得到truncate等价形态,真库实测doris无trunc透传报can not found function);
@@ -70,6 +82,25 @@ public class DateTrunc extends IFunction {
 			}
 			return super.IGNORE;
 		}
+		// PG 的 date_trunc 也接受 interval，只有日期字面量能在解析时直接定型。
+		String originalBase = base;
+		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14) {
+			base = "date_trunc".equals(funLow) ? FunctionUtils.castLiteralTimestamp(base)
+					: FunctionUtils.castTimestampArg(base);
+		} else if (dialect == DBType.DB2 || dialect == DBType.H2 || dialect == DBType.KINGBASE
+				|| dialect == DBType.OPENGAUSS || dialect == DBType.GAUSSDB || dialect == DBType.MOGDB
+				|| dialect == DBType.VASTBASE || dialect == DBType.STARDB || dialect == DBType.OSCAR
+				|| dialect == DBType.HIGHGO) {
+			// TRUNC(?, 'MM') 可能被解析成数值截断或 interval 重载(vastbase 系真库实测:
+			// 未定型时 TRUNC('2024-02-10','MM') / TRUNC(?, 'MM') 绑定 String 参数报 interval 语法错;
+			// HighGo 上 date_trunc 字面量同样存在重载歧义)。og 系会归一为 TRUNC(x,'code'),
+			// 运行期 resolvePgDateArguments 只识别 date_trunc(...), 故须在转换期显式定型,
+			// 与 openGauss/Kingbase 同口径。
+			base = FunctionUtils.castTimestampArg(base);
+		} else if ((dialect == DBType.ORACLE || dialect == DBType.ORACLE11) && "trunc".equals(funLow)
+				&& ISO_DATE_LITERAL.matcher(base).matches()) {
+			base = "date " + base;
+		}
 		// ---- 原生透传族 ----
 		// oracle兼容格式模型;无date_trunc函数由下方转换族承担)
 		boolean truncNative = dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
@@ -82,11 +113,9 @@ public class DateTrunc extends IFunction {
 		boolean ogCore = dialect == DBType.OPENGAUSS || dialect == DBType.GAUSSDB || dialect == DBType.MOGDB
 				|| dialect == DBType.OSCAR || dialect == DBType.STARDB || dialect == DBType.VASTBASE
 				|| dialect == DBType.KINGBASE;
-		if ("trunc".equals(funLow) && truncNative && !("WEEK".equals(unit) && ogCore)) {
-			return super.IGNORE;
-		}
-		if ("trunc_timestamp".equals(funLow) && dialect == DBType.DB2) {
-			return super.IGNORE;
+		if (("trunc".equals(funLow) && truncNative && !("WEEK".equals(unit) && ogCore))
+				|| ("trunc_timestamp".equals(funLow) && dialect == DBType.DB2)) {
+			return base.equals(originalBase) ? super.IGNORE : wrapArgs(functionName, base, args[1]);
 		}
 		// h2的date_trunc('week')锚定随JDK翻转(JDK17实测周日锚定2026-03-15;JDK21+实测周一锚定2026-03-10),
 		// WEEK单位不走透传,转组合形态;其余单位h2原生透传
@@ -94,7 +123,7 @@ public class DateTrunc extends IFunction {
 				&& (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.CLICKHOUSE
 						|| dialect == DBType.HIGHGO || dialect == DBType.H2 || dialect == DBType.DORIS
 						|| dialect == DBType.DB2)) {
-			return super.IGNORE;
+			return base.equals(originalBase) ? super.IGNORE : wrapArgs(functionName, args[0], base);
 		}
 		if (dialect == DBType.H2 && "WEEK".equals(unit)) {
 			// update 2026-12-05 h2周一起点:原用DAYOFWEEK(1=周日..7=周六)偏移,但h2的DAYOFWEEK语义
@@ -148,7 +177,7 @@ public class DateTrunc extends IFunction {
 			default:
 				// ISO周一锚定:1900-01-01为周一,按天数差%7回退;不要用DATEDIFF(week),
 				// 它受SET DATEFIRST影响(默认周日),会静默错一天
-				return "DATEADD(day,-((DATEDIFF(day,0," + base + "))%7),CONVERT(date," + base + "))";
+				return "DATEADD(day,-((DATEDIFF(day,0," + base + ")%7+7)%7),CONVERT(date," + base + "))";
 			}
 		}
 		if (dialect == DBType.HANA) {

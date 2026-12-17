@@ -70,7 +70,8 @@ public class DialectExtUtils {
 		String isNullFunction = profile.getNullFunction();
 		Integer dbType = profile.getDbType();
 		// update 2023-5-13 缓存机制,避免每次动态组织insert语句
-		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler);
+		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler, sequence,
+				isAssignPK);
 		String insertSql = insertSqlCache.get(sqlCacheKey);
 		if (null != insertSql) {
 			return insertSql;
@@ -388,7 +389,8 @@ public class DialectExtUtils {
 		String isNullFunction = profile.getNullFunction();
 		Integer dbType = profile.getDbType();
 		// update 2023-5-13 缓存方式快速获取sql
-		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler);
+		String sqlCacheKey = getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler, sequence,
+				isAssignPK);
 		String insertIgnoreSql = insertIgnoreSqlCache.get(sqlCacheKey);
 		if (null != insertIgnoreSql) {
 			return insertIgnoreSql;
@@ -567,6 +569,11 @@ public class DialectExtUtils {
 	 */
 	static String getCacheKey(EntityMeta entityMeta, String tableName, DBProfile profile, PKStrategy pkStrategy,
 			IUnifyFieldsHandler unifyFieldsHandler) {
+		return getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler, null, false);
+	}
+
+	static String getCacheKey(EntityMeta entityMeta, String tableName, DBProfile profile, PKStrategy pkStrategy,
+			IUnifyFieldsHandler unifyFieldsHandler, String sequence, boolean isAssignPK) {
 		// update 2026-9-7
 		// 缓存key组成:主键策略(save单条与saveAll批量机制存在差异,save时sequence策略提前获取sequence值变成assign策略)
 		// 与rowversion校准状态(避免校准前后rowVersionColumns判据不同生成的语句命中同一条缓存;与SqlServerDialectUtils.getCacheKey对齐,非sqlserver库恒为null不影响)
@@ -578,7 +585,9 @@ public class DialectExtUtils {
 				+ ((entityMeta.getRowVersionColumns() == null) ? -1 : entityMeta.getRowVersionColumns().hashCode())
 				+ "|pf=" + profile.getRealDBType() + "," + (profile.isOceanBase() ? 1 : 0) + ","
 				+ profile.getMajorVersion() + "," + profile.getHasGseSchema() + "|uf="
-				+ unifyFieldsSqlToken(unifyFieldsHandler) + "|sch="
+				+ unifyFieldsSqlToken(unifyFieldsHandler) + "|seq=" + ((sequence == null) ? "-" : sequence) + "|asg="
+				+ (isAssignPK ? 1 : 0) + "|nf=" + ((profile.getNullFunction() == null) ? "-" : profile.getNullFunction())
+				+ "|rw=" + ReservedWordsUtil.getVersion() + "|sch="
 				+ ((entityMeta.getSchema() == null) ? "-" : entityMeta.getSchema());
 	}
 

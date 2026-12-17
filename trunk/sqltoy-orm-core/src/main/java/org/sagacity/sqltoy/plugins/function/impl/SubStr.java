@@ -85,19 +85,18 @@ public class SubStr extends IFunction {
 			return wrapArgs("substring", args);
 		}
 		if (dialect == DBType.DB2) {
-			// update 2026-10-4 两参负起点字面量转RIGHT(db2 substr起点须>=1,负起点报SQL0138);
-			// 三参负起点走下方守卫仍为响亮报错,不静默错值
-			// 起点0已由入口统一归一为1(见wrap开头),DB2不会再收到0
+			// 负起点字面量转 RIGHT/CASE 守卫；起点0已在入口归一为1
 			String start = args[1].trim();
 			if (args.length == 2 && start.startsWith("-") && start.substring(1).matches("\\d+")) {
 				// update 2026-10-9 同pg系:|n|超串长时mysql返回空串,RIGHT短串返回整串须守卫
 				String n = start.substring(1);
 				return "case when length(" + args[0] + ")>=" + n + " then RIGHT(" + args[0] + "," + n + ") else '' end";
 			}
-			// update 2026-9-15 db2的substr长度越界直接报SQL0138(真库实测:substr('abcdef',3,100)、
-			// substr('abcdef',10,1)均报错;长度0合法),与mysql/oracle的越界截断''语义不兼容;
-			// 三参用CASE守卫长度(起点越界取0长度,否则取min(长度,剩余长度)),两参同理补长度守卫
+			// DB2 substr 长度越界报 SQL0138，需 CASE 守卫
 			if (args.length == 3) {
+				if (isDb2Guard(args[0], args[1]) || isDb2Guard(args[0], args[2])) {
+					return wrapArgs("substr", args);
+				}
 				return "substr(" + args[0] + "," + args[1] + ",case when length(" + args[0] + ")<(" + args[1]
 						+ ") then 0 else least(" + args[2] + ",length(" + args[0] + ")-(" + args[1] + ")+1) end)";
 			}
@@ -137,10 +136,12 @@ public class SubStr extends IFunction {
 		// update 2026-10-20 sqlite原生substr无mid别名(真库实测no such function: mid),
 		// 非substr拼写统一换名为substr(负起点/substring三参语义与mysql一致)
 		if (dialect == DBType.SQLITE) {
-			if (zeroStart || !"substr".equals(functionName.toLowerCase(java.util.Locale.ROOT))) {
-				return wrapArgs("substr", args);
+			if (args.length > 3) {
+				return super.IGNORE;
 			}
-			return super.IGNORE;
+			// SQLite 原生 substr，保留原拼写并使用已完成适配的内层参数。
+			String name = zeroStart || !"substr".equalsIgnoreCase(functionName) ? "substr" : functionName;
+			return wrapArgs(name, args);
 		}
 		// 其余原生支持substr的方言(ch等):起点0归一后必须回写SQL(直接IGNORE会丢弃args修改)
 		if (zeroStart) {
@@ -154,6 +155,12 @@ public class SubStr extends IFunction {
 	 */
 	public boolean hasArgs() {
 		return true;
+	}
+
+	private static boolean isDb2Guard(String base, String arg) {
+		String text = arg.trim();
+		return text.endsWith(" end") && (text.startsWith("case when char_length(" + base + ")<(")
+				|| text.startsWith("case when length(" + base + ")<("));
 	}
 
 }

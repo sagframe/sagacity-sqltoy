@@ -132,6 +132,12 @@ public class SqlConfigParseUtils {
 	 * Boolean 保留、其它 PRESENT 剔除)。保守策略:一律不走结构缓存,避免同签名错命中。
 	 */
 	private final static Pattern IS_PREDICATE_EXCLUDE_PATTERN = Pattern.compile("(?i)\\bis\\s+(not\\s+)?:");
+	/**
+	 * 带下标的命名参数(如 {@code :ids[0]})可能由调用方按基名传值:presence 签名只记录基名参数是否为空,
+	 * 但结构裁剪还取决于元素是否为 null/空;保守策略:含此类参数的 SQL 整句不走结构缓存,避免同签名错命中。
+	 */
+	private final static Pattern INDEXED_NAMED_PARAM_PATTERN = Pattern.compile(
+			":[a-zA-Z\\u4e00-\\u9fa5][a-zA-Z0-9_\\u4e00-\\u9fa5]*(\\.[\\w\\u4e00-\\u9fa5]+)*\\s*\\[\\s*\\d+\\s*\\]");
 	public final static String VALUE_REGEX = "(?i)\\@value\\s*\\(\\s*(\\?|null)\\s*\\)";
 	public final static Pattern VALUE_PATTERN = Pattern.compile(VALUE_REGEX);
 	// update 2026-10-15 @joinFields 宏名定位:与@value同位置处理(命名参数已转成?之后),
@@ -356,7 +362,8 @@ public class SqlConfigParseUtils {
 		// 反斜杠转义约定影响字面量掩码与命名参数提取(processNamedParamsQuery),是结构段输入之一。
 		// dialect为null/UNDEFINE时该约定取自运行上下文(全局开关/线程档案/线程DBType),必须参与结构键,
 		// 否则同一SQL在mysql系与标准SQL上下文切换时会错命中(见ProcessSqlStructureCache)。
-		boolean backslashEscape = isBackslashEscapeDialect(resolveDbType(dialect));
+		int dbType = resolveDbType(dialect);
+		boolean backslashEscape = isBackslashEscapeDialect(dbType);
 		SqlParamsModel sqlParam;
 		// 将sql中的问号临时先替换成特殊字符
 		String questionMark = "#sqltoy_qsmark_placeholder#";
@@ -367,7 +374,7 @@ public class SqlConfigParseUtils {
 			ProcessSqlStructureCache.Entry cached = ProcessSqlStructureCache.get(structureCacheKey);
 			if (cached != null) {
 				sqlToyResult = cached.toResult(paramsNamed, paramsValue);
-				applyValueSensitivePhases(sqlToyResult, dialect);
+				applyValueSensitivePhases(sqlToyResult, dialect, dbType);
 				restoreQuestionMarks(sqlToyResult, isNamedArgs, questionMark);
 				return sqlToyResult;
 			}
@@ -422,7 +429,7 @@ public class SqlConfigParseUtils {
 			ProcessSqlStructureCache.put(structureCacheKey, new ProcessSqlStructureCache.Entry(sqlToyResult.getSql(),
 					structureParamNames.toArray(new String[structureParamNames.size()])));
 		}
-		applyValueSensitivePhases(sqlToyResult, dialect);
+		applyValueSensitivePhases(sqlToyResult, dialect, dbType);
 		restoreQuestionMarks(sqlToyResult, isNamedArgs, questionMark);
 		return sqlToyResult;
 	}
@@ -430,7 +437,13 @@ public class SqlConfigParseUtils {
 	/**
 	 * 值敏感段:like / @value / @joinFields / @split / in / null 替换。结构缓存命中后仍须每请求执行。
 	 */
-	private static void applyValueSensitivePhases(SqlToyResult sqlToyResult, String dialect) {
+	private static void applyValueSensitivePhases(SqlToyResult sqlToyResult, String dialect, int dbType) {
+		if (dbType == DBType.POSTGRESQL || dbType == DBType.POSTGRESQL14 || dbType == DBType.KINGBASE
+				|| dbType == DBType.OPENGAUSS || dbType == DBType.HIGHGO || dbType == DBType.GAUSSDB
+				|| dbType == DBType.MOGDB || dbType == DBType.VASTBASE || dbType == DBType.STARDB
+				|| dbType == DBType.OSCAR) {
+			FunctionUtils.resolvePgDateArguments(sqlToyResult);
+		}
 		processLike(sqlToyResult, dialect);
 		processValue(sqlToyResult, dialect, true);
 		processJoinFields(sqlToyResult, dialect);
@@ -461,6 +474,9 @@ public class SqlConfigParseUtils {
 				return false;
 			}
 		}
+		if (queryStr.indexOf('[') != -1 && INDEXED_NAMED_PARAM_PATTERN.matcher(queryStr).find()) {
+			return false;
+		}
 		// @if/@loop 随具体值变结构; is/:param 与 presence 二分语义不一致——一律不缓存
 		if (IF_LOGIC_EXCLUDE_PATTERN.matcher(queryStr).find() || LOOP_EXCLUDE_PATTERN.matcher(queryStr).find()
 				|| IS_PREDICATE_EXCLUDE_PATTERN.matcher(queryStr).find()) {
@@ -489,7 +505,8 @@ public class SqlConfigParseUtils {
 		if (StringUtil.isBlank(countSql)) {
 			return countSql;
 		}
-		return SqlUtil.clearMark(countSql, isBackslashEscape(dialect));
+		int dbType = resolveDbType(dialect);
+		return SqlUtil.clearMark(countSql, isBackslashEscapeDialect(dbType), dbType);
 	}
 
 	/**
@@ -1505,48 +1522,7 @@ public class SqlConfigParseUtils {
 	 * @return 掩码串;sql不含单引号时原样返回(快速通道,常规sql零开销)
 	 */
 	public static String maskLiterals(String sql, boolean backslashEscape) {
-		int quoteIndex = sql.indexOf('\'');
-		if (quoteIndex == -1) {
-			return sql;
-		}
-		char[] chars = sql.toCharArray();
-		char[] result = chars.clone();
-		int n = chars.length;
-		boolean inString = false;
-		int i = quoteIndex;
-		while (i < n) {
-			char c = chars[i];
-			if (!inString) {
-				if (c == '\'') {
-					inString = true;
-				}
-				i++;
-				continue;
-			}
-			if (c == '\'') {
-				// \'转义引号(backslashEscape=true时),字面量未终结,引号属字面量内容
-				if (backslashEscape && isEscapedQuote(chars, i)) {
-					result[i] = ' ';
-					i++;
-					continue;
-				}
-				// ''成对转义:两个引号均为字面量内容
-				if (i + 1 < n && chars[i + 1] == '\'') {
-					result[i] = ' ';
-					result[i + 1] = ' ';
-					i += 2;
-					continue;
-				}
-				// 终结引号,保留
-				inString = false;
-				i++;
-				continue;
-			}
-			// 字面量内容置为空白
-			result[i] = ' ';
-			i++;
-		}
-		return new String(result);
+		return SqlUtil.maskSqlLiterals(sql, backslashEscape);
 	}
 
 	/**
@@ -2191,14 +2167,19 @@ public class SqlConfigParseUtils {
 		// 2025-2-3 增加SqlUtil.uniformFastMarks逻辑,通过/*@fast_start*/注释方式代替@fast便于sql调试
 		// 清理sql中的一些注释、以及特殊的符号;字面量转义约定须在clearMark/clearMistyChars前解析,
 		// 避免mysql系\'字面量内的注释标记/换行被误处理
-		boolean backslashEscape = isBackslashEscape(dialect);
+		int dbType = resolveDbType(dialect);
+		boolean backslashEscape = isBackslashEscapeDialect(dbType);
 		String originalSql = SqlUtil
-				.clearMistyChars(SqlUtil.clearMark(SqlUtil.uniformFastMarks(querySql), backslashEscape), BLANK,
+				.clearMistyChars(SqlUtil.clearMark(SqlUtil.uniformFastMarks(querySql), backslashEscape, dbType), BLANK,
 						backslashEscape)
 				.concat(BLANK);
 		// update 2026-10-13 虚表宏@virtualTable()按方言展开为伪表或剔除(须在函数/保留字转换前,
 		// 展开后的from dual参与后续统一处理;解析期随SqlToyConfig固化,realDialectFirst惰性层
 		// 只做函数/保留字形态转换不还原宏,宏形态仅在解析方言下生效)
+		// 保留展开宏前的转换输入,供其他方言从同一语句重新适配:
+		// @virtualTable 的展开结果依赖目标方言(伪表族from dual/空from),若先按源方言展开再缓存
+		// sourceSql,后续切到其它方言会残留向源方言的dual或缺少from;转换产物不可逆,如to_char→strftime
+		String sourceSql = originalSql;
 		originalSql = expandVirtualTable(originalSql, dialect);
 		// 对sql中的函数进行特定数据库方言转换
 		originalSql = FunctionUtils.getDialectSql(originalSql, dialect);
@@ -2212,42 +2193,75 @@ public class SqlConfigParseUtils {
 		sqlToyConfig.setHasWith(hasWith(originalSql, backslashEscape));
 		// 判定是否有union语句(先验证有union 然后再精确判断union 是否有效,在括号内的局部union 不起作用)
 		sqlToyConfig.setHasUnion(SqlUtil.hasUnion(originalSql, false, backslashEscape));
-		// 只有在查询模式前提下才支持fastPage机制
-		if (SqlType.search.equals(sqlType)) {
-			// 判断是否有快速分页@fast 宏
-			Matcher matcher = FAST_PATTERN.matcher(originalSql);
-			if (matcher.find()) {
-				int start = matcher.start();
-				String preSql = originalSql.substring(0, start);
-				String matchedFastSql = matcher.group();
-				int endMarkIndex = StringUtil.getSymMarkIndexSkipQuoted("(", ")", matchedFastSql, 0);
-				// 得到分页宏处理器中的sql
-				String fastSql = matchedFastSql.substring(matchedFastSql.indexOf("(") + 1, endMarkIndex);
-				String tailSql = originalSql.substring(start + endMarkIndex + 1);
-				// sql剔除掉快速分页宏,在分页查询时再根据presql和tailsql、fastsql自行组装，从而保障正常的非分页查询直接提取sql
-				if (preSql.trim().endsWith("(") && tailSql.trim().startsWith(")")) {
-					sqlToyConfig.setSql(preSql.concat(fastSql).concat(tailSql));
-					sqlToyConfig.setIgnoreBracket(true);
-				} else {
-					sqlToyConfig.setSql(preSql.concat(" (").concat(fastSql).concat(") ").concat(tailSql));
-				}
-				sqlToyConfig.setFastSql(fastSql);
-				sqlToyConfig.setFastPreSql(preSql);
-				sqlToyConfig.setFastTailSql(tailSql);
-				// 判断是否有快速分页
-				sqlToyConfig.setHasFast(true);
-			} else {
-				sqlToyConfig.setSql(originalSql);
-			}
-		} else {
+		FastSqlParts fast = SqlType.search.equals(sqlType) ? splitFastSql(originalSql) : null;
+		if (fast == null) {
 			sqlToyConfig.setSql(originalSql);
+		} else {
+			sqlToyConfig.setSql(fast.unwrap());
+			sqlToyConfig.setIgnoreBracket(fast.hasOuterBrackets());
+			sqlToyConfig.setFastSql(fast.innerSql());
+			sqlToyConfig.setFastPreSql(fast.preSql());
+			sqlToyConfig.setFastTailSql(fast.tailSql());
+			sqlToyConfig.setHasFast(true);
 		}
 		sqlToyConfig.setSqlType(sqlType);
 		// 提取with fast查询语句
 		processFastWith(sqlToyConfig, dialect);
 		// 提取sql中的参数名称(按方言转义规则掩码,mysql系\'字面量后的真参数不被掩掉)
 		sqlToyConfig.setParamsName(getSqlParamsName(sqlToyConfig.getSql(dialect), true, backslashEscape));
+		sqlToyConfig.setSourceSql(sourceSql);
 		return sqlToyConfig;
+	}
+
+	private static FastSqlParts splitFastSql(String sql) {
+		Matcher matcher = FAST_PATTERN.matcher(sql);
+		if (!matcher.find()) {
+			return null;
+		}
+		String matched = matcher.group();
+		int closing = StringUtil.getSymMarkIndexSkipQuoted("(", ")", matched, 0);
+		String preSql = sql.substring(0, matcher.start());
+		String innerSql = matched.substring(matched.indexOf('(') + 1, closing);
+		String tailSql = sql.substring(matcher.start() + closing + 1);
+		boolean hasOuterBrackets = preSql.trim().endsWith("(") && tailSql.trim().startsWith(")");
+		return new FastSqlParts(preSql, innerSql, tailSql, hasOuterBrackets);
+	}
+
+	private record FastSqlParts(String preSql, String innerSql, String tailSql, boolean hasOuterBrackets) {
+		String unwrap() {
+			return hasOuterBrackets ? preSql.concat(innerSql).concat(tailSql)
+					: preSql.concat(" (").concat(innerSql).concat(") ").concat(tailSql);
+		}
+	}
+
+	/** 将快分页片段还原为可引用的 SQL，保留已有的外围括号。 */
+	public static String unwrapFastSql(String sql) {
+		FastSqlParts fast = splitFastSql(sql);
+		return fast == null ? sql : fast.unwrap();
+	}
+
+	/**
+	 * count sql统一解析入口:保留源码供跨方言重新适配,产物按当前方言清注释/函数/保留字/embed转换
+	 */
+	public static void configureCountSql(SqlToyConfig config, String sql, String dialect) {
+		if (StringUtil.isBlank(sql)) {
+			config.setCountSql(sql);
+			return;
+		}
+		config.setCountSql(parseCountSql(sql, dialect));
+		config.setSourceCountSql(sql);
+	}
+
+	public static String parseCountSql(String sql, String dialect) {
+		int dbType = resolveDbType(dialect);
+		boolean backslashEscape = isBackslashEscapeDialect(dbType);
+		String cleaned = SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape, dbType), BLANK, backslashEscape)
+				.concat(BLANK);
+		// count-sql与主sql保持同一虚表宏展开口径(按目标方言生成from dual或剔除from)
+		cleaned = expandVirtualTable(cleaned, dialect);
+		cleaned = ReservedWordsUtil.convertSql(FunctionUtils.getDialectSql(cleaned, dialect),
+				DataSourceUtils.getDBType(dialect));
+		return SqlUtil.replaceEmbedSqlParams(cleaned);
 	}
 
 	/**

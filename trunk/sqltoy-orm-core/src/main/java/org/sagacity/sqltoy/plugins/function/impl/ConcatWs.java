@@ -1,8 +1,10 @@
 package org.sagacity.sqltoy.plugins.function.impl;
 
 import java.util.ArrayList;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -14,6 +16,7 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
  */
 public class ConcatWs extends IFunction {
 	private static Pattern regex = Pattern.compile("(?i)\\Wconcat_ws\\(");
+	private static final Pattern NULL_IF_EMPTY = Pattern.compile("(?is)nullif\\((.+),\\s*''\\s*\\)");
 
 	/*
 	 * (non-Javadoc)
@@ -68,22 +71,28 @@ public class ConcatWs extends IFunction {
 			// 首参null以空串兜底(db2/sqlite的||传播null)
 			StringBuilder result = new StringBuilder("coalesce(").append(args[1].replace("\\'", "''")).append(",")
 					.append(emptyFallback).append(")");
-			// update 2026-9-15 前序参数集合(判定前序是否全为null:全null时当前段不加分隔符)。
-			// 修复前序coalesce链构建漏参:单前序直用表达式,多前序时
-			// StringBuilder未含全部前序参数(4参oracle实测ORA-00938),改为显式集合构建;
-			// oracle的coalesce至少两参数,单前序直接用表达式
+			// 前序参数全为 null 时当前段不加分隔符
 			java.util.List<String> prev = new ArrayList<String>();
 			prev.add(args[1].replace("\\'", "''"));
 			for (int i = 2; i < args.length; i++) {
 				String arg = args[i].replace("\\'", "''");
-				String prevIsNull = (prev.size() == 1) ? (prev.get(0) + " is null")
-						: ("coalesce(" + String.join(",", prev) + ") is null");
+				StringBuilder prevNull = new StringBuilder();
+				for (String p : prev) {
+					if (prevNull.length() > 0) {
+						prevNull.append(" and ");
+					}
+					prevNull.append(p).append(" is null");
+				}
+				String prevIsNull = prevNull.toString();
 				result.append("||case when ").append(arg).append(" is null then '' when ").append(prevIsNull)
 						.append(" then ").append(arg).append(" else ").append(split).append("||").append(arg)
 						.append(" end");
 				prev.add(arg);
 			}
-			return result.toString();
+			// 仅对列引用和裸 NULL 判空。Oracle 的空字符串按 NULL 处理，空分隔符仍直接拼接。
+			// 这里的分隔符可能被重复引用，因此只对无占位符、无副作用的形态加守卫。
+			return (isColumnReference(split) || isNamedParameter(split)) ? nullSeparatorGuard(split, result.toString())
+					: result.toString();
 		} else if (dialect == DBType.DM) {
 			String splitStr = args[0].trim();
 			// dm concat_ws不支持双引号包装分割符号
@@ -93,12 +102,80 @@ public class ConcatWs extends IFunction {
 			}
 		}
 		// update 2026-9-15 补sqlserver/h2两参形态:h2的concat_ws同样要求至少2个值参数
-		// (真库实测两参报语法错误);两参concat_ws(sep,x)语义为单值(x为null则空串),
-		// 用concat(x,'')承担(各库concat均要求≥2参恰好满足,null按空串语义一致)
-		if ((dialect == DBType.SQLSERVER || dialect == DBType.H2) && args.length == 2) {
-			return "concat(" + args[1].replace("\\'", "''") + ",'')";
+		// (真库实测两参报语法错误)。分隔符非 NULL 时返回单值，单值为 NULL 则返回空串。
+		if (dialect == DBType.SQLSERVER || dialect == DBType.H2) {
+			if (args.length == 2) {
+				String split = args[0].replace("\\'", "''");
+				String value = "concat(" + args[1].replace("\\'", "''") + ",'')";
+				// 分隔符与值各出现一次，保持 JDBC 参数顺序。
+				return FunctionUtils.isQuotedLiteral(split) ? value : nullSeparatorGuard(split, value);
+			}
+			return guardNativeConcatWs(dialect, args);
 		}
 		return super.IGNORE;
+	}
+
+	private String guardNativeConcatWs(int dialect, String[] args) {
+		String separator = args[0].trim();
+		Matcher nullIfEmpty = NULL_IF_EMPTY.matcher(separator);
+		String reference = nullIfEmpty.matches() ? nullIfEmpty.group(1) : separator;
+		// NULLIF(列或命名参数,'') 是常用的可空分隔符，重复引用仍是稳定值。
+		if (isColumnReference(reference) || isNamedParameter(reference)) {
+			return nativeConcatWs(separator, args.clone());
+		}
+		if (hasPositionalArg(dialect, separator)) {
+			if (dialect == DBType.H2 && hasOtherPositionalArg(dialect, args)) {
+				String[] references = args.clone();
+				ArrayList<String> values = new ArrayList<>();
+				ArrayList<String> columns = new ArrayList<>();
+				for (int i = 0; i < args.length; i++) {
+					if (hasPositionalArg(dialect, args[i])) {
+						// 表达式可能引用外层列，无法安全移入 H2 的 VALUES 时保留源函数。
+						if (!"?".equals(args[i].trim())) {
+							return super.IGNORE;
+						}
+						values.add(args[i]);
+						references[i] = "ws_arg" + i;
+						columns.add(references[i]);
+					}
+				}
+				return selectFromArgumentValues(nativeConcatWs(references[0], references), values.toArray(new String[0]),
+						columns.toArray(new String[0]));
+			}
+			// H2派生表不能引用外层列:其余实参无位置参数时,只把分隔符放进values,
+			// 其余实参(列/表达式)留在标量子查询的select列表,分隔符?仍只绑定一次。
+			// 其余实参还有位置参数时必须走VALUES保持原绑定顺序(SQLServer允许相关引用,保持原产物)。
+			if (dialect == DBType.H2 && !hasOtherPositionalArg(dialect, args)) {
+				String separatorAlias = "ws_arg0";
+				return "(select " + nativeConcatWs(separatorAlias, args.clone()) + " from (values (" + separator
+						+ ")) sqltoy_args(" + separatorAlias + "))";
+			}
+			String[] aliases = new String[args.length];
+			for (int i = 0; i < args.length; i++) {
+				aliases[i] = "ws_arg" + i;
+			}
+			return selectFromArgumentValues(nativeConcatWs(aliases[0], aliases.clone()), args, aliases);
+		}
+		return super.IGNORE;
+	}
+
+	private boolean hasOtherPositionalArg(int dialect, String[] args) {
+		for (int i = 1; i < args.length; i++) {
+			if (hasPositionalArg(dialect, args[i])) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private String nativeConcatWs(String separator, String[] args) {
+		// ELSE 中分隔符已非 NULL。使用 COALESCE 使生成的 CONCAT_WS 在再次适配时直接透传。
+		args[0] = "coalesce(" + separator + ",'')";
+		return nullSeparatorGuard("(" + separator + ")", wrapArgs("concat_ws", args));
+	}
+
+	private static String nullSeparatorGuard(String separator, String value) {
+		return "(case when " + separator + " is null then null else " + value + " end)";
 	}
 
 }

@@ -504,6 +504,11 @@ public class OracleDialectUtils {
 		if (pkStrategy == null) {
 			return true;
 		}
+		// oracle12c+ 原生identity列显式插入NULL报ORA-01400,须省略主键列由数据库自增并回取生成键
+		if (pkStrategy.equals(PKStrategy.IDENTITY) && dbType != null
+				&& dbType.intValue() == DataSourceUtils.DBType.ORACLE) {
+			return false;
+		}
 		return true;
 	}
 

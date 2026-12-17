@@ -2,6 +2,9 @@ package org.sagacity.sqltoy.plugins.function;
 
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.SqlToyConstants;
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
+
 /**
  * @project sagacity-sqltoy
  * @description 定义不同数据函数转换接口，为加载sql文件时将不同数据库的函数转换成目标数据库的函数 写法
@@ -9,6 +12,11 @@ import java.util.regex.Pattern;
  * @version v1.0,Date:2013-01-02
  */
 public abstract class IFunction {
+	static final String ARGUMENT_VALUES_ALIAS = "sqltoy_args";
+
+	private static final String COLUMN_NAME = "(?:[\\p{L}_][\\p{L}\\p{N}_$#]*|\"(?:[^\"]++|\"\")*+\""
+			+ "|`(?:[^`]++|``)*+`|\\[(?:[^\\]]++|\\]\\])*+\\])";
+	private static final Pattern COLUMN_REFERENCE = Pattern.compile(COLUMN_NAME + "(?:\\s*\\.\\s*" + COLUMN_NAME + ")*+");
 
 	/**
 	 * 表示支持全部数据库类型
@@ -61,6 +69,11 @@ public abstract class IFunction {
 		return wrap(dialect, functionName, hasArgs, args);
 	}
 
+	/** SQL Server 的调用位置禁止子查询时，返回可用的标量表达式。缺省保留原文。 */
+	public String wrapWithoutSubquery(int dialect, String functionName, boolean hasArgs, String... args) {
+		return IGNORE;
+	}
+
 	/**
 	 * update 2026-10-11 尾部子句的两种形态:true=括号子句(如within group (order by
 	 * …),按平衡括号消费,默认,维持既有适配器语义);
@@ -96,6 +109,26 @@ public abstract class IFunction {
 	 */
 	public String wrapWithSuffix(int dialect, String functionName, String suffix, String... args) {
 		return IGNORE;
+	}
+
+	protected static boolean isColumnReference(String arg) {
+		return COLUMN_REFERENCE.matcher(arg.trim()).matches();
+	}
+
+	protected static boolean isNamedParameter(String arg) {
+		return SqlToyConstants.SQL_NAMED_PATTERN.matcher(" " + arg.trim()).matches();
+	}
+
+	/** 判断函数实参是否含 JDBC 位置参数，跳过字面量及 JDBC 的 ?? 转义。 */
+	protected static boolean hasPositionalArg(int dialect, String value) {
+		return value != null && value.indexOf('?') >= 0 && SqlConfigParseUtils.hasQuestMarkArgs(
+				SqlConfigParseUtils.maskLiterals(value, SqlConfigParseUtils.isBackslashEscapeDialect(dialect)));
+	}
+
+	/** 通过单行 VALUES 让源实参在生成的 SQL 中按原顺序出现一次。 */
+	protected static String selectFromArgumentValues(String expression, String[] args, String... columns) {
+		return "(select " + expression + " from (values (" + String.join(",", args) + ")) " + ARGUMENT_VALUES_ALIAS + "("
+				+ String.join(",", columns) + "))";
 	}
 
 	/**

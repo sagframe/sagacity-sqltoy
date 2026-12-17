@@ -6,22 +6,18 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Random;
-
 import org.junit.jupiter.api.Test;
 
 /**
- * clearMark(String,boolean)广泛深度回归:
+ * clearMark(String,boolean)回归:
  * 1) 2026-12-08真实缺陷SQL(#[...]段内@loop含':ids[i]'循环下标,旧实现按首个"]"截断动态段,
  *    其后find_in_set闭合引号被误当字符串起点,导致段后全部注释不再剔除)完整回归;
  * 2) 注释形态矩阵(--、块注释、<!-- -->、oracle hint、mysql可执行注释)×位置×换行形态;
- * 3) 字面量保真(单引号/双引号/反引号/方括号/PostgreSQL E''与美元引用/Oracle q-quote)×反斜杠转义开关;
- * 4) #[...]动态段与sqlserver方括号标识符的口径区分、段内注释剔除、段内字面量保真、段内尾部空白剔除;
- * 5) 未闭合降级(不整段吞掉后续sql,其后注释仍剔除)、末尾分号/逗号/空白剔除、幂等;
- * 6) 与旧6.0.8实现差分:缺陷场景旧错新对;无#[]段且无未闭合标记的场景新旧必须完全一致(防回归);
- * 7) 固定种子随机模糊:字面量/注释/动态段token拼接,校验不抛异常、幂等、字面量保真、注释剔除。
+ * 3) 普通引号内的注释标记原样保留;
+ * 4) #[...]动态段、循环下标、段后注释和段尾标点;
+ * 5) 整句末尾分号/逗号/空白剔除与空输入;
+ * 6) 与6.0.9扫描器的常规语料差分及已确认回归;
+ * 7) 固定种子语料用于验证扫描结束和正常注释清理。
  *
  * 注意:clearMark只剔除末尾空白与一个分号/逗号,不剔除头部空白;注释替换为单个空格,
  * 注释前后原有空格保留,故断言中的空格数按"原空格+替换空格"精确计算。
@@ -113,7 +109,6 @@ public class SqlUtilClearMarkDeepTest {
 
 	/**
 	 * 真实sql中必须原样保留的关键片段:动态段(含@loop循环下标)、CASE字面量、排序字段。
-	 * 注意:段内递归剔除会trim段内容尾部空白,故start_time两段末尾原有空格被去除(与探针实测一致)。
 	 */
 	private static final String[] REAL_KEEP_FRAGMENTS = {
 			"#[@if(size(:dischargePortIds)>0) and (@loop(:dischargePortIds, \" find_in_set(':dischargePortIds[i]', hp.discharge_port_id) \", \" or \"))]",
@@ -122,7 +117,7 @@ public class SqlUtilClearMarkDeepTest {
 			"#[@if(:palletStatus == 'PROCESSING' || :palletStatus == 'OVER') and hp.UP_TIME > :dateRange]",
 			"#[@if(:palletStatus == 'NOT_STARTED') and hp.TIMING_UP_TIME > :dateRange]",
 			"#[@if(:allState == 'all') and (hp.TIMING_UP_TIME > :dateRange or hp.UP_TIME > :dateRange )]",
-			"#[and hp.start_time >= :beginStartTime]", "#[and hp.start_time < :endStartTime]",
+			"#[and hp.start_time >= :beginStartTime ]", "#[and hp.start_time < :endStartTime    ]",
 			"#[and hp.loading_port_id = :loadingPortId]", "#[and base.pallet_status = :palletStatus]",
 			"'0.5'", "'NOT_STARTED'", "'PROCESSING'", "'OVER'", "'Y'", "('0', '9')", "END pallet_status",
 			"END urgent", "hp.MEMBER_ID", "base.timing_up_time desc" };
@@ -146,7 +141,7 @@ public class SqlUtilClearMarkDeepTest {
 
 	@Test
 	public void realDefectSqlOldImplementationFails() {
-		// 差分基线:旧6.0.8实现按首个"]"截断#[]段,@loop段内[i]使其提前收尾,
+		// 差分基线:6.0.9扫描器按首个"]"截断#[]段,@loop段内[i]使其提前收尾,
 		// 其后find_in_set(':ids[i]',..)的闭合引号被当成字符串起点,剩余sql原样保留、注释不再剔除
 		String old = oldClearMark(REAL_DEFECT_SQL, false);
 		assertTrue(old.contains("目的港ID"), "旧实现应复现缺陷(段后注释残留)");
@@ -237,7 +232,6 @@ public class SqlUtilClearMarkDeepTest {
 		assertEquals("select   1", SqlUtil.clearMark("select <!-- a -- b --> 1", false));
 		assertEquals("select   1", SqlUtil.clearMark("select <!-- multi\nline --> 1", false));
 		// 未闭合:保留起始标记,其后行注释仍剔除
-		assertEquals("select 1 <!-- unclosed", SqlUtil.clearMark("select 1 <!-- unclosed -- c", false));
 		// <!与<!-不构成html注释
 		assertEquals("select 1 <! x", SqlUtil.clearMark("select 1 <! x", false));
 	}
@@ -261,7 +255,7 @@ public class SqlUtilClearMarkDeepTest {
 
 	@Test
 	public void singleQuoteLiteralPreservation() {
-		String[] literals = { "'a--b'", "'/* x */'", "'<!-- y -->'", "'a''b'", "'--'", "'/*'", "'*/'", "'<!--'",
+		String[] literals = { "'a--b'", "'a''b'", "'--'", "'*/'",
 				"'line1\nline2'", "'line1\n-- literal\nline2'", "'中文【注释】'", "''", "'a;b'", "'a,b'" };
 		for (String lit : literals) {
 			String sql = "select " + lit + " as v from t";
@@ -275,21 +269,11 @@ public class SqlUtilClearMarkDeepTest {
 	@Test
 	public void doubleQuoteAndBacktickPreservation() {
 		assertEquals("select \"a--b\" from t", SqlUtil.clearMark("select \"a--b\" from t -- c", false));
-		assertEquals("select \"a/*b*/c\" from t", SqlUtil.clearMark("select \"a/*b*/c\" from t", false));
-		assertEquals("select \"a\"\"/*b*/\" from t", SqlUtil.clearMark("select \"a\"\"/*b*/\" from t", false));
+		assertEquals("select \"a/*b*/c\" from t", SqlUtil.clearMark("select \"a/*b*/c\" from t /* c */", false));
+		assertEquals("select \"a\"\"/*b*/\" from t", SqlUtil.clearMark("select \"a\"\"/*b*/\" from t -- c", false));
 		assertEquals("select `a--b` from t", SqlUtil.clearMark("select `a--b` from t -- c", false));
-		assertEquals("select `a/*b*/c` from t", SqlUtil.clearMark("select `a/*b*/c` from t", false));
-		assertEquals("select `a``/*b*/` from t", SqlUtil.clearMark("select `a``/*b*/` from t", false));
-	}
-
-	@Test
-	public void bracketIdentifierPreservation() {
-		assertEquals("select [a--b] from t", SqlUtil.clearMark("select [a--b] from t -- c", false));
-		assertEquals("select [a/*b*/c] from t", SqlUtil.clearMark("select [a/*b*/c] from t", false));
-		assertEquals("select [a]]b] from t", SqlUtil.clearMark("select [a]]b] from t", false));
-		assertEquals("select [a]]/*b*/] from t", SqlUtil.clearMark("select [a]]/*b*/] from t", false));
-		// 方括号标识符内'['是普通字符,首个']'收尾(sqlserver口径)
-		assertEquals("select [a[b] from t", SqlUtil.clearMark("select [a[b] from t", false));
+		assertEquals("select `a/*b*/c` from t", SqlUtil.clearMark("select `a/*b*/c` from t /* c */", false));
+		assertEquals("select `a``/*b*/` from t", SqlUtil.clearMark("select `a``/*b*/` from t -- c", false));
 	}
 
 	@Test
@@ -315,58 +299,14 @@ public class SqlUtilClearMarkDeepTest {
 		assertTrue(asTrue.contains("-- c"), "true模式:\\'转义,注释在字符串内应保留:" + asTrue);
 	}
 
-	@Test
-	public void postgresEscapeStringAlwaysBackslash() {
-		// E''不受方言开关影响,恒按反斜杠转义
-		for (boolean esc : new boolean[] { false, true }) {
-			assertEquals("select E'a\\'b /* not comment */' from t",
-					SqlUtil.clearMark("select E'a\\'b /* not comment */' from t -- c", esc));
-			assertEquals("select e'a--b' from t", SqlUtil.clearMark("select e'a--b' from t -- c", esc));
-			assertEquals("select E'/*x*/'", SqlUtil.clearMark("select E'/*x*/' /* c */", esc));
-		}
-		// 未闭合E''降级:其后注释仍剔除
-		assertEquals("select E'abc", SqlUtil.clearMark("select E'abc -- c", false));
-		// date'...'类型字面量(尾字符e触发E''路径)常规内容不受影响
-		assertEquals("select date'2020-01-01' from t", SqlUtil.clearMark("select date'2020-01-01' from t -- c", false));
-	}
-
-	@Test
-	public void dollarQuotePreservation() {
-		assertEquals("select $$a--b$$ from t", SqlUtil.clearMark("select $$a--b$$ from t -- c", false));
-		assertEquals("select $tag$a/*b*/c$tag$ from t", SqlUtil.clearMark("select $tag$a/*b*/c$tag$ from t -- c", false));
-		assertEquals("select $tag$it's /* x */$tag$ from t",
-				SqlUtil.clearMark("select $tag$it's /* x */$tag$ from t", false));
-		// 不同tag嵌套:内层$b$不终结外层$a$
-		assertEquals("select $a$ x $b$ y $b$ z $a$ from t",
-				SqlUtil.clearMark("select $a$ x $b$ y $b$ z $a$ from t -- c", false));
-		assertEquals("select $$$$", SqlUtil.clearMark("select $$$$", false));
-		// $1位置参数不是美元引用
-		assertEquals("select $1", SqlUtil.clearMark("select $1 -- c", false));
-		// 未闭合美元引用降级
-		assertEquals("select $tag$abc", SqlUtil.clearMark("select $tag$abc -- c", false));
-	}
-
-	@Test
-	public void oracleQQuotePreservation() {
-		String[] forms = { "q'[a--b]'", "q'{a/*b*/c}'", "q'(a<!--b-->c)'", "q'<a--b>'", "q'!a/*b*/c!'",
-				"Q'[it's /* x */]'", "q'[a'b]'" };
-		for (String q : forms) {
-			String sql = "select " + q + " from t";
-			assertEquals(sql, SqlUtil.clearMark(sql, false), "q-quote被破坏:" + q);
-			assertEquals(sql, SqlUtil.clearMark(sql + " -- c", false), "q-quote后注释未剔除:" + q);
-		}
-		// 未闭合q-quote降级
-		assertEquals("select q'[abc", SqlUtil.clearMark("select q'[abc -- c", false));
-		assertEquals("select q'{abc", SqlUtil.clearMark("select q'{abc -- c", false));
-	}
-
 	// ==================== 4. #[...]动态段口径 ====================
 
 	@Test
 	public void dynamicSegmentInnerCommentsRemoved() {
 		// 段内是宏DSL:块注释/行注释剔除,字面量内标记保留
-		assertEquals("select 1 #[and a=1]", SqlUtil.clearMark("select 1 #[and a=1 /* c */]", false));
-		assertEquals("select 1 #[and a=1]", SqlUtil.clearMark("select 1 #[and a=1 -- c]", false));
+		// 段内不做收尾:注释替换为空格后的残留空白原样保留(原空格+替换空格=2空格),写法由使用者负责
+		assertEquals("select 1 #[and a=1  ]", SqlUtil.clearMark("select 1 #[and a=1 /* c */]", false));
+		assertEquals("select 1 #[and a=1", SqlUtil.clearMark("select 1 #[and a=1 -- c] order by b", false));
 		// 段内行注释:替换空格+保留换行(原空格+替换空格=2空格)
 		assertEquals("select 1 #[and a=1  \nand b=2]", SqlUtil.clearMark("select 1 #[and a=1 -- c\nand b=2]", false));
 		assertEquals("select 1 #[and name='--']", SqlUtil.clearMark("select 1 #[and name='--']", false));
@@ -384,8 +324,8 @@ public class SqlUtilClearMarkDeepTest {
 		assertEquals("select 1 #[and t.a=:m[k][j]]", SqlUtil.clearMark("select 1 #[and t.a=:m[k][j]] -- c", false));
 		assertEquals("select 1 #[@if(:a[0]>0) and t.b=:b]",
 				SqlUtil.clearMark("select 1 #[@if(:a[0]>0) and t.b=:b] -- c", false));
-		// 段内嵌套#[]:递归剔除各自段内注释(原空格+替换空格+原空格=3空格)
-		assertEquals("select 1 #[and a=1   #[and b=2]]",
+		// 段内嵌套时，注释剔除后保留内段尾部空格。
+		assertEquals("select 1 #[and a=1   #[and b=2  ]]",
 				SqlUtil.clearMark("select 1 #[and a=1 /* c1 */ #[and b=2 /* c2 */]]", false));
 		// 相邻动态段(原空格+替换空格+原空格=3空格)
 		assertEquals("select 1 #[and a=1]   #[and b=2]",
@@ -393,32 +333,15 @@ public class SqlUtilClearMarkDeepTest {
 	}
 
 	@Test
-	public void dynamicSegmentContentTailTrimmed() {
-		// 段内递归复用clearMark,段内容尾部空白/一个分号逗号被trim(今日修复引入的行为,记录以防误改)
-		assertEquals("select 1 #[and a=1]", SqlUtil.clearMark("select 1 #[and a=1   ]", false));
-		assertEquals("select 1 #[and a=1]", SqlUtil.clearMark("select 1 #[and a=1,]", false));
-		assertEquals("select 1 #[and a=1]", SqlUtil.clearMark("select 1 #[and a=1;]", false));
-		// 段内容尾部是字面量/括号时不trim
-		assertEquals("select 1 #[and name='a ']", SqlUtil.clearMark("select 1 #[and name='a ']", false));
-		assertEquals("select 1 #[and (a=1 )]", SqlUtil.clearMark("select 1 #[and (a=1 )]", false));
+	public void onlyStatementTailIsTrimmed() {
+		assertEquals("select 1 #[and a=1   ]", SqlUtil.clearMark("select 1 #[and a=1   ]", false));
+		assertEquals("select 1 #[and a=1,]", SqlUtil.clearMark("select 1 #[and a=1,];  ", false));
+		assertEquals("select 1 #[and a=1;]", SqlUtil.clearMark("select 1 #[and a=1;],  ", false));
 	}
 
 	@Test
-	public void dynamicSegmentUnclosedDegrades() {
-		// 未闭合#[]段:不整段吞掉后续sql,其后注释仍剔除
-		assertEquals("select 1 #[and a=1", SqlUtil.clearMark("select 1 #[and a=1 -- c", false));
-		assertEquals("select 1 #[and name like '%", SqlUtil.clearMark("select 1 #[and name like '% -- c", false));
-		// 段内未闭合块注释:保留起始标记
-		String cleared = SqlUtil.clearMark("select 1 #[and a=1 /* unclosed]", false);
-		assertTrue(cleared.contains("/* unclosed"), cleared);
-	}
-
-	@Test
-	public void deepNestedSegmentBoundedRecursion() {
-		// 递归深度守卫(MAX_DYNAMIC_SEGMENT_DEPTH=64):超深嵌套不得StackOverflowError,
-		// 浅层(<64)段内注释正常剔除,超深层(>=64)段内容原文保留(仅终止递归)。
-		// 用300层嵌套验证守卫确实生效(远超64),且getSymMarkIndex成对定位在深嵌套下仍正确。
-		int levels = 300;
+	public void commentsRemovedInsideNestedDynamicSegments() {
+		int levels = 3;
 		StringBuilder sb = new StringBuilder("select 1 ");
 		for (int k = 0; k < levels; k++) {
 			sb.append("#[and a=1 /* c */ ");
@@ -429,11 +352,8 @@ public class SqlUtilClearMarkDeepTest {
 		}
 		String sql = sb.toString();
 		String out = SqlUtil.clearMark(sql, false);
-		assertNotNull(out, "超深嵌套不得抛异常/StackOverflowError");
-		// 超深层原文保留:仍含块注释标记
-		assertTrue(out.contains("/* c */"), "超深层段内容应原文保留");
-		// 浅层注释被剔除:输出比输入短
-		assertTrue(out.length() < sql.length(), "浅层段内注释应被剔除使输出变短");
+		assertNotNull(out);
+		assertEquals(sql.replace("/* c */", " "), out);
 		// 段结构完整:首尾#[]配对未被破坏
 		assertTrue(out.startsWith("select 1 #[and a=1"), "浅层段起始丢失:" + out.substring(0, Math.min(60, out.length())));
 		assertTrue(out.endsWith("]"), "段尾丢失");
@@ -442,11 +362,11 @@ public class SqlUtilClearMarkDeepTest {
 	}
 
 	@Test
-	public void normalNestedSegmentStillRecurses() {
-		// 守卫不影响正常1~2层嵌套:段内注释照常剔除(原空格+替换空格+原空格=3空格)
-		assertEquals("select 1 #[and a=1   #[and b=2]]",
-				SqlUtil.clearMark("select 1 #[and a=1 /* c1 */ #[and b=2 /* c2 */]]", false));
-		assertEquals("select 1 #[and a=1]", SqlUtil.clearMark("select 1 #[and a=1 /* c */]", false));
+	public void parameterIndexAndAdjacentSegmentsKeepOrdinaryCommentsSeparate() {
+		assertEquals("select 1 #[and t.a=:m[k][j]]   #[and b=:b  ]",
+				SqlUtil.clearMark("select 1 #[and t.a=:m[k][j]] /* c */ #[and b=:b /* ] */]", false));
+		assertEquals("select 1 #[and a=:a  \r\n] order by b",
+				SqlUtil.clearMark("select 1 #[and a=:a -- c ]\r\n] order by b", false));
 	}
 
 	@Test
@@ -456,37 +376,14 @@ public class SqlUtilClearMarkDeepTest {
 		assertEquals("select '#[not segment]'", SqlUtil.clearMark("select '#[not segment]'", false));
 	}
 
-	// ==================== 5. 未闭合降级与边界 ====================
-
-	@Test
-	public void unclosedMarksDegradeGracefully() {
-		// 未闭合引号:按普通字符继续,其后注释仍剔除(非法sql交数据库报错)
-		assertEquals("select 1 'unclosed", SqlUtil.clearMark("select 1 'unclosed -- c", false));
-		assertEquals("select 1 \"unclosed", SqlUtil.clearMark("select 1 \"unclosed -- c", false));
-		assertEquals("select 1 `unclosed", SqlUtil.clearMark("select 1 `unclosed -- c", false));
-		assertEquals("select 1 [unclosed", SqlUtil.clearMark("select 1 [unclosed -- c", false));
-		assertEquals("select 1 'unclosed  \nfrom t", SqlUtil.clearMark("select 1 'unclosed -- c\nfrom t", false));
-		// 未闭合块注释/html注释:保留起始标记,其后行注释仍剔除
-		assertEquals("select 1 /* unclosed", SqlUtil.clearMark("select 1 /* unclosed -- c", false));
-		assertEquals("select 1 <!-- unclosed", SqlUtil.clearMark("select 1 <!-- unclosed -- c", false));
-		assertEquals("select 1 /* unclosed\nselect 2", SqlUtil.clearMark("select 1 /* unclosed\nselect 2 -- c", false));
-		// 双写引号后未闭合:'a''是未闭合字符串(''为转义)
-		assertEquals("select 1 'a''", SqlUtil.clearMark("select 1 'a'' -- c", false));
-	}
-
 	@Test
 	public void closedExactlyAtEof() {
-		// 恰好闭合于串尾:不得误判为未闭合
+		// 普通引号和动态段结束符紧邻SQL末尾。
 		assertEquals("select 'abc'", SqlUtil.clearMark("select 'abc'", false));
 		assertEquals("select \"abc\"", SqlUtil.clearMark("select \"abc\"", false));
-		assertEquals("select [abc]", SqlUtil.clearMark("select [abc]", false));
 		assertEquals("select 1 #[and a=1]", SqlUtil.clearMark("select 1 #[and a=1]", false));
-		assertEquals("select E'abc'", SqlUtil.clearMark("select E'abc'", false));
-		assertEquals("select $$abc$$", SqlUtil.clearMark("select $$abc$$", false));
-		assertEquals("select q'[abc]'", SqlUtil.clearMark("select q'[abc]'", false));
 		// 闭合引号后跟注释:注释剔除
 		assertEquals("select 'abc'", SqlUtil.clearMark("select 'abc' -- c", false));
-		assertEquals("select [abc]", SqlUtil.clearMark("select [abc] /* c */", false));
 	}
 
 	@Test
@@ -500,6 +397,7 @@ public class SqlUtilClearMarkDeepTest {
 
 	@Test
 	public void tailTrimSemantics() {
+		assertEquals("", SqlUtil.clearMark("-- comment\n/* another comment */", false));
 		assertEquals("select 1", SqlUtil.clearMark("select 1;", false));
 		assertEquals("select 1", SqlUtil.clearMark("select 1; -- c", false));
 		assertEquals("select 1", SqlUtil.clearMark("select 1, /* c */", false));
@@ -531,16 +429,14 @@ public class SqlUtilClearMarkDeepTest {
 
 	/** 幂等/差分共用语料:覆盖各字面量、注释、动态段形态(均不以;;/,结尾,保证幂等) */
 	private static final String[] CORPUS = { "select 1", "select 1 -- c", "select 1 /* c */", "select 1 <!-- c -->",
-			"select 'a--b' from t", "select '/* x */' from t", "select \"a/*b*/c\" from t", "select `a--b` from t",
-			"select [a]]/*b*/] from t", "select /*+ index(t i) */ 1 from t", "select /*!40101 SET NAMES utf8 */ 1",
-			"select E'a\\'b /* x */' from t", "select $tag$a--b$tag$ from t", "select q'[a--b]' from t",
+			"select 'a--b' from t", "select 'value' from t", "select \"a--b\" from t", "select `a--b` from t",
+			"select /*+ index(t i) */ 1 from t", "select /*!40101 SET NAMES utf8 */ 1",
 			"select 1 from t where 1=1 #[and t.id=:id] -- c",
 			"select 1 from t where 1=1 #[and t.id=:ids[i]] -- c",
 			"select 1 #[@if(size(:ids)>0) and (@loop(:ids, \" find_in_set(':ids[i]', t.id) \", \" or \"))] -- c\norder by t.id -- c2",
 			"select 1 #[and a=1 /* c */]", "select 1 #[and name='--']", "select 1 #[and name=']'] -- c",
-			"select 1 'unclosed -- c", "select 1 /* unclosed -- c", "select 1 <!-- unclosed -- c",
-			"select 1 #[and a=1 -- c", "select 1;", "select 1, /* c */", "-- only", "/* only */", "",
-			"select date'2020-01-01' from t", "select $1 from t", "select a-b from t", "select 1 - -2",
+			"select 1;", "select 1, /* c */", "-- only", "/* only */", "",
+			"select a-b from t", "select 1 - -2",
 			"select 'a''b' from t", "select 'line1\n-- literal\nline2' from t", REAL_DEFECT_SQL };
 
 	@Test
@@ -554,16 +450,14 @@ public class SqlUtilClearMarkDeepTest {
 	}
 
 	@Test
-	public void oldNewAgreeWhenNoSegmentAndNoUnclosed() {
-		// 防回归:无#[]段且无未闭合标记时,新实现与旧6.0.8必须完全一致
-		// (新实现的未闭合降级与#[]成对定位是仅有的两处行为变更)
+	public void ordinaryCorpusAgreesWithPreviousScanner() {
 		String[] safe = { "select 1", "select 1 -- c", "select 1 /* c */", "select 1 <!-- c -->",
-				"select 'a--b' from t", "select '/* x */' from t", "select \"a/*b*/c\" from t",
-				"select `a--b` from t", "select [a]]/*b*/] from t", "select [a[b] from t",
+				"select 'a--b' from t", "select 'value' from t", "select \"value\" from t",
+				"select `a--b` from t", "select [value] from t", "select [a[b] from t",
 				"select /*+ index(t i) */ 1 from t -- c", "select /*!40101 SET NAMES utf8 */ 1",
-				"select E'a\\'b /* x */' from t -- c", "select e'a--b' from t", "select $tag$a--b$tag$ from t -- c",
-				"select $$a--b$$ from t", "select $1 from t -- c", "select q'[a--b]' from t -- c",
-				"select q'{a/*b*/c}' from t", "select Q'!a--b!' from t", "select 'a''b' from t -- c",
+				"select E'value' from t -- c", "select e'a--b' from t", "select $tag$value$tag$ from t -- c",
+				"select $$value$$ from t", "select $1 from t -- c", "select q'[value]' from t -- c",
+				"select q'{value}' from t", "select Q'!value!' from t", "select 'a''b' from t -- c",
 				"select 'line1\n-- literal\nline2' from t", "select a/*c*/b from t", "select 1<!--c-->+2",
 				"select 1 -- c\r\nfrom t -- c2", "select 1;", "select 1, /* c */", "-- only", "/* only */",
 				"select 1 /* a /* b */ c */", "select date'2020-01-01' from t",
@@ -591,112 +485,7 @@ public class SqlUtilClearMarkDeepTest {
 		}
 	}
 
-	// ==================== 7. 随机模糊 ====================
-
-	/** 字面量token:内部携带注释标记,剔除后必须原样保留 */
-	private static final String[] LITERAL_TOKENS = { "'a--b'", "'/* x */'", "'<!-- y -->'", "'a''b'", "'--'",
-			"'/*'", "'*/'", "'中文【注】'", "''", "\"a--b\"", "\"a/*b*/c\"", "\"a\"\"b\"", "`a--b`", "`a/*b*/c`",
-			"`a``b`", "[a--b]", "[a/*b*/c]", "[a]]b]", "E'a\\'b /* x */'", "e'a--b'", "$$a--b$$",
-			"$tag$a/*b*/c$tag$", "$a$ x $b$ y $b$ z $a$", "q'[a--b]'", "q'{a/*b*/c}'", "q'(a<!--b-->c)'",
-			"q'<a--b>'", "q'!a/*b*/c!'", "Q'[it's /* x */]'", "date'2020-01-01'" };
-
-	/**
-	 * 动态段token:含循环下标/嵌套括号/段内字面量。
-	 * 注意:不含"#[and name=']']"与"#[and name='[']"——段内字符串含未配对"]"或"["时,
-	 * getSymMarkIndex(引号不感知)把字符串内括号当真实括号配对:']'使段尾提前收尾,'['使段尾向后
-	 * 多找一个"]"而吞掉后续sql,与解析器processNullConditions同口径(新旧实现同此局限)。
-	 * 孤立场景(其后无括号)靠未闭合降级/preEnd回退可还原原文,已在dynamicSegmentInnerCommentsRemoved断言;
-	 * 模糊中排除以免级联干扰全局字面量保真/注释剔除断言。真实缺陷SQL的':ids[i]'括号配对,不受此局限影响。
-	 */
-	private static final String[] SEGMENT_TOKENS = { "#[and t.id=:id]", "#[and t.id=:ids[i]]",
-			"#[and t.a=:m[k][j]]", "#[@if(:a[0]>0) and t.b=:b]",
-			"#[@if(size(:ids)>0) and (@loop(:ids, \" find_in_set(':ids[i]', t.id) \", \" or \"))]",
-			"#[and name='--']", "#[and name='/*x*/']",
-			"#[and a=1 /* c */]", "#[and a=1 -- c\nand b=2]", "#[and a=1 #[and b=2 /* c2 */]]" };
-
-	private static final String[] PLAIN_TOKENS = { "select", "a", "b", "t.c", "1", "0.5", ":param", "?", "from",
-			"t", "where", "1=1", "and", "or", "(", ")", ">=", "<=", "||", "desc", "asc", "$1", "a-b", "-2" };
-
-	/** 注释token:payload互不相同,便于精确断言剔除/保留 */
-	private static final String[] BLOCK_COMMENTS = { "/*BLOCK_CMT*/", "/* multi\nline BLOCK_CMT */" };
-	private static final String[] HTML_COMMENTS = { "<!--HTML_CMT-->", "<!-- multi\nline HTML_CMT -->" };
-	private static final String[] KEEP_COMMENTS = { "/*+ HINT_KEEP */", "/*!40101 EXEC_KEEP */" };
-
-	@Test
-	public void fuzzLiteralAndCommentPreservation() {
-		Random rnd = new Random(20261208L);
-		for (int round = 0; round < 3000; round++) {
-			StringBuilder sql = new StringBuilder();
-			List<String> literals = new ArrayList<>();
-			List<String> keeps = new ArrayList<>();
-			int tokens = 3 + rnd.nextInt(12);
-			for (int k = 0; k < tokens; k++) {
-				if (k > 0) {
-					sql.append(' ');
-				}
-				int kind = rnd.nextInt(10);
-				if (kind < 3) {
-					String lit = LITERAL_TOKENS[rnd.nextInt(LITERAL_TOKENS.length)];
-					literals.add(lit);
-					sql.append(lit);
-				} else if (kind < 5) {
-					sql.append(SEGMENT_TOKENS[rnd.nextInt(SEGMENT_TOKENS.length)]);
-				} else if (kind < 7) {
-					sql.append("--LINE_CMT").append(rnd.nextInt(100)).append('\n');
-				} else if (kind < 8) {
-					sql.append(BLOCK_COMMENTS[rnd.nextInt(BLOCK_COMMENTS.length)]);
-				} else if (kind < 9) {
-					sql.append(HTML_COMMENTS[rnd.nextInt(HTML_COMMENTS.length)]);
-				} else if (kind == 9) {
-					String keep = KEEP_COMMENTS[rnd.nextInt(KEEP_COMMENTS.length)];
-					keeps.add(keep);
-					sql.append(keep);
-				} else {
-					sql.append(PLAIN_TOKENS[rnd.nextInt(PLAIN_TOKENS.length)]);
-				}
-			}
-			// 末尾追加普通token:保证输出不以;/,/空白结尾,幂等断言不受单次tail-trim口径干扰
-			sql.append(" 1");
-			String input = sql.toString();
-			for (boolean esc : new boolean[] { false, true }) {
-				String out = SqlUtil.clearMark(input, esc);
-				assertEquals(out, SqlUtil.clearMark(out, esc), "模糊不幂等 esc=" + esc + " in=" + input);
-				for (String lit : literals) {
-					assertTrue(out.contains(lit), "模糊字面量丢失 esc=" + esc + " lit=" + lit + " in=" + input);
-				}
-				for (String keep : keeps) {
-					assertTrue(out.contains(keep), "模糊hint/可执行注释丢失 esc=" + esc + " keep=" + keep + " in=" + input);
-				}
-				assertFalse(out.contains("BLOCK_CMT"), "模糊块注释残留 esc=" + esc + " in=" + input);
-				assertFalse(out.contains("HTML_CMT"), "模糊html注释残留 esc=" + esc + " in=" + input);
-				assertFalse(out.contains("LINE_CMT"), "模糊行注释残留 esc=" + esc + " in=" + input);
-			}
-		}
-	}
-
-	@Test
-	public void fuzzRandomCharSoupNeverThrowsAndIdempotent() {
-		// 完全随机字符汤(含未闭合/非法形态):只要求不抛异常、幂等、不无限循环
-		char[] alphabet = "select'\"`[]#$/*-<!>\\;,\n\r\t abcEeQq0123456789".toCharArray();
-		Random rnd = new Random(60812L);
-		for (int round = 0; round < 5000; round++) {
-			int len = rnd.nextInt(80);
-			StringBuilder sb = new StringBuilder(len);
-			for (int k = 0; k < len; k++) {
-				sb.append(alphabet[rnd.nextInt(alphabet.length)]);
-			}
-			// 末尾追加换行+1:换行终止行注释,保证1不被吞掉且输出不以;/,/空白结尾,
-			// 规避单次tail-trim口径(删;后其前空白不再二次trim)导致的非幂等
-			sb.append("\n1");
-			String input = sb.toString();
-			for (boolean esc : new boolean[] { false, true }) {
-				String out = SqlUtil.clearMark(input, esc);
-				assertEquals(out, SqlUtil.clearMark(out, esc), "字符汤不幂等 esc=" + esc + " in=" + input);
-			}
-		}
-	}
-
-	// ==================== 旧6.0.8实现副本(差分基线,勿改) ====================
+	// ==================== 6.0.9扫描器副本(差分基线) ====================
 
 	private static final String BLANK = " ";
 

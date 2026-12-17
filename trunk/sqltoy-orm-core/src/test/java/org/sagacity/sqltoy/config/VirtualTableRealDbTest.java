@@ -30,7 +30,7 @@ public class VirtualTableRealDbTest {
 			{ "db2", "com.ibm.db2.jcc.DB2Driver", "jdbc:db2://localhost:50000/SQLTOYDB", "db2inst1", "Sqltoy@2026",
 					"db2" },
 			{ "hana", "com.sap.db.jdbc.Driver", "jdbc:sap://localhost:39041/?databaseName=HXE", "SYSTEM",
-					"Sqltoy2026", "hana" },
+					"Sqltoy@2026", "hana" },
 			{ "dm", "dm.jdbc.driver.DmDriver", "jdbc:dm://localhost:5236?schema=SYSDBA", "SYSDBA", "Sqltoy@2026",
 					"dm" },
 			{ "mysql", "com.mysql.cj.jdbc.Driver",

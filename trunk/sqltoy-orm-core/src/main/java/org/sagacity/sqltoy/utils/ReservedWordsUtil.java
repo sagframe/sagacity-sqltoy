@@ -20,6 +20,8 @@ public class ReservedWordsUtil {
 	// 读侧(全部业务sql处理线程)无锁读取已发布快照,不修改既发布对象
 	private static volatile Set<String> reservedWords = ConcurrentHashMap.newKeySet();
 	private static volatile Pattern singlePattern = null;
+	/** 保留字状态版本:供按内容缓存的 SQL 转换结果失效,避免全局保留字变化后命中旧产物 */
+	private static volatile long version = 0L;
 
 	private ReservedWordsUtil() {
 	}
@@ -49,6 +51,7 @@ public class ReservedWordsUtil {
 		// 先发布集合再发布正则(均为volatile),读侧按快照消费
 		reservedWords = merged;
 		singlePattern = Pattern.compile("(?i)(\\W||\\s)(`|'|\"|\\[)(" + fullRegex + ")(`|'|\"|\\])(\\s||\\W)");
+		version++;
 	}
 
 	/**
@@ -59,6 +62,7 @@ public class ReservedWordsUtil {
 		// 与put相同的发布顺序:先集合后正则,读侧按volatile快照消费
 		reservedWords = ConcurrentHashMap.newKeySet();
 		singlePattern = null;
+		version++;
 	}
 
 	/**
@@ -93,6 +97,12 @@ public class ReservedWordsUtil {
 		reservedWords = remain;
 		singlePattern = (fullRegex.length() == 0) ? null
 				: Pattern.compile("(?i)(\\W||\\s)(`|'|\"|\\[)(" + fullRegex + ")(`|'|\"|\\])(\\s||\\W)");
+		version++;
+	}
+
+	/** 当前保留字集合的变更版本,用于隔离依赖保留字判断的 SQL 缓存。 */
+	public static long getVersion() {
+		return version;
 	}
 
 	/**

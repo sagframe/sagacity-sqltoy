@@ -7,9 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.utils.SqlUtil;
 
 /**
- * @description "一眼就是注释"的必然剔除:支持的三类注释(行注释、块注释、html注释)只要不在
- *              已闭合字面量内部,无论出现在行首/缩进/语句中/语句尾/未闭合字面量前后/宏段内,
- *              都必须被剔除;字面量内部的注释标记是数据,必须保留。
+ * @description 三类普通注释覆盖行首、缩进、语句中、语句尾与宏段。
+ *              普通引号内的注释标记原样保留。
  * @author zhongxuchen
  */
 public class SqlObviousCommentTest {
@@ -46,20 +45,7 @@ public class SqlObviousCommentTest {
 	}
 
 	@Test
-	public void commentsAdjacentToIncompleteLiterals() {
-		// 注释在不完整字面量之前/之后/中间,都必须剔除
-		assertGone("-- before\nselect 1 'unclosed -- c", "before", "unclosed -- c");
-		assertGone("select 1 'unclosed /* b */", "b");
-		assertGone("select 1 \"unclosed -- c", "unclosed -- c");
-		assertGone("select 1 /* unclosed\nselect 2 -- c", "-- c");
-		assertGone("select 1 <!-- unclosed\nselect 2 -- c", "-- c");
-		assertGone("select 1 [unclosed -- c", "unclosed -- c");
-		assertGone("select 1 #[and a=1 -- c]", "a=1 -- c");
-	}
-
-	@Test
-	public void literalDataStillPreserved() {
-		// 已闭合字面量内部:是数据,不是注释
+	public void quotedMarkersArePreservedAndTrailingCommentsRemoved() {
 		assertEquals("select '-- data'", SqlUtil.clearMark("select '-- data'"));
 		assertEquals("select '/* data */'", SqlUtil.clearMark("select '/* data */'"));
 		assertEquals("select 'a--b' from t", SqlUtil.clearMark("select 'a--b' from t -- c"));

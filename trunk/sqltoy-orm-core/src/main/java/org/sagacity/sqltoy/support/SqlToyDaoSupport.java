@@ -172,10 +172,12 @@ public class SqlToyDaoSupport {
 				if (distributeIdGenerator == null) {
 					try {
 						// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
-						distributeIdGenerator = (DistributeIdGenerator) BeanUtil
+						DistributeIdGenerator generator = (DistributeIdGenerator) BeanUtil
 								.loadClass(sqlToyContext.getDistributeIdGeneratorClass(), null).getDeclaredConstructor()
 								.newInstance();
-						distributeIdGenerator.initialize(sqlToyContext.getAppContext());
+						generator.initialize(sqlToyContext.getAppContext());
+						// 初始化成功后再发布volatile字段:失败时保持null,后续调用可重试而不是复用半初始化实例
+						distributeIdGenerator = generator;
 					} catch (Exception e) {
 						logger.error("getDistributeIdGenerator method execution failed", e);
 						throw new DataAccessException(
@@ -940,10 +942,13 @@ public class SqlToyDaoSupport {
 			if (StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN)) {
 				SqlToyConfig countSqlConfig = sqlToyContext.getSqlToyConfig(countSql, SqlType.search, dialect,
 						QueryExecutorBuilder.getParamValues(queryExecutor));
-				sqlToyConfig.setCountSql(countSqlConfig.getSql());
+				// 保留展开后的count源码(含原始?),供分页命名/跨方言重解析;直接存getSql()产物会丢失sourceCountSql,
+				// 函数复制占位符时多出的命名参数无值、realDialectFirst下也无法按真实方言重解析
+				String countSource = countSqlConfig.getSourceSql() != null ? countSqlConfig.getSourceSql()
+						: countSqlConfig.getSql();
+				SqlConfigParseUtils.configureCountSql(sqlToyConfig, countSource, dialect);
 			} else {
-				// update 2026-12-09 自定义countSql未经配置解析:先按方言清理注释,再交给prepareCountSql/processSql
-				sqlToyConfig.setCountSql(SqlConfigParseUtils.clearCountSql(countSql, dialect));
+				SqlConfigParseUtils.configureCountSql(sqlToyConfig, countSql, dialect);
 			}
 		}
 		QueryResult result;
@@ -1741,11 +1746,19 @@ public class SqlToyDaoSupport {
 		}
 		HashMap<String, Object[]> cacheData = sqlToyContext.getTranslateManager().getCacheData(cacheName, cacheType);
 		// translateFetchFailPolicy=warn、缓存未配置或拉取失败时可能返回 null,按空缓存处理
-		if (cacheData == null || cacheData.isEmpty()) {
+		if (cacheData == null) {
 			return new ArrayList<T>();
 		}
-		if (null == reusltType || reusltType == Array.class) {
-			return new ArrayList(cacheData.values());
+		// 全量导出只在收集结果行时持锁，避免复制整张 Map，对象转换在锁外完成。
+		List<Object[]> cacheRows;
+		synchronized (cacheData) {
+			cacheRows = new ArrayList<>(cacheData.size());
+			for (Object[] row : cacheData.values()) {
+				cacheRows.add(row);
+			}
+		}
+		if (cacheRows.isEmpty() || null == reusltType || reusltType == Array.class) {
+			return (List<T>) cacheRows;
 		}
 		String[] props = translateConfig.getProperties();
 		// 注意直接sql定义的缓存，框架会自动获取label
@@ -1757,7 +1770,7 @@ public class SqlToyDaoSupport {
 		if (reusltType == Map.class || reusltType == HashMap.class || reusltType == LinkedHashMap.class
 				|| reusltType == IgnoreKeyCaseMap.class || reusltType == IgnoreCaseLinkedMap.class) {
 			List result = new ArrayList();
-			Iterator<Object[]> iter = cacheData.values().iterator();
+			Iterator<Object[]> iter = cacheRows.iterator();
 			Object[] row;
 			int mapType = 1;
 			if (reusltType == LinkedHashMap.class) {
@@ -1786,7 +1799,7 @@ public class SqlToyDaoSupport {
 			}
 			return result;
 		}
-		return (List<T>) BeanUtil.reflectListToBean(sqlToyContext.getTypeHandler(), cacheData.values(), props, null,
+		return (List<T>) BeanUtil.reflectListToBean(sqlToyContext.getTypeHandler(), cacheRows, props, null,
 				reusltType);
 	}
 

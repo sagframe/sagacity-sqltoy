@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -88,5 +89,23 @@ public class SqlLoopAndTranslateFactoryTest {
 				cacheModel);
 		assertEquals(2, result.size());
 		assertEquals("v1", result.get("K1")[1]);
+	}
+
+	@Test
+	public void hashMapWithNullValueDoesNotThrow() throws Exception {
+		TranslateConfigModel cacheModel = new TranslateConfigModel();
+		cacheModel.setCache("nullValueCache");
+		java.util.HashMap<String, Object> rows = new java.util.HashMap<String, Object>();
+		rows.put("K1", null);
+		java.lang.reflect.Method method = TranslateFactory.class.getDeclaredMethod("wrapCacheResult", Object.class,
+				TranslateConfigModel.class);
+		method.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		java.util.HashMap<String, Object[]> result = (java.util.HashMap<String, Object[]>) assertDoesNotThrow(
+				() -> method.invoke(null, rows, cacheModel));
+		assertNotNull(result);
+		assertEquals(1, result.size());
+		assertEquals("K1", result.get("K1")[0]);
+		assertNull(result.get("K1")[1]);
 	}
 }

@@ -70,7 +70,11 @@ public final class CacheMatchIndex {
 	 */
 	private Map<String, List<String>> buildColumn(final int col) {
 		Map<String, List<String>> valueKeys = new HashMap<String, List<String>>();
-		for (Map.Entry<String, Object[]> entry : cacheDataMap.entrySet()) {
+		List<Map.Entry<String, Object[]>> entries;
+		synchronized (cacheDataMap) {
+			entries = new ArrayList<Map.Entry<String, Object[]>>(cacheDataMap.entrySet());
+		}
+		for (Map.Entry<String, Object[]> entry : entries) {
 			Object[] row = entry.getValue();
 			if (row == null || col >= row.length || row[col] == null) {
 				continue;
@@ -109,8 +113,12 @@ public final class CacheMatchIndex {
 
 	private Map<String, Integer> buildKeyOrder() {
 		Map<String, Integer> order = new HashMap<String, Integer>(cacheDataMap.size() * 2);
+		List<String> keys;
+		synchronized (cacheDataMap) {
+			keys = new ArrayList<String>(cacheDataMap.keySet());
+		}
 		int seq = 0;
-		for (String mapKey : cacheDataMap.keySet()) {
+		for (String mapKey : keys) {
 			order.put(mapKey, Integer.valueOf(seq++));
 		}
 		return Collections.unmodifiableMap(order);

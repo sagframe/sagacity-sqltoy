@@ -57,7 +57,8 @@ public class Nvl extends IFunction {
 			}
 			if (dialect == DBType.ORACLE || dialect == DBType.DM || dialect == DBType.OCEANBASE
 					|| dialect == DBType.ORACLE11) {
-				return super.IGNORE;
+				// nvl2 为原生函数，保留调用并使用已完成适配的内层参数。
+				return wrapArgs(functionName, args);
 			}
 			return "case when " + args[0] + " is not null then " + args[1] + " else " + args[2] + " end";
 		}

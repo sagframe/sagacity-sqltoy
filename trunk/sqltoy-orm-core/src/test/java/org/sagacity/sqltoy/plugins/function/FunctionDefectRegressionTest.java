@@ -1,10 +1,13 @@
 package org.sagacity.sqltoy.plugins.function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Arrays;
@@ -224,7 +227,7 @@ public class FunctionDefectRegressionTest {
 	@Test
 	@DisplayName("SQL Server周截断按ISO周一锚定,不受DATEFIRST影响")
 	public void sqlServerWeekTruncation() {
-		assertEquals("select DATEADD(day,-((DATEDIFF(day,0,create_time))%7),CONVERT(date,create_time)) from t",
+		assertEquals("select DATEADD(day,-((DATEDIFF(day,0,create_time)%7+7)%7),CONVERT(date,create_time)) from t",
 				n(c("select trunc(create_time,'IW') from t", "sqlserver")));
 	}
 
@@ -279,6 +282,358 @@ public class FunctionDefectRegressionTest {
 			assertEquals("2026-03-20 14:30:45", query(st,
 					c("select to_date('2026-03-20 14:30:45','yyyy-MM-dd hh24:mi:ss') from (select 1) x", "sqlite")));
 		}
+	}
+
+	@Test
+	public void nativeOuterCallKeepsConvertedInnerCall() throws Exception {
+		String sql = c("select substr(mid(?,2,3),?,2)", "sqlite");
+		assertEquals("select substr(substr(?,2,3),?,2)", sql);
+		assertEquals("select nvl2(nvl(null,'x'),'yes','no') from dual",
+				c("select nvl2(ifnull(null,'x'),'yes','no') from dual", "oracle"));
+		String unsupported = "select substr(mid('abcdef',2,3) /* 保留 */)";
+		assertEquals(unsupported, c(unsupported, "sqlite"));
+		assertEquals(unsupported + ", substr('x',1,1)", c(unsupported + ", mid('x',1,1)", "sqlite"));
+		try (Connection conn = DriverManager.getConnection("jdbc:sqlite::memory:");
+				PreparedStatement st = conn.prepareStatement(sql)) {
+			st.setString(1, "abcdef");
+			st.setInt(2, 2);
+			try (ResultSet rs = st.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("cd", rs.getString(1));
+			}
+		}
+	}
+
+	@Test
+	public void concatWsPropagatesNullSeparatorWithoutDroppingArguments() throws Exception {
+		try (Connection conn = DriverManager.getConnection("jdbc:sqlite::memory:");
+				Statement st = conn.createStatement()) {
+			assertEquals("null", query(st, c("select concat_ws(NULL,'a',NULL)", "sqlite")));
+			assertEquals("null", query(st, c("select concat_ws(t.sep,'a','b') from (select NULL as sep) t", "sqlite")));
+			assertEquals("ab", query(st, c("select concat_ws('','a','b')", "sqlite")));
+			assertEquals("a-b", query(st, c("select concat_ws(t.sep,'a',NULL,'b') from (select '-' as sep) t", "sqlite")));
+		}
+		assertEquals("select (case when ? is null then null else concat(?,'') end)",
+				c("select concat_ws(?,?)", "sqlserver"));
+		String positional = c("select concat_ws(?,?)", "h2");
+		try (Connection conn = DriverManager.getConnection("jdbc:h2:mem:");
+				PreparedStatement st = conn.prepareStatement(positional)) {
+			st.setString(1, "-");
+			st.setString(2, "value");
+			try (ResultSet rs = st.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("value", rs.getString(1));
+			}
+			st.setNull(1, java.sql.Types.VARCHAR);
+			try (ResultSet rs = st.executeQuery()) {
+				assertTrue(rs.next());
+				assertNull(rs.getObject(1));
+			}
+		}
+	}
+	@Test
+	@DisplayName("H2位置分隔符+列参数不再生成引用外层列的相关派生表")
+	public void concatWsPositionalSeparatorWithColumnArgumentOnH2() throws Exception {
+		String converted = c("select concat_ws(?, name, 'x') from w", "h2");
+		// 只把分隔符放进values,列参数留在标量子查询的select列表
+		assertTrue(converted.contains("from (values (?)) sqltoy_args(ws_arg0)"), converted);
+		assertFalse(converted.contains("values (?, name"), converted);
+		assertEquals(1, converted.chars().filter(ch -> ch == '?').count(), converted);
+		try (Connection conn = DriverManager.getConnection("jdbc:h2:mem:");
+				Statement ddl = conn.createStatement()) {
+			ddl.execute("create table w(name varchar(20))");
+			ddl.execute("insert into w values('ab')");
+			try (PreparedStatement st = conn.prepareStatement(converted)) {
+				st.setString(1, "-");
+				try (ResultSet rs = st.executeQuery()) {
+					assertTrue(rs.next());
+					assertEquals("ab-x", rs.getString(1));
+				}
+				// 分隔符为NULL时仍返回NULL（与MySQL语义一致）
+				st.setNull(1, java.sql.Types.VARCHAR);
+				try (ResultSet rs = st.executeQuery()) {
+					assertTrue(rs.next());
+					assertNull(rs.getObject(1));
+				}
+			}
+		}
+	}
+
+	@Test
+	public void concatWsNativeNullGuardIsStableAndBindsInOrder() throws Exception {
+		String named = c("select concat_ws(:sep,:first,:second)", "sqlserver");
+		assertTrue(named.contains("(:sep) is null"), named);
+		assertEquals(named, c(named, "sqlserver"));
+		assertEquals("select concat_ws('-',a,b) from t", c("select concat_ws('-',a,b) from t", "sqlserver"));
+		String nullable = c("select concat_ws(nullif(t.sep,''),t.x,t.y) from t", "sqlserver");
+		assertTrue(nullable.contains("(nullif(t.sep,'')) is null"), nullable);
+		assertEquals(nullable, c(nullable, "sqlserver"));
+		try (Connection conn = DriverManager.getConnection("jdbc:h2:mem:");
+				PreparedStatement st = conn.prepareStatement(c("select concat_ws(?,?,?)", "h2"))) {
+			st.setString(1, "-");
+			st.setString(2, "left");
+			st.setString(3, "right");
+			try (ResultSet rs = st.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("left-right", rs.getString(1));
+			}
+			st.setNull(1, java.sql.Types.VARCHAR);
+			try (ResultSet rs = st.executeQuery()) {
+				assertTrue(rs.next());
+				assertNull(rs.getString(1));
+			}
+		}
+	}
+
+	@Test
+	public void h2MixedColumnAndPositionalValueRemainsExecutable() throws Exception {
+		String source = "select concat_ws(?, name, ?) from (select 'ab' as name) w";
+		String sql = c(source, "h2");
+		try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:");
+				PreparedStatement statement = connection.prepareStatement(sql)) {
+			statement.setString(1, "-");
+			statement.setString(2, "x");
+			try (ResultSet rows = statement.executeQuery()) {
+				assertTrue(rows.next());
+				assertEquals("ab-x", rows.getString(1), sql);
+			}
+		}
+	}
+
+	@Test
+	public void decodeMatchesLiteralNullSearchInOrder() throws Exception {
+		String decode = "select decode(status,'A','active',NULL,'missing','NULL','literal',status)"
+				+ " from (select %s as status) t";
+		try (Connection conn = DriverManager.getConnection("jdbc:sqlite::memory:");
+				Statement st = conn.createStatement()) {
+			assertEquals("missing", query(st, c(decode.formatted("null"), "sqlite")));
+			assertEquals("active", query(st, c(decode.formatted("'A'"), "sqlite")));
+			assertEquals("literal", query(st, c(decode.formatted("'NULL'"), "sqlite")));
+			assertEquals("B", query(st, c(decode.formatted("'B'"), "sqlite")));
+			assertEquals("first", query(st, c("select decode(null,null,'first',null,'second','other')", "sqlite")));
+		}
+		String oracle = decode.formatted("null");
+		for (String dialect : new String[] { "oracle", "dm", "h2" }) {
+			assertEquals(oracle, c(oracle, dialect));
+		}
+	}
+
+	@Test
+	public void instrKeepsPositionalArgumentsInSourceOrder() {
+		assertEquals("select strpos(?,?)", c("select instr(?,?)", "postgresql"));
+		assertEquals("select strpos(?,?)", c("select posstr(?,?)", "kingbase"));
+		assertEquals("select posstr(?,?)", c("select instr(?,?)", "db2"));
+		assertEquals("select locate_in_string(?,?,?)", c("select instr(?,?,?)", "db2"));
+		assertEquals("select charindex(?,'a?')", c("select instr('a?',?)", "sqlserver"));
+		assertEquals("select charindex(?,name,2) from t", c("select instr(name,?,2) from t", "sqlserver"));
+		assertEquals("select position(:needle in :text)", c("select instr(:text,:needle)", "postgresql"));
+		String src = "select instr(?,?,?)";
+		for (String dialect : new String[] { "sqlserver", "postgresql", "sqlite" }) {
+			assertEquals(src, c(src, dialect), dialect);
+		}
+	}
+
+	@Test
+	public void positionalInstrFamilyPreservesArgumentOrder() throws Exception {
+		// MySQL系/H2: charindex/position 与 locate(needle,haystack[,start]) 同序,不能再对调为 instr(?,?)
+		assertEquals("select locate(?,?)", c("select charindex(?,?)", "mysql"));
+		assertEquals("select locate(?,?,?)", c("select charindex(?,?,?)", "mysql"));
+		assertEquals("select locate(?,?)", c("select charindex(?,?)", "h2"));
+		assertEquals("select locate(?,?)", c("select position(? in ?)", "tidb"));
+		assertEquals("select locate(?,?)", c("select position(? in ?)", "starrocks"));
+		// Oracle系/DM: instr(haystack,needle) 必须换序,用 dual 派生列按源顺序绑定
+		for (String dialect : Arrays.asList("oracle", "oracle11", "dm", "oceanbase")) {
+			for (String source : Arrays.asList("select charindex(?,?)", "select position(? in ?)", "select locate(?,?)")) {
+				String sql = n(c(source, dialect));
+				assertTrue(sql.contains("select ? as sqltoy_arg0, ? as sqltoy_arg1 from dual"), dialect + " " + sql);
+				assertTrue(sql.contains("instr(sqltoy_arg1, sqltoy_arg0)"), dialect + " " + sql);
+				assertFalse(sql.contains("instr(?,?)"), dialect + " " + sql);
+			}
+		}
+		String oracle3 = n(c("select charindex(?,?,?)", "oracle"));
+		assertTrue(oracle3.contains("instr(sqltoy_arg1, sqltoy_arg0, sqltoy_arg2)"), oracle3);
+		assertTrue(oracle3.contains("? as sqltoy_arg0, ? as sqltoy_arg1, ? as sqltoy_arg2 from dual"), oracle3);
+		// CH/SQLite/HANA 用派生列保持绑定顺序
+		assertTrue(n(c("select locate(?,?)", "clickhouse")).contains("position(sqltoy_arg1, sqltoy_arg0)"));
+		assertTrue(n(c("select charindex(?,?)", "sqlite")).contains("instr(sqltoy_arg1, sqltoy_arg0)"));
+		assertTrue(n(c("select position(? in ?)", "hana")).contains("from dummy"));
+		// H2/SQLite 真执行: 按源顺序绑定(子串,源串)应得 2 而不是 0
+		for (String dialect : Arrays.asList("h2", "sqlite")) {
+			try (Connection conn = "h2".equals(dialect)
+					? DriverManager.getConnection("jdbc:h2:mem:instr_pos_order;DB_CLOSE_DELAY=-1", "sa", "")
+					: DriverManager.getConnection("jdbc:sqlite::memory:")) {
+				for (String source : Arrays.asList("select charindex(?,?)", "select position(? in ?)",
+						"select locate(?,?)")) {
+					String sql = c(source, dialect);
+					try (PreparedStatement pst = conn.prepareStatement(sql)) {
+						pst.setString(1, "dmi");
+						pst.setString(2, "admin");
+						try (ResultSet rs = pst.executeQuery()) {
+							rs.next();
+							assertEquals(2, rs.getInt(1), dialect + " " + source + " sql=" + sql);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	@Test
+	public void positionalInstrThreeAndFourArgKeepEveryArgument() {
+		// Oracle系/DM: charindex四参(第4参occurrence)须整体带入派生列,丢参即静默退化为"首次出现位置"
+		for (String dialect : Arrays.asList("oracle", "oracle11", "dm")) {
+			String four = n(c("select charindex(?,?,?,?)", dialect));
+			assertTrue(four.contains("instr(sqltoy_arg1, sqltoy_arg0, sqltoy_arg2, sqltoy_arg3)"), dialect + " " + four);
+			assertTrue(four.contains("? as sqltoy_arg3 from dual"), dialect + " " + four);
+			assertEquals(four, n(c(four, dialect)), dialect + " 产物二次转换须幂等: " + four);
+		}
+		// MySQL系: 三参instr(str,sub,pos)前两参均为位置参数时同样保序(原locate(?,?,?)文本对调是空操作,静默返回0)
+		for (String dialect : Arrays.asList("mysql", "mysql57", "tidb", "doris", "starrocks")) {
+			String three = n(c("select instr(?,?,?)", dialect));
+			assertTrue(three.contains("locate(sqltoy_arg1, sqltoy_arg0, sqltoy_arg2)"), dialect + " " + three);
+			assertTrue(three.contains("? as sqltoy_arg0, ? as sqltoy_arg1, ? as sqltoy_arg2) sqltoy_args"), dialect + " " + three);
+			assertEquals(three, n(c(three, dialect)), dialect + " 产物二次转换须幂等: " + three);
+			// 含字面量的三参instr保持既有输出
+			assertEquals("select locate(dmi,admin,2)", c("select instr(admin,dmi,2)", dialect), dialect);
+		}
+		// MySQL系/H2: 四参charindex超出locate参数个数,保留原函数交目标库响亮报错(不得丢占位符)
+		for (String dialect : Arrays.asList("mysql", "mysql57", "tidb", "doris", "starrocks", "h2")) {
+			assertEquals("select charindex(?,?,?,?)", c("select charindex(?,?,?,?)", dialect), dialect);
+		}
+		// hana: 三参派生列走 from dummy
+		assertTrue(n(c("select charindex(?,?,?)", "hana")).contains("locate(sqltoy_arg1, sqltoy_arg0, sqltoy_arg2)"));
+	}
+
+	@Test
+	public void dmDateAddTimeUnitsUseDecimalDivisor() {
+		assertEquals("select (create_time + 5/24.0) from t",
+				n(c("select date_add(create_time, INTERVAL 5 HOUR) from t", "dm")));
+		assertEquals("select (create_time + 2/24.0) from t",
+				n(c("select dateadd(hour,2,create_time) from t", "dm")));
+		assertEquals("select (create_time + 30/1440.0) from t",
+				n(c("select dateadd(minute,30,create_time) from t", "dm")));
+		assertEquals("select (create_time + 45/86400.0) from t",
+				n(c("select dateadd(second,45,create_time) from t", "dm")));
+		assertEquals("select (create_time - 30/1440.0) from t",
+				n(c("select date_sub(create_time, INTERVAL 30 MINUTE) from t", "dm")));
+		// Oracle 仍走 NUMTODSINTERVAL(无须小数除)
+		assertTrue(c("select dateadd(hour,2,create_time) from t", "oracle").contains("NUMTODSINTERVAL"));
+	}
+
+	@Test
+	public void functionNameAndParenthesisMustBeAdjacent() {
+		for (String gap : new String[] { " ", "\t", "\n" }) {
+			String sql = ("select nvl%1$s(a,b), instr%1$s(a,b), substr%1$s(a,1,2), find_in_set%1$s('a',tags),"
+					+ " lpad%1$s(name,4,'0'), current_timestamp%1$s(6), sysdate%1$s(), systimestamp%1$s(),"
+					+ " current_date%1$s() from t").formatted(gap);
+			assertEquals(sql, c(sql, "sqlserver"));
+		}
+	}
+
+	@Test
+	public void decodeMatchesRuntimeNullAndKeepsBranchOrder() throws Exception {
+		String src = "select decode(status,?, 'match','miss') from (select cast(null as text) as status) t";
+		try (Connection conn = DriverManager.getConnection("jdbc:sqlite::memory:");
+				PreparedStatement st = conn.prepareStatement(c(src, "sqlite"))) {
+			st.setNull(1, java.sql.Types.VARCHAR);
+			try (ResultSet rs = st.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("match", rs.getString(1));
+			}
+			st.setString(1, "NULL");
+			try (ResultSet rs = st.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("miss", rs.getString(1));
+			}
+		}
+		String named = "select decode(t.status,:search,'first',NULL,'second','default') from t";
+		assertTrue(c(named, "postgresql").contains("(t.status) is not distinct from (:search)"));
+		assertTrue(c(named, "sqlserver").contains("(t.status) is null and (:search) is null"));
+		assertTrue(c(src, "sqlserver").contains("from (values (status,?))"));
+		assertTrue(c(src, "doris").contains("(status)<=>(?)"));
+		assertTrue(c(src, "clickhouse").contains("when status=? then"));
+	}
+
+	@Test
+	public void sqlServerKeepsScalarExpressionsWhereSubqueriesAreRestricted() {
+		String concat = "select max(concat_ws(?,?,?)) from t";
+		String instr = "select sum(coalesce(instr(?,?),0)) from t";
+		String grouped = "select count(*) from t group by t.id, concat_ws(?,t.x,t.y)";
+		String output = "insert into t output concat_ws(?,inserted.x,inserted.y) values ('a','b')";
+		assertEquals(concat, c(concat, "sqlserver"));
+		assertEquals(instr, c(instr, "sqlserver"));
+		assertEquals(grouped, c(grouped, "sqlserver"));
+		assertEquals(output, c(output, "sqlserver"));
+		String ordered = "select t.id from t group by t.id,t.x,t.y order by concat_ws(?,t.x,t.y)";
+		assertTrue(c(ordered, "sqlserver").contains("from (values (?,t.x,t.y))"));
+		String decode = "select sum(decode(t.name,?,1,0)) from t";
+		assertEquals(decode, c(decode, "sqlserver"));
+		assertTrue(c("select max(concat_ws(:sep,:a,:b)) from t", "sqlserver").contains("(:sep) is null"));
+	}
+
+	@Test
+	public void db2TimePartsTypeParameters() {
+		assertEquals("select EXTRACT(HOUR FROM cast(:d as timestamp)) from sysibm.sysdummy1",
+				n(c("select extract(hour from :d) from sysibm.sysdummy1", "db2")));
+		assertEquals("select date_trunc('hour',cast(:d as timestamp)) from sysibm.sysdummy1",
+				n(c("select date_trunc('hour',:d) from sysibm.sysdummy1", "db2")));
+		assertEquals("select hour(cast(:d as timestamp)) from sysibm.sysdummy1",
+				n(c("select hour(:d) from sysibm.sysdummy1", "db2")));
+	}
+
+	@Test
+	public void concatWsAvoidsCoalesceWithMultipleParameters() {
+		for (String dialect : Arrays.asList("oracle", "db2")) {
+			String sql = n(c("select concat_ws('-', :a, :b, :c) from t", dialect));
+			assertTrue(sql.contains("when :a is null and :b is null"), dialect + " " + sql);
+			assertFalse(sql.contains("coalesce(:a,:b)"), dialect + " " + sql);
+		}
+	}
+
+	@Test
+	public void db2SubstrGuardIsIdempotent() {
+		for (String sql : Arrays.asList("select substr(:a,2,3) from sysibm.sysdummy1",
+				"select substr(:a,2) from sysibm.sysdummy1", "select substr('abcdef',2,3) from sysibm.sysdummy1",
+				"select substr(:a,-3,2) from sysibm.sysdummy1")) {
+			String once = c(sql, "db2");
+			assertEquals(once, c(once, "db2"), sql);
+		}
+	}
+
+	@Test
+	public void openGaussDateDiffTruncatesTimePart() {
+		for (String sql : Arrays.asList("select datediff(day,'2026-01-15 10:30:00','2026-01-20 09:00:00')",
+				"select datediff('2026-01-15 10:30:00','2026-01-20 09:00:00')")) {
+			String converted = c(sql, "opengauss");
+			assertFalse(converted.contains("::date -"), converted);
+			assertTrue(converted.contains("::timestamp"), converted);
+		}
+	}
+
+	@Test
+	public void concatWsGuardsNamedNullSeparator() {
+		for (String dialect : Arrays.asList("oracle", "oracle11", "db2", "hana")) {
+			String sql = n(c("select concat_ws(:sep,:a,:b) from t", dialect));
+			assertTrue(sql.contains("case when :sep is null then null else"), dialect + " " + sql);
+		}
+	}
+
+	@Test
+	public void clickHouseDateDiffUsesElapsedUnitsAndIsIdempotent() {
+		String hour = c("select datediff(hour,'2026-01-15 10:30:00','2026-01-15 12:00:00')", "clickhouse");
+		assertTrue(hour.contains("toUnixTimestamp") && hour.contains("intDiv"), hour);
+		assertEquals(hour, c(hour, "clickhouse"));
+		String minute = c("select datediff(minute,'2026-01-15 10:30:00','2026-01-15 12:00:00')", "clickhouse");
+		assertTrue(minute.contains("intDiv") && minute.contains(",60)"), minute);
+		String second = c("select datediff(second,'2026-01-15 10:30:00','2026-01-15 12:00:00')", "clickhouse");
+		assertFalse(second.contains("dateDiff("), second);
+	}
+
+	@Test
+	public void clickHouseBareCurrentDateUsesToday() {
+		String bare = c("select current_date from t", "clickhouse");
+		assertTrue(bare.contains("today()"), bare);
+		assertEquals(bare, c(bare, "clickhouse"));
 	}
 
 	private static String query(Statement st, String sql) throws Exception {

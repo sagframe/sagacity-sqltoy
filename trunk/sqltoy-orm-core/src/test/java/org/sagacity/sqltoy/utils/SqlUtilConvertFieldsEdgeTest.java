@@ -347,9 +347,7 @@ public class SqlUtilConvertFieldsEdgeTest {
 
 	// ======================== D. 缓存(白盒反射) ========================
 
-	/**
-	 * D2: 同表同sql二次调用命中缓存,结果一致且key为"表名\u0000sql"形态
-	 */
+	/** D2: 同表同sql二次调用命中缓存,结果一致且缓存key包含实体映射维度 */
 	@Test
 	public void testD2_cacheHitConsistency() throws Exception {
 		ReservedWordsUtil.clear();
@@ -357,7 +355,10 @@ public class SqlUtilConvertFieldsEdgeTest {
 		cache.clear();
 		EntityMeta meta = buildStaffMeta("staff_cfe_d2");
 		String r1 = SqlUtil.convertFieldsToColumns(meta, "staffName=1");
-		assertTrue(cache.containsKey("staff_cfe_d2\u0000staffName=1"), "缓存key应为表名+\\u0000+sql形态");
+		assertEquals(1, cache.size(), "相同实体映射与SQL应只写入一条缓存");
+		assertTrue(cache.keySet().stream()
+				.anyMatch(k -> k.startsWith("staff_cfe_d2\u0000") && k.endsWith("\u0000staffName=1")),
+				"缓存key应包含表名、实体映射维度与sql");
 		String r2 = SqlUtil.convertFieldsToColumns(meta, "staffName=1");
 		assertEquals(r1, r2);
 		assertEquals("STAFF_NAME=1", r2.trim());
@@ -375,6 +376,29 @@ public class SqlUtilConvertFieldsEdgeTest {
 		assertEquals("AAA=1", SqlUtil.convertFieldsToColumns(metaA, "staffName=1").trim());
 		assertEquals("BBB=1", SqlUtil.convertFieldsToColumns(metaB, "staffName=1").trim());
 		// 二次调用均命中各自缓存
+		assertEquals("AAA=1", SqlUtil.convertFieldsToColumns(metaA, "staffName=1").trim());
+		assertEquals("BBB=1", SqlUtil.convertFieldsToColumns(metaB, "staffName=1").trim());
+	}
+
+	@Test
+	public void testD3b_differentSchemasSameTableNameDoNotShareCache() throws Exception {
+		ReservedWordsUtil.clear();
+		getConvertCache().clear();
+		EntityMeta metaA = buildMeta("staff_cfe_d3b", "staffName", "AAA");
+		metaA.setSchema("schema_a");
+		EntityMeta metaB = buildMeta("staff_cfe_d3b", "staffName", "BBB");
+		metaB.setSchema("schema_b");
+		assertEquals("AAA=1", SqlUtil.convertFieldsToColumns(metaA, "staffName=1").trim());
+		assertEquals("BBB=1", SqlUtil.convertFieldsToColumns(metaB, "staffName=1").trim());
+	}
+
+	@Test
+	public void testD3c_differentEntityClassesSameTableDoNotShareCache() throws Exception {
+		ReservedWordsUtil.clear();
+		getConvertCache().clear();
+		EntityMeta metaA = buildMeta("staff_cfe_d3c", "staffName", "AAA");
+		EntityMeta metaB = buildMeta("staff_cfe_d3c", "staffName", "BBB");
+		metaB.setEntityClass(Integer.class);
 		assertEquals("AAA=1", SqlUtil.convertFieldsToColumns(metaA, "staffName=1").trim());
 		assertEquals("BBB=1", SqlUtil.convertFieldsToColumns(metaB, "staffName=1").trim());
 	}
@@ -401,11 +425,7 @@ public class SqlUtilConvertFieldsEdgeTest {
 		}
 	}
 
-	/**
-	 * D5: 已知限制文档化——缓存不感知保留字配置变化:同表同sql先以无保留字状态入缓存,
-	 * 后配置保留字再调用仍返回旧缓存结果(无[]包裹)。生产上保留字随方言配置启动期加载
-	 * 后不变,该限制可接受;如引入运行期动态保留字,需同步失效convertSqlMap
-	 */
+	/** D5: 保留字状态变化后缓存key随之变化,新调用必须按新保留字规则包装列名。 */
 	@Test
 	public void testD5_cacheIgnoresKeywordChange() throws Exception {
 		ReservedWordsUtil.clear();
@@ -414,8 +434,7 @@ public class SqlUtilConvertFieldsEdgeTest {
 		assertEquals("STAFF_NAME=1", SqlUtil.convertFieldsToColumns(meta, "staffName=1").trim());
 		ReservedWordsUtil.put("staff_name");
 		try {
-			// 命中前次缓存,不带保留字包裹(现状记录)
-			assertEquals("STAFF_NAME=1", SqlUtil.convertFieldsToColumns(meta, "staffName=1").trim());
+			assertEquals("[STAFF_NAME]=1", SqlUtil.convertFieldsToColumns(meta, "staffName=1").trim());
 		} finally {
 			ReservedWordsUtil.clear();
 		}

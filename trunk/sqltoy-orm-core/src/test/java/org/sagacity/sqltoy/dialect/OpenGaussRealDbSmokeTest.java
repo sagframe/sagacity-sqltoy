@@ -125,6 +125,14 @@ public class OpenGaussRealDbSmokeTest {
 			String threeDay = convert("select datediff(day,'2026-01-15','2026-01-20') from sqltoy_probe_t1 where id=1",
 					"opengauss");
 			assertEquals(5, ((Number) querySingle(threeDay)).intValue(), "三参day差应为5");
+			String threeDayTime = convert(
+					"select datediff(day,'2026-01-15 10:30:00','2026-01-20 09:00:00') from sqltoy_probe_t1 where id=1",
+					"opengauss");
+			assertEquals(5, ((Number) querySingle(threeDayTime)).intValue(), "带时分的时间戳自然天差应为5");
+			String twoDayTime = convert(
+					"select datediff('2026-01-20 09:00:00','2026-01-15 10:30:00') from sqltoy_probe_t1 where id=1",
+					"opengauss");
+			assertEquals(5, ((Number) querySingle(twoDayTime)).intValue(), "两参带时分的时间戳自然天差应为5");
 			// 三参hour:完整小时截断(5天2.5小时=122,口径统一后不再保留小数)
 			String threeHour = convert(
 					"select datediff(hour,'2026-01-15 08:00:00','2026-01-20 10:30:00') from sqltoy_probe_t1 where id=1",
@@ -147,6 +155,8 @@ public class OpenGaussRealDbSmokeTest {
 	@Test
 	public void vectorNotSupportedIn50() throws Exception {
 		org.junit.jupiter.api.Assumptions.assumeTrue(available, "opengauss探针环境不可用,跳过");
+		org.junit.jupiter.api.Assumptions.assumeTrue(conn.getMetaData().getDatabaseProductVersion().startsWith("5.0"),
+				"此用例验证 openGauss 5.0 的 vector 能力边界");
 		boolean created = false;
 		try (Statement st = conn.createStatement()) {
 			st.execute("create table sqltoy_probe_vec (id int, embedding vector(3))");

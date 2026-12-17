@@ -236,7 +236,12 @@ public class GroupConcat extends IFunction {
 			if ("string_agg".equals(funLow)) {
 				return super.IGNORE;
 			}
-			// 原则上可以通过string_agg 但如果类型不是字符串就会报错
+			// 无类型字符串字面量致ARRAY_AGG重载不唯一(function is not unique),显式cast text
+			if (expr.trim().matches("(?is)(?:distinct\\s+)?'(?:''|[^'])*'")) {
+				java.util.regex.Matcher distinct = distinctPattern.matcher(expr);
+				int start = distinct.find() ? distinct.end() : 0;
+				expr = expr.substring(0, start) + "cast(" + expr.substring(start) + " as text)";
+			}
 			if (orderBy != null) {
 				return " array_to_string(ARRAY_AGG(" + expr + " ORDER BY " + orderBy + ")," + sign + ") ";
 			}

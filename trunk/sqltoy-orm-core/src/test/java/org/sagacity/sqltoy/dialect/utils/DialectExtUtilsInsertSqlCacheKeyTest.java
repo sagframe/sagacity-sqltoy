@@ -162,4 +162,16 @@ public class DialectExtUtilsInsertSqlCacheKeyTest {
 				new TimeFieldHandler(null, null));
 		assertEquals(nullHandlerKey, emptyHandlerKey);
 	}
+
+	@Test
+	public void sequenceAndAssignFlagMustChangeCacheKey() {
+		EntityMeta entityMeta = entityMeta();
+		DBProfile profile = oracleProfile();
+		String key = DialectExtUtils.getCacheKey(entityMeta, "t_seq_assign", profile, PKStrategy.SEQUENCE, null,
+				"seq_a.nextval", true);
+		assertNotEquals(key, DialectExtUtils.getCacheKey(entityMeta, "t_seq_assign", profile, PKStrategy.SEQUENCE, null,
+				"seq_b.nextval", true), "sequence必须参与insert sql缓存key");
+		assertNotEquals(key, DialectExtUtils.getCacheKey(entityMeta, "t_seq_assign", profile, PKStrategy.SEQUENCE, null,
+				"seq_a.nextval", false), "isAssignPK必须参与insert sql缓存key");
+	}
 }

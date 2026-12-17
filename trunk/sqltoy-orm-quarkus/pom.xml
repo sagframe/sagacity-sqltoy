@@ -4,22 +4,24 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>1.0.2</version>
+	<version>1.0.4</version>
 	<name>sagacity-sqltoy-quarkus</name>
 	<artifactId>sagacity-sqltoy-quarkus</artifactId>
 	<description>sqltoy quarkus extension runtime (CDI/ArC + Agroal + Narayana)</description>
 	<url>https://github.com/sagframe/sagacity-sqltoy</url>
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<!-- 依赖的 sqltoy 核心版本(quarkus 扩展自身独立版本 1.0.2,不复用 project.version) -->
-		<sqltoy.version>6.0.18</sqltoy.version>
-		<!-- 编译基线 Quarkus 4.0.1 / Java 21:模块要求运行环境 Java 21+(Quarkus 4.x 基线);
+		<!-- 依赖的 sqltoy 核心版本(quarkus 扩展自身独立版本 1.0.4,不复用 project.version) -->
+		<sqltoy.version>6.0.20</sqltoy.version>
+		<!-- 编译基线 Quarkus 4.0.2 / Java 21:模块要求运行环境 Java 21+(Quarkus 4.x 基线);
 		     3.x LTS(Java 17)如需支持,后续以独立基线评估 -->
-		<quarkus.version>4.0.1</quarkus.version>
+		<quarkus.version>4.0.2</quarkus.version>
 		<!-- 可选集成:Redis 分布式 ID 生成器基于 lettuce(quarkus-bom 不管理 lettuce 版本),取最新正式版 -->
 		<lettuce.version>7.9.0.RELEASE</lettuce.version>
 		<!-- 测试:嵌入式 Redis(jedis-mock)验证分布式 ID 生成器 -->
-		<jedis-mock.version>1.1.21</jedis-mock.version>
+		<jedis-mock.version>1.1.22</jedis-mock.version>
+		<!-- 可选集成:MongoDB 查询基于原生同步驱动(与 core 同版本);驱动四件套须同版本,见 dependencyManagement 说明 -->
+		<mongo.version>5.17.0</mongo.version>
 	</properties>
 	<licenses>
 		<license>
@@ -51,6 +53,25 @@
 				<version>${quarkus.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<!-- update 2026-12-14 mongo 驱动须整套同版本:quarkus-bom 托管的 driver-core/bson/bson-record-codec
+			     (4.0.2 为 5.14.0)会覆盖显式声明的 driver-sync 的传递版本,混版运行期即报 NoClassDefFoundError
+			     (com.mongodb.internal.observability.micrometer.SpanScope 为 5.17.0 新增类);本 POM 声明优先于
+			     导入 BOM,使传递依赖与 ${mongo.version} 对齐 -->
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>mongodb-driver-core</artifactId>
+				<version>${mongo.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>bson</artifactId>
+				<version>${mongo.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.mongodb</groupId>
+				<artifactId>bson-record-codec</artifactId>
+				<version>${mongo.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
@@ -106,7 +127,7 @@
 		<dependency>
 			<groupId>org.mongodb</groupId>
 			<artifactId>mongodb-driver-sync</artifactId>
-			<version>5.15.0</version>
+			<version>${mongo.version}</version>
 			<scope>provided</scope>
 			<optional>true</optional>
 		</dependency>

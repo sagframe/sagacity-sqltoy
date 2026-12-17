@@ -71,7 +71,7 @@ public class DataSourceUtils {
 		// 10.x
 		public final static String DB2 = "db2";
 
-		// sqlserver2012或以上版本
+	// sqlserver2016或以上版本
 		public final static String SQLSERVER = "sqlserver";
 		public final static String MSSQL = "mssql";
 
@@ -545,11 +545,12 @@ public class DataSourceUtils {
 	 * GSE扩展可并存
 	 * (实测12.1.5容器GSE仍启用、12.1.2容器仅内置),且内置ST_GEOMETRY与db2gse.ST_GEOMETRY为不同UDT
 	 * (函数产物与列类型错配报-408),geometry参数化包装须按GSE存在性分派db2gse前缀或内置非限定形态;
-	 * 非db2为null;探测异常为FALSE(偏内置非限定形态,避免无GSE却误选db2gse前缀致-408),并打 warn 带完整堆栈。
+	 * 非db2为null;探测异常按版本回落:11.5及以下仅GSE(无内置空间引擎)偏TRUE保GSE形态,12.1起内置可用偏FALSE
+	 * (避免无GSE却误选db2gse前缀致-408),版本未知(-1)回落GSE默认(保持11.5既有行为),并打 warn 带完整堆栈。
 	 * 原probeSqlServerJsonType服务器级json类型探测已移除:merge/insert-ignore统一裸?+coalesce形态,
 	 * 对原生json列与nvarchar承载列双兼容,不再依赖服务器级探测
 	 */
-	private static Boolean probeDB2GseSchema(final Connection conn, int dbType) {
+	private static Boolean probeDB2GseSchema(final Connection conn, int dbType, int majorVersion) {
 		if (dbType != DBType.DB2) {
 			return null;
 		}
@@ -557,9 +558,13 @@ public class DataSourceUtils {
 				ResultSet rs = st.executeQuery("select 1 from syscat.schemata where schemaname='DB2GSE'")) {
 			return rs.next() ? Boolean.TRUE : Boolean.FALSE;
 		} catch (Exception e) {
-			// 旧行为异常回落 TRUE 会在无 GSE 的库上误用 db2gse.ST_GeomFromText;改为 FALSE 偏内置形态
-			logger.warn("failed to probe DB2 GSE schema (DB2GSE), treat as absent and use built-in spatial form!", e);
-			return Boolean.FALSE;
+			// 探测瞬时失败:回落方向随版本。11.5及以下仅GSE(无内置空间引擎)→偏TRUE保GSE形态(修复永久缓存FALSE
+			// 致11.5空间写入持续报-440的回归);12.1起内置可用→偏FALSE(避免无GSE误用db2gse致-408);
+			// 版本未知(-1)回落GSE默认,保持"默认GSE形态(保持11.5既有行为)"的分派优先级
+			boolean fallbackGse = majorVersion < 12;
+			logger.warn("failed to probe DB2 GSE schema (DB2GSE), fallback by version(major={}): treat as {}",
+					majorVersion, fallbackGse ? "present(GSE form)" : "absent(built-in form)", e);
+			return fallbackGse ? Boolean.TRUE : Boolean.FALSE;
 		}
 	}
 
@@ -681,7 +686,7 @@ public class DataSourceUtils {
 		String dialect = resolveDialect(conn, resolveDialectByMeta(conn));
 		int dbType = dialectToDbType(dialect, majorVersion);
 		DBProfile profile = new DBProfile(connUrl, dialect, dbType, productName, majorVersion,
-				resolvePGobjectHolder(connUrl, dbType), probeDB2GseSchema(conn, dbType),
+				resolvePGobjectHolder(connUrl, dbType), probeDB2GseSchema(conn, dbType, majorVersion),
 				isBackslashEscapeDbType(dbType));
 		// URL可标识的连接入缓存(并发竞争时保留先入条目)
 		if (urlAsCacheKey) {
@@ -1039,6 +1044,9 @@ public class DataSourceUtils {
 			throw new IllegalArgumentException(
 					"dataSource is null, possible causes:\n 1. the connection pool is misconfigured and no DataSource was created;\n 2. in multi-datasource scenario spring.sqltoy.defaultDataSource=xxx is not configured;\n 3. the dataSource name specified in the dao does not exist, please check!");
 		}
+		// 保存调用前线程上的DBProfile:嵌套processDataSource/嵌套DAO调用结束应恢复外层档案,
+		// 不能无条件清除,否则外层后续的方言判断/方言覆盖会丢失上下文
+		DBProfile previousProfile = SqlToyThreadDataHolder.getDBProfile();
 		Connection conn = sqltoyContext.getConnection(datasource);
 		try {
 			// update 2026-9-12 统一提取数据库方言类型,构建有效执行档案整体传递
@@ -1064,7 +1072,11 @@ public class DataSourceUtils {
 			conn = null;
 			throw new RuntimeException(e);
 		} finally {
-			SqlToyThreadDataHolder.clearDBProfile();
+			if (previousProfile == null) {
+				SqlToyThreadDataHolder.clearDBProfile();
+			} else {
+				SqlToyThreadDataHolder.setDBProfile(previousProfile);
+			}
 			// 释放连接,连接池实际是归还连接，未必一定关闭
 			sqltoyContext.releaseConnection(conn, datasource);
 		}
@@ -1259,7 +1271,7 @@ public class DataSourceUtils {
 			return false;
 		}
 		if (dbType == DBType.MYSQL || dbType == DBType.POSTGRESQL || dbType == DBType.GAUSSDB
-				|| dbType == DBType.SQLSERVER || dbType == DBType.ORACLE || dbType == DBType.DM || dbType == DBType.TIDB
+				|| dbType == DBType.ORACLE || dbType == DBType.DM || dbType == DBType.TIDB
 				|| dbType == DBType.KINGBASE || dbType == DBType.MOGDB || dbType == DBType.STARDB
 				|| dbType == DBType.OSCAR || dbType == DBType.OPENGAUSS || dbType == DBType.VASTBASE
 				|| dbType == DBType.POSTGRESQL14 || dbType == DBType.CLICKHOUSE || dbType == DBType.H2

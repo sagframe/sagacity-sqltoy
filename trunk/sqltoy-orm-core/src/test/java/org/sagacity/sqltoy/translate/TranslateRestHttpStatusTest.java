@@ -1,6 +1,8 @@
 package org.sagacity.sqltoy.translate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,12 +11,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.HashMap;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.SqlToyContext;
+import org.sagacity.sqltoy.model.IgnoreKeyCaseMap;
+import org.sagacity.sqltoy.translate.model.CheckerConfigModel;
 import org.sagacity.sqltoy.translate.model.TranslateConfigModel;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -37,6 +47,8 @@ public class TranslateRestHttpStatusTest {
 		server.createContext("/empty503", exchange -> respond(exchange, 503, null));
 		server.createContext("/empty200", exchange -> respond(exchange, 200, null));
 		server.createContext("/ok", exchange -> respond(exchange, 200, "[ [\"k1\",\"v1\"] ]"));
+		server.createContext("/gateway", exchange -> respond(exchange, 200, "<html>temporarily unavailable</html>"));
+		server.createContext("/changes", exchange -> respond(exchange, 200, "[ [\"restDict\"] ]"));
 		server.start();
 		baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 	}
@@ -89,6 +101,70 @@ public class TranslateRestHttpStatusTest {
 		HashMap<String, Object[]> cache = TranslateFactory.getCacheData(context, restModel("/ok"), null);
 		assertNotNull(cache);
 		assertTrue(cache.containsKey("k1"));
+	}
+
+	@Test
+	public void malformedSuccessfulResponseIsAChangeCheckFailure() {
+		CheckerConfigModel checker = new CheckerConfigModel();
+		checker.setType("rest");
+		checker.setUrl(baseUrl + "/gateway");
+		SqlToyContext context = new SqlToyContext();
+		assertThrows(IllegalArgumentException.class,
+				() -> TranslateFactory.doCheckWithFailure(context, checker, new Timestamp(0)));
+		assertNull(TranslateFactory.doCheck(context, checker, new Timestamp(0)));
+	}
+
+	@Test
+	public void successfulEmptyAndArrayChangeChecksRetainTheirContracts() throws Exception {
+		CheckerConfigModel checker = new CheckerConfigModel();
+		checker.setType("rest");
+		checker.setIncrement(false);
+		SqlToyContext context = new SqlToyContext();
+		checker.setUrl(baseUrl + "/empty200");
+		assertNull(TranslateFactory.doCheckWithFailure(context, checker, new Timestamp(0)));
+		checker.setUrl(baseUrl + "/changes");
+		assertTrue(TranslateFactory.doCheckWithFailure(context, checker, new Timestamp(0)).stream()
+				.anyMatch(change -> "restDict".equals(change.getCacheName())));
+	}
+
+	@Test
+	public void malformedResponseRetriesTheSameWindowUntilCacheWriteSucceeds() throws Exception {
+		List<String> requests = new CopyOnWriteArrayList<>();
+		AtomicInteger attempts = new AtomicInteger();
+		server.createContext("/recovering", exchange -> {
+			requests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+			String body = attempts.incrementAndGet() == 1 ? "<html>gateway failure</html>"
+					: "[{\"cacheName\":\"restDict\",\"item\":[\"k\",\"new\"]}]";
+			respond(exchange, 200, body);
+		});
+		CheckerConfigModel checker = new CheckerConfigModel();
+		checker.setType("rest");
+		checker.setCache("restDict");
+		checker.setUrl(baseUrl + "/recovering");
+		checker.setCheckFrequency("1");
+		TranslateConfigModel model = new TranslateConfigModel();
+		model.setCache("restDict");
+		IgnoreKeyCaseMap<String, TranslateConfigModel> models = new IgnoreKeyCaseMap<>();
+		models.put("restDict", model);
+		CacheUpdateFailureRecoveryTest.MemoryManager manager = new CacheUpdateFailureRecoveryTest.MemoryManager();
+		CacheUpdateWatcher watcher = new CacheUpdateWatcher(new SqlToyContext(), manager, models,
+				new CopyOnWriteArrayList<>(List.of(checker)), 0, -1);
+		java.lang.reflect.Field cursorField = CacheUpdateWatcher.class.getDeclaredField("lastCheckTime");
+		cursorField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		Map<String, Long> cursors = (Map<String, Long>) cursorField.get(watcher);
+		cursors.put(checker.getId(), System.currentTimeMillis() - 10_000);
+		try {
+			watcher.start();
+			assertTrue(manager.updated.await(7, TimeUnit.SECONDS));
+		} finally {
+			watcher.interrupt();
+			watcher.join(2000);
+			server.removeContext("/recovering");
+		}
+		assertFalse(watcher.isAlive());
+		assertEquals(requests.get(0), requests.get(1));
+		assertEquals("new", manager.data.get("k")[1]);
 	}
 
 	private static TranslateConfigModel restModel(String path) {

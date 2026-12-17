@@ -14,7 +14,8 @@ import org.sagacity.sqltoy.utils.CollectionUtil;
  * 默认开启;可通过 {@link #setEnabled(boolean)} 关闭以便等价性对比。容量有界,超限按
  * {@link CollectionUtil#putBounded} 淘汰。含 {@code @if}/{@code @loop}/{@code is :param} 的
  * SQL 不会写入(见 {@code SqlConfigParseUtils} 排除规则)。
- * {@link org.sagacity.sqltoy.SqlToyContext#destroy()} 会 {@link #clear()}。
+ * 本缓存为JVM级共享表,不随单个 {@link org.sagacity.sqltoy.SqlToyContext#destroy()} 清空,
+ * 需要整体重置时显式调用 {@link #clear()}。
  * </p>
  */
 public final class ProcessSqlStructureCache {

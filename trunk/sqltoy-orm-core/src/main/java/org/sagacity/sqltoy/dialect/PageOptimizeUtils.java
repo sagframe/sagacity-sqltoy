@@ -2,7 +2,9 @@ package org.sagacity.sqltoy.dialect;
 
 import java.lang.ref.WeakReference;
 import java.sql.Connection;
+import java.sql.Timestamp;
 import java.util.Collections;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -165,33 +167,46 @@ public class PageOptimizeUtils {
 				} else {
 					cacheKey.append("p_").append(i).append("=");
 				}
-				if (value == null) {
-					cacheKey.append("null");
-				} else if ((value instanceof Object[]) || (value instanceof Iterable) || value.getClass().isArray()) {
-					Object[] arrayValue = null;
-					if (value instanceof List) {
-						arrayValue = ((List) value).toArray();
-					} else if (value instanceof Iterable) {
-						arrayValue = CollectionUtil.iterableToArray((Iterable) value);
-					} else {
-						arrayValue = CollectionUtil.convertArray(value);
-					}
-					cacheKey.append("[");
-					for (Object obj : arrayValue) {
-						cacheKey.append((obj == null) ? "null" : obj.toString()).append(",");
-					}
-					cacheKey.append("]");
-				} else {
-					cacheKey.append(value.toString());
-				}
+				appendCacheValue(cacheKey, value);
 				i++;
 			}
+		}
+		// 调用级自定义countSql参与key:否则自定义count(尤其0值)缓存后,同sql同参数的默认count查询会命中错误计数
+		if (StringUtil.isNotBlank(extend.countSql)) {
+			cacheKey.append((char) 0).append(extend.countSql);
 		}
 		// update 2026-11-11 租户维度无论有无查询参数都必须参与key:原实现无参数时直接返回sqlId,
 		// 完全跳过租户信息,租户隔离的查询会复用其他租户的count
 		appendTenantKey(cacheKey, sqlToyContext, extend.entityClass);
 		// 无参数且无租户信息时保持原有语义(等价于sqlId)
 		return (cacheKey.length() == 0) ? sqlToyConfig.getIdOrSql() : cacheKey.toString();
+	}
+
+	private static void appendCacheValue(StringBuilder cacheKey, Object value) {
+		if (value == null) {
+			cacheKey.append("null;");
+			return;
+		}
+		if (value instanceof Iterable || value.getClass().isArray()) {
+			Object[] values = value instanceof Iterable ? CollectionUtil.iterableToArray((Iterable) value)
+					: CollectionUtil.convertArray(value);
+			cacheKey.append("array:").append(values.length).append("[");
+			for (Object item : values) {
+				appendCacheValue(cacheKey, item);
+			}
+			cacheKey.append("]");
+			return;
+		}
+		String text;
+		if (value instanceof Timestamp) {
+			Timestamp timestamp = (Timestamp) value;
+			text = timestamp.getTime() + "/" + timestamp.getNanos();
+		} else if (value instanceof Date) {
+			text = Long.toString(((Date) value).getTime());
+		} else {
+			text = value.toString();
+		}
+		cacheKey.append(value.getClass().getName()).append(":").append(text.length()).append(":").append(text);
 	}
 
 	/**

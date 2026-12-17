@@ -257,6 +257,24 @@ public class MysqlRealDbSmokeTest {
 		assertEquals("select name from sqltoy_probe_t1 where remark='if(a,b)'", literalIf, "if字面量不得转case when");
 	}
 
+	/** 位置参数(?)的三参instr:前两参均为?时须保序,真实mysql上不得静默返回0 */
+	@Test
+	public void positionalInstrThreeArgKeepsArgumentOrder() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "mysql探针环境不可用,跳过");
+		String sql = convert("select instr(?,?,?)", "mysql");
+		try (PreparedStatement pst = conn.prepareStatement(sql)) {
+			pst.setString(1, "banana");
+			pst.setString(2, "a");
+			pst.setInt(3, 2);
+			try (ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				assertEquals(2, ((Number) rs.getObject(1)).intValue(), "sql=" + sql);
+			}
+		}
+		// 四参charindex超出locate参数个数:保留原函数交目标库报错,不丢占位符
+		assertEquals("select charindex(?,?,?,?)", convert("select charindex(?,?,?,?)", "mysql"));
+	}
+
 	/** union-all-count真实工厂链路:DialectFactory.getCountBySql在真实mysql上的计数 */
 	@Test
 	public void unionAllCountRealFactory() throws Exception {

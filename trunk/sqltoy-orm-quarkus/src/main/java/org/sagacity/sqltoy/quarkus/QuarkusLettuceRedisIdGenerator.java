@@ -160,7 +160,7 @@ public class QuarkusLettuceRedisIdGenerator implements DistributeIdGenerator, Au
 
 	/**
 	 * 释放当前实例持有的共享引用(幂等);最后一个引用释放时才关闭连接与客户端。应用关闭时由
-	 * SqlToyShutdownObserver 经登记表调用
+	 * SqlToyLifecycleObserver 经登记表调用
 	 */
 	public void shutdown() {
 		SharedRedis current;

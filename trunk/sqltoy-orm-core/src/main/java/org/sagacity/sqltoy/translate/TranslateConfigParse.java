@@ -31,6 +31,7 @@ import org.sagacity.sqltoy.translate.model.CheckerConfigModel;
 import org.sagacity.sqltoy.translate.model.DefaultConfig;
 import org.sagacity.sqltoy.translate.model.TranslateConfigModel;
 import org.sagacity.sqltoy.utils.BeanUtil;
+import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 import org.sagacity.sqltoy.utils.FileUtil;
 import org.sagacity.sqltoy.utils.SqlUtil;
 import org.sagacity.sqltoy.utils.StringUtil;
@@ -158,6 +159,23 @@ public class TranslateConfigParse {
 	}
 
 	/**
+	 * 缓存翻译sql加载期采用的字面量反斜杠转义口径,与主sql运行期解析(SqlConfigParseUtils#isBackslashEscapeDialect)
+	 * 同分层:JVM级全局开关优先;translateManager.initialize先于运行期常量认领,此时上下文配置尚未落到
+	 * SqlToyConstants.backslashEscaping,故其次读上下文自身配置;均未显式配置时按标准SQL口径
+	 * 
+	 * @param sqlToyContext 上下文
+	 * @return true表示翻译sql字面量内的\'为转义(mysql系)
+	 */
+	private static boolean isBackslashEscape(SqlToyContext sqlToyContext) {
+		if (SqlToyConstants.backslashEscaping != null) {
+			return SqlToyConstants.backslashEscaping.booleanValue();
+		}
+		Boolean contextEscaping = sqlToyContext.getBackslashEscaping();
+		return contextEscaping != null ? contextEscaping.booleanValue()
+				: SqlConfigParseUtils.isBackslashEscapeDialect(DBType.UNDEFINE);
+	}
+
+	/**
 	 * 解析单个缓存配置文件
 	 * 
 	 * @param sqlToyContext
@@ -183,6 +201,8 @@ public class TranslateConfigParse {
 				DefaultConfig defaultConfig = new DefaultConfig();
 				// 存在缓存翻译的配置文件，后续以此作为使用缓存的依据
 				defaultConfig.setUseCache(true);
+				// 字面量反斜杠转义口径:清注释与压缩空白须同口径,否则mysql系下两者的引号配对不一致
+				boolean backslashEscape = isBackslashEscape(sqlToyContext);
 				NodeList nodeList = root.getElementsByTagName("cache-translates");
 				if (nodeList.getLength() == 0) {
 					return defaultConfig;
@@ -222,9 +242,9 @@ public class TranslateConfigParse {
 									}
 									sqlId = "s_trans_cache_" + fileIndex + "_0" + index;
 									isShowSql = StringUtil.matches(sql, SqlToyConstants.NOT_PRINT_REGEX);
-									// 翻译sql与主sql解析同口径:显式指定标准SQL反斜杠语义
+									// 翻译sql与主sql解析同口径:清注释与压缩空白用同一反斜杠转义口径(随backslashEscaping开关,未配置时按标准SQL)
 									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId,
-											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, false), " "));
+											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape), " ", backslashEscape));
 									sqlToyConfig.setShowSql(!isShowSql);
 									sqlToyConfig.setParamsName(
 											SqlConfigParseUtils.getSqlParamsName(sqlToyConfig.getSql(null), true));
@@ -325,9 +345,9 @@ public class TranslateConfigParse {
 										sql = StringUtil.trim(elt.getTextContent());
 									}
 									isShowSql = StringUtil.matches(sql, SqlToyConstants.NOT_PRINT_REGEX);
-									// 翻译sql与主sql解析同口径:显式指定标准SQL反斜杠语义
+									// 翻译sql与主sql解析同口径:清注释与压缩空白用同一反斜杠转义口径(随backslashEscaping开关,未配置时按标准SQL)
 									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId,
-											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, false), " "));
+											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape), " ", backslashEscape));
 									sqlToyConfig.setShowSql(!isShowSql);
 									sqlToyConfig.setParamsName(
 											SqlConfigParseUtils.getSqlParamsName(sqlToyConfig.getSql(null), true));

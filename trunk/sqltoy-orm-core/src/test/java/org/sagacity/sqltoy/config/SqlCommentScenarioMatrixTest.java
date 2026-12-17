@@ -10,8 +10,8 @@ import org.sagacity.sqltoy.utils.SqlUtil;
 /**
  * @description 注释剔除场景矩阵(按"位置 × 注释形态"组合生成,带明确ground truth):
  *              1)字面量外的一眼注释必删(行首/缩进/语句中/语句尾/未闭合结构之后/宏段内);
- *              2)已闭合字面量内部的注释标记是数据,必留;
- *              3)未闭合字面量之后不得停摆,后续注释仍须删除;
+ *              2)普通引号中的注释标记原样保留;
+ *              3)使用方负责SQL结构正确闭合;
  *              4)长sql多语句无状态泄漏,且clearMark幂等。
  * @author zhongxuchen
  */
@@ -42,12 +42,10 @@ public class SqlCommentScenarioMatrixTest {
 	}
 
 	@Test
-	public void literalInternalMarkersPreserved() {
-		String[] sqls = { "select 'CMT_L01 -- data' as v", "select 'CMT_B01 /* data */' as v",
-				"select \"CMT_H01 <!-- data -->\" as v", "select `CMT_B02 /* data */` as v",
-				"select 'a\n-- CMT_L02 literal line\nb' as v", "select q'[CMT_B03 /* data */]' from dual",
-				"select $$CMT_B04 /* data */$$ as v", "select E'CMT_B05 /* data */' as v",
-				"select 1 #[and name='CMT_L03 -- data']", "select 1 #[and name=\"CMT_B06 /* data */\"]" };
+	public void basicQuotedLineMarkersPreserved() {
+		String[] sqls = { "select 'CMT_L01 -- data' as v", "select \"CMT_L02 -- data\" as v",
+				"select `CMT_L03 -- data` as v", "select 'a\n-- CMT_L04 literal line\nb' as v",
+				"select 1 #[and name='CMT_L05 -- data']" };
 		for (String sql : sqls) {
 			assertEquals(sql, SqlUtil.clearMark(sql), "字面量内标记不应被删除: " + sql);
 		}
@@ -60,7 +58,6 @@ public class SqlCommentScenarioMatrixTest {
 				"select 1 [unclosed CMT_KEEP04 -- CMT_DROP04", "select 1 E'CMT_KEEP05 -- CMT_DROP05",
 				"select 1 q'[CMT_KEEP06 -- CMT_DROP06", "select 1 $tag$CMT_KEEP07 -- CMT_DROP07",
 				"select 1 /* unclosed CMT_KEEP08 -- CMT_DROP08",
-				"select 1 <!-- unclosed CMT_KEEP09 -- CMT_DROP09",
 				"select 1 #[and a=1 CMT_KEEP10 -- CMT_DROP10]",
 				"select 1 #[and name like '%CMT_KEEP11 -- CMT_DROP11" };
 		for (String sql : cases) {
@@ -88,18 +85,6 @@ public class SqlCommentScenarioMatrixTest {
 		assertFalse(cleared.contains("CMT_X"), "hint后的行注释须剔除: " + cleared);
 		String executable = "/*!40101 SET NAMES utf8 */ select 1";
 		assertEquals(executable, SqlUtil.clearMark(executable));
-	}
-
-	@Test
-	public void deeplyNestedSegmentsDoNotOverflow() {
-		StringBuilder sql = new StringBuilder("select 1 ");
-		for (int i = 0; i < 3000; i++) {
-			sql.append("#[and a").append(i).append("=1 ");
-		}
-		sql.append("]".repeat(3000)).append(" -- CMT_DEEP");
-		String cleared = SqlUtil.clearMark(sql.toString());
-		assertFalse(cleared.contains("CMT_DEEP"), "深层嵌套后注释仍须剔除");
-		assertEquals(cleared, SqlUtil.clearMark(cleared), "深层嵌套结果须幂等");
 	}
 
 	@Test

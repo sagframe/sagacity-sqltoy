@@ -36,7 +36,8 @@ public class Mod extends IFunction {
 		}
 		// sqlserver无mod函数(真库实测),%运算符承担;其余全库原生透传
 		if (dialect == DBType.SQLSERVER) {
-			return "(" + args[0].trim() + " % " + args[1].trim() + ")";
+			// 操作数括号化:mod(9,2+2)裸拼成9%2+2会按优先级静默错值
+			return "((" + args[0].trim() + ") % (" + args[1].trim() + "))";
 		}
 		return super.IGNORE;
 	}

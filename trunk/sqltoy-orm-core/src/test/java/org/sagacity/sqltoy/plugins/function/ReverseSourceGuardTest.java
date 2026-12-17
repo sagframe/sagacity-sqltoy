@@ -127,7 +127,7 @@ public class ReverseSourceGuardTest {
 		assertEquals("select round(score,\"d\",ROUND_DOWN) from t",
 				c("select trunc(score,\"d\") from t", "hana"));
 		assertEquals("select trunc(score,\"d\") from t", c("select truncate(score,\"d\") from t", "oracle"));
-		assertEquals("select trunc(score,\"d\") from t", c("select truncate(score,\"d\") from t", "postgresql"));
+		assertEquals("select trunc(cast(score as numeric),\"d\") from t", c("select truncate(score,\"d\") from t", "postgresql"));
 	}
 
 	// ==================== split_part 源边界 ====================

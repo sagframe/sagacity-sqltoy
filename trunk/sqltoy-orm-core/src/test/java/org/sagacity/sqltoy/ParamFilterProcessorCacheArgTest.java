@@ -18,9 +18,13 @@ import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.model.CacheFilterModel;
 import org.sagacity.sqltoy.config.model.ParamFilterModel;
+import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.config.model.SqlToyResult;
+import org.sagacity.sqltoy.dialect.QueryExecutorBuilder;
 import org.sagacity.sqltoy.model.CacheArg;
 import org.sagacity.sqltoy.model.ParamsFilter;
+import org.sagacity.sqltoy.model.QueryExecutor;
+import org.sagacity.sqltoy.model.inner.QueryExecutorExtend;
 import org.sagacity.sqltoy.translate.TranslateManager;
 
 /**
@@ -141,6 +145,19 @@ public class ParamFilterProcessorCacheArgTest {
 	}
 
 	@Test
+	public void missingAliasWithNullValueAndTightenStillFailsLoudly() throws Exception {
+		Object[] values = new Object[] { Arrays.asList("alice", null), "keep" };
+		ParamFilterModel model = cacheArgModel();
+		model.setAliasName("staffIds"); // 不在参数名列表中
+		model.setCacheFailPolicy(ParamFilterModel.CACHE_FAIL_POLICY_TIGHTEN);
+		IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+				() -> ParamFilterProcessor.filterValue(contextWithCache(), new String[] { "userName", "orgId" },
+						values, Collections.singletonList(model)));
+		assertTrue(ex.getMessage().contains("alias"));
+		assertTrue(ex.getMessage().contains("staffIds"));
+	}
+
+	@Test
 	public void aliasTightenWritesEmptyToAliasSlot() throws Exception {
 		Object[] values = new Object[] { "alice", "keep" };
 		ParamFilterModel model = cacheArgModel();
@@ -150,6 +167,65 @@ public class ParamFilterProcessorCacheArgTest {
 				new String[] { "userName", "staffIds" }, values, Collections.singletonList(model));
 		assertEquals("alice", result[0], "源参数在使用别名时不应被改写");
 		assertArrayEquals(new Object[] { null }, (Object[]) result[1], "tighten应写入别名参数");
+	}
+
+	/** 别名已并入全参名、但 sql 自身并未声明该参数:以 sql 自身参数为基准判定为配置错误,响亮失败。 */
+	@Test
+	public void mergedAliasNotDeclaredBySqlThrows() throws Exception {
+		ParamFilterModel model = cacheArgModel();
+		model.setAliasName("staffIds");
+		IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+				() -> ParamFilterProcessor.filterValue(contextWithCache(),
+						new String[] { "userName", "orgId", "staffIds" }, new Object[] { "alice", "o1", null },
+						Collections.singletonList(model), new String[] { "userName", "orgId" }));
+		assertTrue(ex.getMessage().contains("alias"), ex.getMessage());
+		assertTrue(ex.getMessage().contains("staffIds"), ex.getMessage());
+	}
+
+	/** 同上 + tighten + 含 null 元素的检索值:配置错误不得被 tighten 吞成"收紧到空结果"。 */
+	@Test
+	public void mergedAliasNotDeclaredBySqlWithTightenAndNullElementStillThrows() throws Exception {
+		Object[] values = new Object[] { Arrays.asList("alice", null), "o1", null };
+		ParamFilterModel model = cacheArgModel();
+		model.setAliasName("staffIds");
+		model.setCacheFailPolicy(ParamFilterModel.CACHE_FAIL_POLICY_TIGHTEN);
+		IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+				() -> ParamFilterProcessor.filterValue(contextWithCache(),
+						new String[] { "userName", "orgId", "staffIds" }, values, Collections.singletonList(model),
+						new String[] { "userName", "orgId" }));
+		assertTrue(ex.getMessage().contains("staffIds"), ex.getMessage());
+	}
+
+	/** 别名为 sql 自身声明的参数(大小写不敏感):正常匹配并写入别名位,源参数不被改写。 */
+	@Test
+	public void declaredAliasMatchesAndWritesAliasSlot() throws Exception {
+		Object[] values = new Object[] { "alice", null };
+		ParamFilterModel model = cacheArgModel();
+		model.setAliasName("staffIds");
+		Object[] result = ParamFilterProcessor.filterValue(contextWithCache(),
+				new String[] { "userName", "staffIds" }, values, Collections.singletonList(model),
+				new String[] { "StaffIds", "orgId" });
+		assertEquals("alice", result[0], "源参数在使用别名时不应被改写");
+		assertMatchedKeys(result[1], "u1");
+	}
+
+	/** 无别名:匹配结果写回源参数,源参数允许不出现在 sql 中(只出现在 cache-arg),不按 sql 自身参数校验。 */
+	@Test
+	public void noAliasSourceParamAbsentFromSqlStillMatches() throws Exception {
+		Object[] result = ParamFilterProcessor.filterValue(contextWithCache(), new String[] { "userName" },
+				new Object[] { "alice" }, Collections.singletonList(cacheArgModel()), new String[] { "orgId" });
+		assertMatchedKeys(result[0], "u1");
+	}
+
+	/** 未提供 sql 自身参数(4参重载/外部调用):别名退回按全参名校验,保持历史行为。 */
+	@Test
+	public void nullSqlParamsFallsBackToFullParamsAliasCheck() throws Exception {
+		Object[] values = new Object[] { "alice", null };
+		ParamFilterModel model = cacheArgModel();
+		model.setAliasName("staffIds");
+		Object[] result = ParamFilterProcessor.filterValue(contextWithCache(),
+				new String[] { "userName", "staffIds" }, values, Collections.singletonList(model), null);
+		assertMatchedKeys(result[1], "u1");
 	}
 
 	@Test
@@ -162,6 +238,45 @@ public class ParamFilterProcessorCacheArgTest {
 				ParamFilterModel.normalizeCacheFailPolicy("EMPTY"));
 		assertEquals(ParamFilterModel.CACHE_FAIL_POLICY_FAIL_FAST,
 				ParamFilterModel.normalizeCacheFailPolicy("unknown"));
+	}
+
+	/**
+	 * 回归(xml 真实路径):解析期 SqlXMLConfigParse 把别名并入 cacheArgNames,getFullParamNames() 因此含别名。
+	 * 修复前 filterCache 以全参名 containsKey 判断别名是否有效恒为真——拼写错误的别名(sql 里是 :depts,配成
+	 * noSuchParam)不报错,匹配结果写进别名位、sql 中真实参数仍为 null,#[...] 条件段被整段剔除,查询放宽为全表。
+	 */
+	@Test
+	public void xmlMergedAliasNotDeclaredBySqlFailsLoud() throws Exception {
+		assertXmlPathAliasNotDeclaredThrows(ParamFilterModel.CACHE_FAIL_POLICY_FAIL_FAST);
+	}
+
+	/** 同上,tighten 也不得吞掉别名配置错误。 */
+	@Test
+	public void xmlMergedAliasNotDeclaredBySqlFailsLoudEvenWithTighten() throws Exception {
+		assertXmlPathAliasNotDeclaredThrows(ParamFilterModel.CACHE_FAIL_POLICY_TIGHTEN);
+	}
+
+	private void assertXmlPathAliasNotDeclaredThrows(String failPolicy) throws Exception {
+		SqlToyContext context = contextWithCache();
+		ParamFilterModel model = cacheArgModel();
+		model.setParam("roles");
+		model.setAliasName("nosuchparam");
+		model.setCacheFailPolicy(failPolicy);
+		// 与 SqlXMLConfigParse 解析产物同构:sql 自身参数只有 depts,cache-arg 的源参数与别名被并入全参名
+		SqlToyConfig sqlToyConfig = new SqlToyConfig("mysql");
+		sqlToyConfig.setParamsName(new String[] { "depts" });
+		sqlToyConfig.addCacheArgParam("roles");
+		sqlToyConfig.addCacheArgParam("nosuchparam");
+		sqlToyConfig.addFilter(model);
+		QueryExecutor queryExecutor = new QueryExecutor(
+				"select id from sqltoy_recent_ca_data where 1=1 #[and dept_id in (:depts)] order by id")
+				.names("roles").values("admin");
+		QueryExecutorExtend extend = queryExecutor.getInnerModel();
+		QueryExecutorBuilder.initQueryExecutor(context, extend, sqlToyConfig, false, false);
+		IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+				() -> extend.getParamsValue(context, sqlToyConfig));
+		assertTrue(ex.getMessage().contains("alias"), ex.getMessage());
+		assertTrue(ex.getMessage().contains("nosuchparam"), ex.getMessage());
 	}
 
 	/**

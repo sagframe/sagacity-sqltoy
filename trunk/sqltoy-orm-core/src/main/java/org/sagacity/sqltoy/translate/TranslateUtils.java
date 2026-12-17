@@ -55,6 +55,9 @@ public class TranslateUtils {
 	public static Object translateKey(TranslateExtend translateExtend, DynamicCacheFetch dynamicCacheFetch,
 			DynamicCacheHolder dynamicCacheHolder, HashMap<String, Object[]> cacheData, Object fieldValue,
 			TranslateManager translateManager) {
+		if (fieldValue == null) {
+			return null;
+		}
 		String fieldStr = fieldValue.toString();
 		// 单值翻译
 		if (translateExtend.splitRegex == null) {
@@ -270,6 +273,11 @@ public class TranslateUtils {
 				if (!dynamicFetchedCaches.containsKey(realCacheNameAndType)) {
 					notMatchedKeyCacheData = dynamicCacheFetch.getCache(extend.cache, realCacheType, extend.cacheSid,
 							extend.cacheProperties, notMatchedKeys);
+					// 接口实现可能以 null 表示未取到数据(与单值 getCache 及 DAO translate 的 null 语义一致),
+					// 后续回写与二次翻译均须按空缓存处理。
+					if (notMatchedKeyCacheData == null) {
+						notMatchedKeyCacheData = new HashMap<String, Object[]>();
+					}
 					dynamicFetchedCaches.put(realCacheNameAndType, notMatchedKeyCacheData);
 					// 回写动态查询的缓存数据;translateFetchFailPolicy=warn 或缓存未配置时
 					// getCacheData 返回 null,不能直接 putAll(NPE)
@@ -368,6 +376,9 @@ public class TranslateUtils {
 				if (!dynamicFetchedCaches.containsKey(realCacheNameAndType)) {
 					notMatchedKeyCacheData = dynamicCacheFetch.getCache(extend.cache, realCacheType, extend.cacheSid,
 							extend.cacheProperties, notMatchedKeys);
+					if (notMatchedKeyCacheData == null) {
+						notMatchedKeyCacheData = new HashMap<String, Object[]>();
+					}
 					dynamicFetchedCaches.put(realCacheNameAndType, notMatchedKeyCacheData);
 					// 回写动态查询的缓存数据;translateFetchFailPolicy=warn 或缓存未配置时
 					// getCacheData 返回 null,不能直接 putAll(NPE)

@@ -101,12 +101,22 @@ public class SqlToyContextProducer {
 	 */
 	private volatile SqlToyTaskExecutor taskExecutor;
 
+	private boolean resourcesOpened;
+
+	// producer 与启动观察者属于同一应用，资源登记表在本轮只初始化一次。
+	synchronized void openResources() {
+		if (!resourcesOpened) {
+			SqlToyResourceRegistry.open();
+			resourcesOpened = true;
+		}
+	}
+
 	@Produces
 	@Singleton
 	@DefaultBean
 	public SqlToyContext produceSqlToyContext(SqlToyRuntimeConfig config) throws Exception {
 		// 新应用生命周期开始:清理上一轮(测试/热部署/失败启动)残留的登记项并重新开放资源登记
-		SqlToyResourceRegistry.open();
+		openResources();
 		SqlToyContext sqlToyContext = new SqlToyContext();
 		// 注意appContext注入非常关键(必须设置)
 		sqlToyContext.setAppContext(appContext);

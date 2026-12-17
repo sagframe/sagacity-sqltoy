@@ -120,19 +120,21 @@ public class FunctionFixRealDbVerificationTest {
 				continue;
 			}
 			String key = entry.getKey();
+			// 此测试配置的 OceanBase 是 MySQL 模式，执行对应方言产物。
+			String dialect = "oceanbase".equals(key) ? "mysql" : key;
 			// 元素b在a,b中是第2个元素(字符位置是3,必须还原成序号2)
-			assertEquals(2, intOf(one(key, c("select find_in_set('b','a,b')" + dualFor(key), key))),
+			assertEquals(2, intOf(one(key, c("select find_in_set('b','a,b')" + dualFor(key), dialect))),
 					key + " find_in_set('b','a,b') 投影应为2");
-			assertEquals(1, intOf(one(key, c("select find_in_set('a','a,b')" + dualFor(key), key))),
+			assertEquals(1, intOf(one(key, c("select find_in_set('a','a,b')" + dualFor(key), dialect))),
 					key + " find_in_set('a','a,b') 投影应为1");
-			assertEquals(0, intOf(one(key, c("select find_in_set('c','a,b')" + dualFor(key), key))),
+			assertEquals(0, intOf(one(key, c("select find_in_set('c','a,b')" + dualFor(key), dialect))),
 					key + " find_in_set('c','a,b') 投影应为0");
 			// 位置比较=2:按元素序号比较,而不是补逗号后的字符位置
 			assertEquals(1, intOf(one(key, c(
-					"select case when find_in_set('b','a,b') = 2 then 1 else 0 end" + dualFor(key), key))),
+					"select case when find_in_set('b','a,b') = 2 then 1 else 0 end" + dualFor(key), dialect))),
 					key + " find_in_set(...)=2 应按元素序号命中");
 			// 首参含逗号不是完整元素
-			assertEquals(0, intOf(one(key, c("select find_in_set('a,b','a,b')" + dualFor(key), key))),
+			assertEquals(0, intOf(one(key, c("select find_in_set('a,b','a,b')" + dualFor(key), dialect))),
 					key + " find_in_set('a,b','a,b') 投影应为0");
 		}
 	}

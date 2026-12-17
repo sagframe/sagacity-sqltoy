@@ -18,7 +18,9 @@ public class CurrentDate extends IFunction {
 
 	// \W前缀须涵盖全部分支(裸关键字current_date\W同样要求前导非单词字符),否则匹配自token
 	// 中部起始,替换会残留首字母(实测产出cTRUNC/cdate)
-	private static Pattern regex = Pattern.compile("(?i)\\W((curdate|current_date)\\(|current_date\\W)");
+	// 已生成的TRUNC(CURRENT_DATE)仅屏蔽裸current_date分支,TRUNC内带括号源函数仍须转换
+	private static Pattern regex = Pattern
+			.compile("(?i)\\W((curdate|current_date)\\(|(?<!TRUNC\\()current_date(?!\\s*\\()\\W)");
 
 	@Override
 	public String dialects() {
@@ -60,8 +62,8 @@ public class CurrentDate extends IFunction {
 			return "date('now','localtime')";
 		}
 		if (dialect == DBType.CLICKHOUSE) {
-			// ch原生支持CURRENT_DATE关键字透传;mysql习惯的curdate转原生today()(Date类型)
-			return "curdate".equals(functionName.toLowerCase(Locale.ROOT)) ? "today()" : super.IGNORE;
+			// CH无裸CURRENT_DATE标识符;curdate()与裸current_date统一转原生today()(Date类型)
+			return ("curdate".equals(functionName.toLowerCase(Locale.ROOT)) || !hasArgs) ? "today()" : super.IGNORE;
 		}
 		// pg系/h2/hana原生支持CURRENT_DATE:同名透传;mysql习惯的curdate()转CURRENT_DATE
 		if ("curdate".equals(functionName.toLowerCase(Locale.ROOT))) {

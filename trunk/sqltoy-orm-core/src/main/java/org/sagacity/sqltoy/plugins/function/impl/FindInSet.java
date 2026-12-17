@@ -19,11 +19,14 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 public class FindInSet extends IFunction {
 	private static Pattern regex = Pattern.compile("(?i)\\W(find_in_set)\\(");
 
-	/**
-	 * update 2026-10-20 函数闭括号后的比较符子句(裸操作符形态,suffixNeedsParen=false按命中长度消费)。
-	 * 扩展为任意位置比较:布尔口径族仍走wrapInternal, =1/=2/>1/<3等走整数位置表达式。
-	 */
-	private static Pattern cmpPattern = Pattern.compile("\\s*(=|>=|<=|<>|!=|>|<)\\s*(\\d+)");
+	private static final String COMPARISON = ">=|<=|<>|!=|=|>|<";
+	private static final String INTEGER_COMPARISON = "\\s*(" + COMPARISON + ")\\s*(\\d+)";
+	private static final Pattern cmpPattern = Pattern.compile(INTEGER_COMPARISON);
+	// 动态段以 AND/OR 开始时，前面的整数比较已结束。#[+ :delta] 等仍属于比较右值。
+	private static final Pattern valueSuffix = Pattern.compile("(?i)" + INTEGER_COMPARISON
+			+ "(?=\\s*(?:$|[),;\\]]|#\\[\\s*(?:and|or)\\b"
+			+ "|\\b(?:and|or|then|else|end|when|from|as|order|group|having|limit|offset|fetch|union|intersect|except)\\b))"
+			+ "|(?=\\s*(?:" + COMPARISON + "|(?:not\\s+)?(?:between|in)\\b|is\\s+(?:not\\s+)?null\\b|,))");
 
 	@Override
 	public String dialects() {
@@ -42,7 +45,7 @@ public class FindInSet extends IFunction {
 
 	@Override
 	public Pattern suffixPattern() {
-		return cmpPattern;
+		return valueSuffix;
 	}
 
 	@Override
@@ -69,13 +72,16 @@ public class FindInSet extends IFunction {
 			return wrapInternal(dialect, args, false);
 		}
 		// update 2026-10-20 位置口径:=1/=2/>1/<3等按整数位置比较
-		Matcher matcher = cmpPattern.matcher(suffix);
-		if (!matcher.matches()) {
-			return super.IGNORE;
-		}
 		String position = projectionExpr(dialect, args);
 		if (position == null) {
-			// MySQL系原生find_in_set已返回位置,连同比较符原样透传
+			return super.IGNORE;
+		}
+		if (compact.isEmpty()) {
+			// SQLite 的 JDBC BigDecimal 可按文本绑定，显式整数亲和性保证数值比较。
+			return dialect == DBType.SQLITE ? "cast(" + position + " as integer)" : position;
+		}
+		Matcher matcher = cmpPattern.matcher(suffix);
+		if (!matcher.matches()) {
 			return super.IGNORE;
 		}
 		return "(" + position + " " + matcher.group(1) + " " + matcher.group(2) + ")";
@@ -90,59 +96,32 @@ public class FindInSet extends IFunction {
 	 * @return 改写表达式;参数形态不完整或MySQL系原生返回null(原样保留)
 	 */
 	private String wrapInternal(int dialect, String[] args, boolean hit) {
-		if (args == null || args.length < 2) {
-			// 参数形态不完整,原样保留交由目标库响亮报错
+		if (args == null || args.length != 2 || isMysqlFamily(dialect)) {
 			return super.IGNORE;
 		}
-		// find_in_set(str, list): str=待判断元素, list=逗号分隔集合串
 		String str = args[0], list = args[1];
-		// MySQL语法系原生支持,直接透传
-		if (isMysqlFamily(dialect)) {
+		// 列表需要重复引用，位置参数只能绑定一次。
+		if (hasPositionalArg(dialect, list)) {
+			return positionalListExpr(dialect, str, list, hit);
+		}
+		String haystack = paddedValue(dialect, list);
+		String needle = paddedValue(dialect, str);
+		boolean positionalStr = hasPositionalArg(dialect, str);
+		if (positionalStr) {
+			needle = paddedPositionalNeedle(dialect, str, needle);
+			// 单个问号保持在查找串中。空列表只补一个逗号，保留非空列表中的空元素。
+			haystack = searchList(dialect, list, haystack);
+		}
+		String position = positionExpr(dialect, needle, haystack);
+		if (position == null) {
 			return super.IGNORE;
 		}
-		// update 2026-10-20
-		// mysql文档明确find_in_set首参含逗号属不可用/未定义,实测返回0;字面量首参含逗号时直接按未命中处理,避免「补逗号+子串定位」把',a,b,'整段误判成元素
 		if (isQuotedComma(str)) {
-			return hit ? "(0>0)" : "(0=0)";
+			position = commaLiteralPosition(list);
+		} else if (!positionalStr) {
+			position = guardPosition(dialect, str, list, position);
 		}
-		String cmp = hit ? ">0" : "=0";
-		// PG系:strpos为原生精确子串定位(无通配符语义)。首尾补逗号钉住元素边界实现"完整元素相等"。
-		// 不可用LIKE '%,str,%'形态:元素含_或%时通配符会误命中(如NODE_11误命中NODE_1,而
-		// mq_consumer_nodes类节点清单恰以下划线+数字命名,是真实高频场景)
-		if (isPgFamily(dialect)) {
-			return "(strpos(','||" + list + "||',', ','||" + str + "||',')" + cmp + ")";
-		}
-		// MySQL语法系但无find_in_set的库(h2/doris/starrocks):concat包裹+instr精确子串
-		// (instr(str,sub)在此三库的原生形态,见Instr适配器);||在MySQL语法系是OR,必须用concat
-		if (dialect == DBType.H2 || dialect == DBType.DORIS || dialect == DBType.STARROCKS) {
-			return "(instr(concat(','," + list + ",','), concat(','," + str + ",','))" + cmp + ")";
-		}
-		// Oracle语法系(oracle/oracle11/dm/OB Oracle模式):instr(str,sub)同序原生+||拼接
-		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
-				|| dialect == DBType.OCEANBASE) {
-			return "(instr(','||" + list + "||',', ','||" + str + "||',')" + cmp + ")";
-		}
-		// sqlserver:无instr/||,用charindex(sub,str)与'+'拼接
-		if (dialect == DBType.SQLSERVER) {
-			return "(charindex(','+" + str + "+',', ','+" + list + "+',')" + cmp + ")";
-		}
-		// db2:locate(sub,str)针在前(与instr参数序相反)+||
-		if (dialect == DBType.DB2) {
-			return "(locate(','||" + str + "||',', ','||" + list + "||',')" + cmp + ")";
-		}
-		// hana:locate(str,sub)草垛在前(与db2/mysql的locate反序,见Instr适配器)+||
-		if (dialect == DBType.HANA) {
-			return "(locate(','||" + list + "||',', ','||" + str + "||',')" + cmp + ")";
-		}
-		// sqlite:instr(str,sub)+||
-		if (dialect == DBType.SQLITE) {
-			return "(instr(','||" + list + "||',', ','||" + str + "||',')" + cmp + ")";
-		}
-		// clickhouse:position(haystack,needle)逗号形态原生(见Instr适配器)+concat变参
-		if (dialect == DBType.CLICKHOUSE) {
-			return "(position(concat(','," + list + ",','), concat(','," + str + ",','))" + cmp + ")";
-		}
-		return super.IGNORE;
+		return "(" + position + (hit ? ">0)" : "=0)");
 	}
 
 	/**
@@ -153,24 +132,94 @@ public class FindInSet extends IFunction {
 	 * @return 位置表达式;MySQL系原生/参数不完整/未知方言返回null(原样保留)
 	 */
 	private String projectionExpr(int dialect, String[] args) {
-		if (args == null || args.length < 2) {
+		if (args == null || args.length != 2 || isMysqlFamily(dialect)) {
 			return super.IGNORE;
 		}
 		String str = args[0], list = args[1];
-		if (isMysqlFamily(dialect)) {
-			// MySQL原生find_in_set即返回位置
+		if (hasPositionalArg(dialect, str) || hasPositionalArg(dialect, list)) {
+			// 计算元素序号时会重复引用实参。
 			return super.IGNORE;
 		}
-		if (isQuotedComma(str)) {
-			return "0";
-		}
-		String position = positionExpr(dialect, str, list);
+		String position = positionExpr(dialect, paddedValue(dialect, str), paddedValue(dialect, list));
 		if (position == null) {
 			return super.IGNORE;
 		}
+		if (isQuotedComma(str)) {
+			return commaLiteralPosition(list);
+		}
+		return guardedOrdinal(dialect, str, list, position);
+	}
+
+	private String positionalListExpr(int dialect, String str, String list, boolean hit) {
+		if (!"?".equals(list.trim()) || hasPositionalArg(dialect, str)) {
+			return super.IGNORE;
+		}
+		// 子查询只绑定列表，查找值仍在外层解析，避免与绑定列重名时被遮蔽。
+		String listColumn = "fis_list";
+		String paddedList = searchList(dialect, listColumn, paddedValue(dialect, listColumn));
+		String haystack;
+		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.OCEANBASE) {
+			haystack = "(select " + paddedList + " from (select ? " + listColumn + " from dual) fis_bind)";
+		} else {
+			String listArg = switch (dialect) {
+			case DBType.H2 -> "cast(? as varchar)";
+			case DBType.SQLSERVER -> "cast(? as nvarchar(max))";
+			case DBType.DB2 -> "cast(? as clob)";
+			default -> isPgFamily(dialect) ? "cast(? as varchar)" : null;
+			};
+			if (listArg == null) {
+				return super.IGNORE;
+			}
+			haystack = selectFromArgumentValues(paddedList, new String[] { listArg }, listColumn);
+		}
+		String needle = dialect == DBType.SQLSERVER ? "cast((" + str + ") as nvarchar(max))" : "(" + str + ")";
+		String position = isQuotedComma(str) ? commaLiteralPosition(haystack)
+				: "(case when (" + str + ") is null then null else "
+						+ positionExpr(dialect, paddedValue(dialect, needle), haystack) + " end)";
+		return "(" + position + (hit ? ">0)" : "=0)");
+	}
+
+	private String searchList(int dialect, String list, String paddedList) {
+		return "(case when (" + list + ") is null then null when " + emptyList(dialect, paddedList)
+				+ " then ',' else " + paddedList + " end)";
+	}
+
+	private String guardedOrdinal(int dialect, String str, String list, String position) {
 		String ordinal = ordinalExpr(dialect, list, position);
-		String comma = commaExpr(dialect, str);
-		return "(case when " + comma + " > 0 then 0 else " + ordinal + " end)";
+		String result = "case when " + commaExpr(dialect, str) + " > 0 then 0 else " + ordinal + " end";
+		return guardPosition(dialect, str, list, result);
+	}
+
+	private String guardPosition(int dialect, String str, String list, String position) {
+		return "(case when (" + str + ") is null or (" + list + ") is null then null when "
+				+ emptyList(dialect, paddedValue(dialect, list)) + " then 0 else " + position + " end)";
+	}
+
+	private String paddedPositionalNeedle(int dialect, String str, String padded) {
+		if (!"?".equals(str.trim())) {
+			return padded;
+		}
+		String from;
+		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
+				|| dialect == DBType.OCEANBASE) {
+			from = " from dual";
+		} else if (dialect == DBType.KINGBASE) {
+			from = "";
+		} else {
+			return padded;
+		}
+		// 这些方言的拼接在 Oracle 兼容语义下会把 NULL 变成空元素。局部引用使问号只出现一次。
+		return "(select case when fis_arg is null then null else " + paddedValue(dialect, "fis_arg")
+				+ " end from (select ? fis_arg" + from + ") fis_bind)";
+	}
+
+	private String emptyList(int dialect, String paddedList) {
+		// 用补逗号后的长度区分空列表和仅含空格的元素，也兼容可隐式拼接的数值列。
+		return lengthFn(dialect) + "(" + paddedList + ")=2";
+	}
+
+	private String commaLiteralPosition(String list) {
+		return "(case when (" + list + ") is null then null else 0 end)";
 	}
 
 	/**
@@ -183,28 +232,34 @@ public class FindInSet extends IFunction {
 	 * @return 元素序号表达式
 	 */
 	private String ordinalExpr(int dialect, String list, String position) {
-		String padded = paddedList(dialect, list);
+		String padded = paddedValue(dialect, list);
 		// 长度用case钳到>=0:未找到(position=0)或首元素(position=1)时 substring长度0,
 		// 规避sqlserver "Invalid length parameter"、pg负长度等报错
 		String prefixLen = "case when (" + position + ")>1 then (" + position + ")-1 else 0 end";
 		String prefix = substringExpr(dialect, padded, prefixLen);
-		String lengthFn = lengthFn(dialect);
-		String replaced = replaceExpr(dialect, prefix);
-		// oracle空串即NULL,substr(...,0)返回NULL;coalesce兜底为空长度0
-		String prefixLength = "coalesce(" + lengthFn + "(" + prefix + "),0)";
-		String replacedLength = "coalesce(" + lengthFn + "(" + replaced + "),0)";
+		String prefixLength = ordinalLength(dialect, prefix);
+		String replacedLength = ordinalLength(dialect, replaceExpr(dialect, prefix));
 		return "case when (" + position + ")=0 then 0 else (" + prefixLength + "-" + replacedLength + "+1) end";
 	}
 
-	private String paddedList(int dialect, String list) {
+	private String ordinalLength(int dialect, String value) {
 		if (dialect == DBType.SQLSERVER) {
-			return "','+" + list + "+','";
+			// 加后缀让前后两次 LEN 都计入空格，后缀长度在相减时抵消。
+			return "len(concat(cast('' as varchar(max))," + value + ",'.'))";
 		}
-		if (dialect == DBType.H2 || dialect == DBType.DORIS || dialect == DBType.STARROCKS
-				|| dialect == DBType.CLICKHOUSE) {
-			return "concat(','," + list + ",',')";
+		// Oracle 的空子串是 NULL，长度按 0 比较。
+		return "coalesce(" + lengthFn(dialect) + "(" + value + "),0)";
+	}
+
+	private String paddedValue(int dialect, String value) {
+		if (dialect == DBType.SQLSERVER) {
+			return "','+cast((" + value + ") as nvarchar(max))+','";
 		}
-		return "','||" + list + "||','";
+		if (dialect == DBType.DORIS || dialect == DBType.STARROCKS || dialect == DBType.CLICKHOUSE) {
+			return "concat(','," + value + ",',')";
+		}
+		// H2 的 concat 会跳过 NULL，|| 会传播 NULL。
+		return "','||" + value + "||','";
 	}
 
 	private String substringExpr(int dialect, String source, String lengthExpr) {
@@ -234,31 +289,27 @@ public class FindInSet extends IFunction {
 	/**
 	 * @return 整数位置表达式(不含首参逗号守卫);未知方言返回null
 	 */
-	private String positionExpr(int dialect, String str, String list) {
+	private String positionExpr(int dialect, String needle, String haystack) {
+		// 精确子串定位，元素中的 % 和 _ 不具有通配符含义。
 		if (isPgFamily(dialect)) {
-			return "strpos(','||" + list + "||',', ','||" + str + "||',')";
+			return "strpos(" + haystack + ", " + needle + ")";
 		}
-		if (dialect == DBType.H2 || dialect == DBType.DORIS || dialect == DBType.STARROCKS) {
-			return "instr(concat(','," + list + ",','), concat(','," + str + ",','))";
-		}
-		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
-				|| dialect == DBType.OCEANBASE) {
-			return "instr(','||" + list + "||',', ','||" + str + "||',')";
+		if (dialect == DBType.H2 || dialect == DBType.DORIS || dialect == DBType.STARROCKS
+				|| dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
+				|| dialect == DBType.OCEANBASE || dialect == DBType.SQLITE) {
+			return "instr(" + haystack + ", " + needle + ")";
 		}
 		if (dialect == DBType.SQLSERVER) {
-			return "charindex(','+" + str + "+',', ','+" + list + "+',')";
+			return "charindex(" + needle + ", " + haystack + ")";
 		}
 		if (dialect == DBType.DB2) {
-			return "locate(','||" + str + "||',', ','||" + list + "||',')";
+			return "locate(" + needle + ", " + haystack + ")";
 		}
 		if (dialect == DBType.HANA) {
-			return "locate(','||" + list + "||',', ','||" + str + "||',')";
-		}
-		if (dialect == DBType.SQLITE) {
-			return "instr(','||" + list + "||',', ','||" + str + "||',')";
+			return "locate(" + haystack + ", " + needle + ")";
 		}
 		if (dialect == DBType.CLICKHOUSE) {
-			return "position(concat(','," + list + ",','), concat(','," + str + ",','))";
+			return "position(" + haystack + ", " + needle + ")";
 		}
 		return null;
 	}
@@ -271,7 +322,7 @@ public class FindInSet extends IFunction {
 			return "strpos(" + str + ", ',')";
 		}
 		if (dialect == DBType.SQLSERVER) {
-			return "charindex(',', " + str + ")";
+			return "charindex(',', cast((" + str + ") as nvarchar(max)))";
 		}
 		if (dialect == DBType.DB2) {
 			return "locate(',', " + str + ")";

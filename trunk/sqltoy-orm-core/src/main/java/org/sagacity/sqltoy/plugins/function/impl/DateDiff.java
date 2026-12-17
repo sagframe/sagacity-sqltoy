@@ -3,9 +3,12 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
+import org.sagacity.sqltoy.utils.SqlUtil;
+import org.sagacity.sqltoy.utils.StringUtil;
 
 /**
  * update 2026-9-6 datediff/timestampdiff 跨库适配,按统一口径契约转换(14库真库验证后默认注册)
@@ -34,6 +37,43 @@ public class DateDiff extends IFunction {
 
 	@Override
 	public String wrap(int dbType, String functionName, boolean hasArgs, String... args) {
+		String converted = convertDateDiff(dbType, functionName, hasArgs, args);
+		if (converted != null && args != null) {
+			int sourceCount = 0;
+			for (String arg : args) {
+				sourceCount += countPositionalArgs(dbType, arg);
+			}
+			// 复制位置占位符会改变 JDBC 绑定。无法保持参数个数时保留源函数。
+			if (sourceCount > 0 && sourceCount != countPositionalArgs(dbType, converted)) {
+				return IGNORE;
+			}
+			if (args.length == 3 && countPositionalArgs(dbType, args[1]) > 0
+					&& countPositionalArgs(dbType, args[2]) > 0) {
+				// 用可识别的实参检查生成顺序，两个日期都含位置参数时不能交换绑定。
+				String first = "?sqltoy_datediff_first";
+				String second = "?sqltoy_datediff_second";
+				String orderSql = convertDateDiff(dbType, functionName, hasArgs,
+						new String[] { args[0], first, second });
+				if (orderSql == null || orderSql.indexOf(first) < 0
+						|| orderSql.indexOf(second) < orderSql.indexOf(first)) {
+					return IGNORE;
+				}
+			}
+		}
+		return converted;
+	}
+
+	private static int countPositionalArgs(int dbType, String expression) {
+		if (expression == null || expression.indexOf('?') < 0) {
+			return 0;
+		}
+		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
+		String masked = SqlConfigParseUtils.maskLiterals(
+				SqlUtil.maskSqlComments(expression, backslashEscape, dbType), backslashEscape);
+		return StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(masked), "\\?");
+	}
+
+	private String convertDateDiff(int dbType, String functionName, boolean hasArgs, String... args) {
 		if (args == null || args.length < 2) {
 			return super.IGNORE;
 		}
@@ -41,6 +81,9 @@ public class DateDiff extends IFunction {
 		String[] realArgs;
 		// 两参默认为天:realArgs=[DAY,d1,d2],语义d1-d2
 		if (args.length == 2) {
+			if (dbType == DBType.SQLSERVER || dbType == DBType.H2 || dbType == DBType.HANA) {
+				return reverseDayDiff(dbType, args[0], args[1]);
+			}
 			realArgs = new String[] { "DAY", args[0], args[1] };
 		} else {
 			// 三参语义d2-d1
@@ -176,31 +219,31 @@ public class DateDiff extends IFunction {
 			return super.IGNORE;
 		}
 		if (dbType == DBType.SQLSERVER) {
-			// 两参datediff在sqlserver无此语法:d1-d2转DATEDIFF(DAY,d2,d1)
-			if (args.length == 2) {
-				return "DATEDIFF(DAY," + args[1] + "," + args[0] + ")";
-			}
 			// update 2026-9-5 WEEK/HOUR/MINUTE 改自然天差与秒差整除(sqlserver 原生 DATEDIFF 按边界计数且 WEEK
 			// 受 DATEFIRST 影响)
 			String unit = getMatchedType(unitType, UNIT_CONSTRACTS);
 			if (unit.equals("WEEK")) {
 				return "(DATEDIFF(DAY," + realArgs[1] + "," + realArgs[2] + ")/7)";
 			}
-			if (unit.equals("HOUR")) {
-				return "(DATEDIFF(SECOND," + realArgs[1] + "," + realArgs[2] + ")/3600)";
+			if (unit.equals("HOUR") || unit.equals("MINUTE")) {
+				// 秒差由 bigint 防止中间计算溢出，整除后转回 int 保持结果类型。
+				int secondsPerUnit = unit.equals("HOUR") ? 3600 : 60;
+				return "CAST(DATEDIFF_BIG(SECOND," + realArgs[1] + "," + realArgs[2] + ")/" + secondsPerUnit
+						+ " AS int)";
 			}
-			if (unit.equals("MINUTE")) {
-				return "(DATEDIFF(SECOND," + realArgs[1] + "," + realArgs[2] + ")/60)";
+			if (args.length == 3 && ("MS".equals(unit.trim()) || "MILLISECOND".equals(unit.trim()))) {
+				// 毫秒差本身可能超过 int，保留 DATEDIFF_BIG 的 bigint 返回类型。
+				return "DATEDIFF_BIG(MILLISECOND," + realArgs[1] + "," + realArgs[2] + ")";
+			}
+			if ("SECOND".equals(unit.trim()) || "SS".equals(unit.trim()) || "S".equals(unit.trim())) {
+				// 秒差同样可能超过 int，SQL Server 2016+ 使用 bigint 结果。
+				return "DATEDIFF_BIG(SECOND," + realArgs[1] + "," + realArgs[2] + ")";
 			}
 			realArgs[0] = unit;
 			return wrapArgs("DATEDIFF", realArgs);
 		}
 		if (dbType == DBType.H2) {
-			// update 2026-9-6 H2 单位须在首参且不接受字符串日期,参数统一 CAST AS TIMESTAMP/DATE 定型;两参转
-			// DATEDIFF(DAY,d2,d1)
-			if (args.length == 2) {
-				return "DATEDIFF(DAY,CAST(" + args[1] + " AS TIMESTAMP),CAST(" + args[0] + " AS TIMESTAMP))";
-			}
+			// H2 不接受字符串日期,参数统一 CAST AS TIMESTAMP/DATE 定型
 			String unit = getMatchedType(unitType, UNIT_CONSTRACTS);
 			if (unit.equals("DAY") || unitType.equals("DD")) {
 				return "DATEDIFF(DAY,CAST(" + realArgs[1] + " AS DATE),CAST(" + realArgs[2] + " AS DATE))";
@@ -252,7 +295,8 @@ public class DateDiff extends IFunction {
 			// update 2026-9-5 openGauss date-date 返回 interval 且无 datediff,天差经
 			// date_part('day') 提取,周/时/分/秒按 epoch 秒差换算
 			if (args.length == 2) {
-				return "(date_part('day',(" + args[0] + "::date - " + args[1] + "::date)))";
+				return "(date_part('day',(date_trunc('day'," + args[0] + "::timestamp) - date_trunc('day'," + args[1]
+						+ "::timestamp))))";
 			}
 			if (unitType.equals("YEAR")) {
 				return "(date_part('year'," + realArgs[2] + "::timestamp)-date_part('year'," + realArgs[1]
@@ -263,9 +307,11 @@ public class DateDiff extends IFunction {
 						+ realArgs[1] + "::timestamp))";
 			} else if (unitType.equals("WEEK") || unitType.equals("WW")) {
 				// update 2026-9-5 WEEK 按自然天差/7 截断
-				return "trunc(date_part('day',(" + realArgs[2] + "::date - " + realArgs[1] + "::date))/7)";
+				return "trunc(date_part('day',(date_trunc('day'," + realArgs[2] + "::timestamp) - date_trunc('day',"
+						+ realArgs[1] + "::timestamp)))/7)";
 			} else if (unitType.equals("DAY") || unitType.equals("DD")) {
-				return "(date_part('day',(" + realArgs[2] + "::date - " + realArgs[1] + "::date)))";
+				return "(date_part('day',(date_trunc('day'," + realArgs[2] + "::timestamp) - date_trunc('day',"
+						+ realArgs[1] + "::timestamp))))";
 			} else if (unitType.equals("HOUR") || unitType.equals("HH")) {
 				return "trunc(extract(epoch from(" + realArgs[2] + "::timestamp - " + realArgs[1]
 						+ "::timestamp))/3600)";
@@ -297,14 +343,17 @@ public class DateDiff extends IFunction {
 			if (unitType.equals("WEEK") || unitType.equals("WW")) {
 				return "intDiv((" + d2 + " - " + d1 + "), 7)";
 			}
+			// 时/分/秒用 epoch 秒差整数截断（dateDiff 按边界计数且二次转换不幂等）
+			String seconds = "(toInt64(toUnixTimestamp(toDateTime(" + realArgs[2] + "))) - toInt64(toUnixTimestamp(toDateTime("
+					+ realArgs[1] + "))))";
 			if (unitType.equals("HOUR") || unitType.equals("HH")) {
-				return "dateDiff('hour',toDateTime(" + realArgs[1] + "),toDateTime(" + realArgs[2] + "))";
+				return "intDiv(" + seconds + ",3600)";
 			}
 			if (unitType.equals("MINUTE") || unitType.equals("MI")) {
-				return "dateDiff('minute',toDateTime(" + realArgs[1] + "),toDateTime(" + realArgs[2] + "))";
+				return "intDiv(" + seconds + ",60)";
 			}
 			if (unitType.equals("SECOND") || unitType.equals("SS")) {
-				return "dateDiff('second',toDateTime(" + realArgs[1] + "),toDateTime(" + realArgs[2] + "))";
+				return seconds;
 			}
 			return super.IGNORE;
 		}
@@ -350,12 +399,9 @@ public class DateDiff extends IFunction {
 		if (dbType == DBType.HANA) {
 			// update 2026-9-11 HANA 无 datediff/timestampdiff,以 DAYS_BETWEEN/SECONDS_BETWEEN
 			// 承担;
-			// BETWEEN 族参数语义为 d2-d1(两参契约 d1-d2 须交换参数);天差先 CAST AS DATE 去时间,
+			// BETWEEN 族参数语义为 d2-d1;天差先 CAST AS DATE 去时间,
 			// 周=自然天差/7 用 ROUND(x,0,ROUND_DOWN) 向零截断(hana 无 TRUNC 且整数除法得 decimal),
 			// 时/分/秒=完整秒差整除,年/月=YEAR/MONTH 分量差;参数统一 CAST 定型
-			if (args.length == 2) {
-				return "DAYS_BETWEEN(CAST(" + args[1] + " AS DATE),CAST(" + args[0] + " AS DATE))";
-			}
 			String hd1 = "CAST(" + realArgs[1] + " AS DATE)";
 			String hd2 = "CAST(" + realArgs[2] + " AS DATE)";
 			if (unitType.equals("YEAR")) {
@@ -384,6 +430,22 @@ public class DateDiff extends IFunction {
 			return super.IGNORE;
 		}
 		return super.IGNORE;
+	}
+
+	// 目标函数计算 end-start。两侧都有位置参数时，交换实参会打乱 JDBC 绑定，改为原序计算后取负。
+	private static String reverseDayDiff(int dbType, String d1, String d2) {
+		boolean keepOrder = hasPositionalArg(dbType, d1) && hasPositionalArg(dbType, d2);
+		String start = keepOrder ? d1 : d2;
+		String end = keepOrder ? d2 : d1;
+		String diff;
+		if (dbType == DBType.HANA) {
+			diff = "DAYS_BETWEEN(CAST(" + start + " AS DATE),CAST(" + end + " AS DATE))";
+		} else if (dbType == DBType.H2) {
+			diff = "DATEDIFF(DAY,CAST(" + start + " AS TIMESTAMP),CAST(" + end + " AS TIMESTAMP))";
+		} else {
+			diff = "DATEDIFF(DAY," + start + "," + end + ")";
+		}
+		return keepOrder ? "(-" + diff + ")" : diff;
 	}
 
 	/**

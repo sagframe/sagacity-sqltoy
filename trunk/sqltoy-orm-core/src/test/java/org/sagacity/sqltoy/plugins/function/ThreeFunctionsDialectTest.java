@@ -80,8 +80,8 @@ public class ThreeFunctionsDialectTest {
 	public void unixTimestampDialectForms() {
 		assertTrue(convert("select unix_timestamp(create_time) from t", "postgresql")
 				.contains("extract(epoch from (create_time)::timestamptz)"));
-		assertTrue(convert("select unix_timestamp(create_time) from t", "sqlserver")
-				.contains("datediff(second, '1970-01-01', create_time)"), convert("select unix_timestamp(create_time) from t", "sqlserver"));
+		String sqlServerUnix = convert("select unix_timestamp(create_time) from t", "sqlserver");
+		assertTrue(sqlServerUnix.toLowerCase().contains("datediff_big(second"), sqlServerUnix);
 		// update 2026-11-11 时区补偿:MySQL按会话时区解释,须减去目标库会话偏移(否则东八区静默偏8小时)
 		assertTrue(convert("select unix_timestamp(create_time) from t", "sqlserver").contains("tzoffset"),
 				"sqlserver应减会话时区偏移");
@@ -128,13 +128,21 @@ public class ThreeFunctionsDialectTest {
 				"oracle应按会话时区解释墙钟时间");
 		assertEquals("select unix_timestamp('2026-11-11 10:00:00') from t",
 				convert("select unix_timestamp('2026-11-11 10:00:00') from t", "oracle"));
-		// update 2026-11-11 dm归原生:dm8自带unix_timestamp且会话时区感知正确(真库实测
-		// unix_timestamp('2026-11-11 10:00:00')=1794362400),原生透传即正确
-		assertEquals("select unix_timestamp() from t", convert("select unix_timestamp() from t", "dm"));
-		assertEquals("select unix_timestamp(create_time) from t",
-				convert("select unix_timestamp(create_time) from t", "dm"));
-		assertEquals("select unix_timestamp('2026-11-11 10:00:00') from t",
-				convert("select unix_timestamp('2026-11-11 10:00:00') from t", "dm"), "dm原生字面量直查");
+		// update 2026-12-10 DM版本差异:部分8.1.3.x缺unix_timestamp,统一转会话时区→UTC→天差bigint+日内秒
+		// 无位置参数的列/表达式内联以支持 GROUP BY，含位置问号时保留单次求值子查询。
+		String dmEpochTail = "cast(cast(v as date) - cast(timestamp '1970-01-01' as date) as bigint)*86400"
+				+ " + cast(to_char(v,'HH24') as int)*3600 + cast(to_char(v,'MI') as int)*60 + cast(to_char(v,'SS') as int)"
+				+ " from (select sys_extract_utc(from_tz(WALL, sessiontimezone)) as v from dual) sag_unixepoch)";
+		assertEquals("select (select " + dmEpochTail.replace("WALL", "systimestamp") + " from t",
+				convert("select unix_timestamp() from t", "dm"));
+		for (String arg : Arrays.asList("create_time", "'2026-11-11 10:00:00'", ":createdAt")) {
+			String wallClock = "cast(" + arg + " as timestamp)";
+			String utc = "sys_extract_utc(from_tz(nvl(" + wallClock + ",timestamp '1970-01-01'), sessiontimezone))";
+			assertEquals("select (case when " + wallClock + " is null then null else cast(cast(" + utc
+					+ " as date) - cast(timestamp '1970-01-01' as date) as bigint)*86400"
+					+ " + cast(to_char(" + utc + ",'SSSSS') as int) end) from t",
+					convert("select unix_timestamp(" + arg + ") from t", "dm"));
+		}
 		// update 2026-11-11 hana补映射:seconds_between墙钟差-会话偏移(与sqlserver/db2/oracle口径一致)
 		String hana = convert("select unix_timestamp(create_time) from t", "hana");
 		assertTrue(hana.contains("seconds_between('1970-01-01 00:00:00', create_time)")
@@ -156,7 +164,7 @@ public class ThreeFunctionsDialectTest {
 	@Test
 	public void truncateDialectForms() {
 		assertEquals("select trunc(score,2) from t", convert("select truncate(score,2) from t", "oracle"));
-		assertEquals("select trunc(score,2) from t", convert("select truncate(score,2) from t", "postgresql"));
+		assertEquals("select trunc(cast(score as numeric),2) from t", convert("select truncate(score,2) from t", "postgresql"));
 		assertEquals("select trunc(score,2) from t", convert("select truncate(score,2) from t", "db2"));
 		assertEquals("select round(score,2,1) from t", convert("select truncate(score,2) from t", "sqlserver"));
 		assertEquals("select round(score,2,ROUND_DOWN) from t",

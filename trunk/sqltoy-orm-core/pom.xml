@@ -3,7 +3,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>6.0.18</version>
+	<version>6.0.20</version>
 	<name>sagacity-sqltoy</name>
 	<description>sqltoy core code</description>
 	<artifactId>sagacity-sqltoy</artifactId>
@@ -12,15 +12,15 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<ojdbc11.version>23.26.4.0.0</ojdbc11.version>
 		<ehcache.version>3.12.0</ehcache.version>
-		<httpclient5.version>5.6.5</httpclient5.version>
-		<elastic-rest5-client.version>9.5.7</elastic-rest5-client.version>
-		<jackson2.version>2.23.0</jackson2.version>
-		<jackson3.version>3.3.0</jackson3.version>
+		<httpclient5.version>5.6.6</httpclient5.version>
+		<elastic-rest5-client.version>9.6.0</elastic-rest5-client.version>
+		<jackson2.version>2.23.1</jackson2.version>
+		<jackson3.version>3.3.1</jackson3.version>
 		<!-- jackson3 的 databind 要求的最低 jackson-annotations 版本(仅测试期使用,见
 		dependencies 处说明) -->
 		<jackson3.annotations.version>2.23</jackson3.annotations.version>
 		<fastjson.version>2.0.66</fastjson.version>
-		<mongo.version>5.15.0</mongo.version>
+		<mongo.version>5.17.0</mongo.version>
 		<junit-jupiter.version>6.1.3</junit-jupiter.version>
 		<junit-platform.version>6.1.3</junit-platform.version>
 		<slf4j.version>2.0.20</slf4j.version>
@@ -44,7 +44,7 @@
 		<mysql.version>26.10.0</mysql.version>
 		<sqlserver.version>13.6.3.jre11</sqlserver.version>
 		<db2.version>12.1.5.0</db2.version>
-		<sqlite.version>3.54.1.0</sqlite.version>
+		<sqlite.version>3.55.0.0</sqlite.version>
 		<clickhouse.version>0.11.3</clickhouse.version>
 		<dm.version>8.1.3.140</dm.version>
 		<hana.version>2.30.12</hana.version>
@@ -432,6 +432,7 @@
 					<release>17</release>
 					<source>17</source>
 					<target>17</target>
+					<proc>full</proc>
 				</configuration>
 			</plugin>
 			<plugin>

@@ -60,7 +60,7 @@ public class CteMaterializedRealDbTest {
 			{ "highgo", "org.postgresql.Driver", "jdbc:postgresql://localhost:5867/highgo", "highgo", "Sqltoy@2026",
 					"highgo" },
 			{ "kingbase", "org.postgresql.Driver", "jdbc:postgresql://localhost:54321/kingbase", "system",
-					"12345678ab", "kingbase" } };
+					"Sqltoy@2026", "kingbase" } };
 
 	// 共享sql(未按方言定制):PG物化hint混入,非PG库直接执行会报语法错误
 	private static final String RAW_MATERIALIZED = "WITH sag_mat AS MATERIALIZED (SELECT 1 AS id) SELECT id FROM sag_mat";

@@ -9,6 +9,13 @@ import java.time.LocalDate;
 import java.util.Collections;
 import java.util.Date;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +28,7 @@ import org.sagacity.sqltoy.utils.IdUtil;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
+import org.springframework.data.redis.support.atomic.RedisAtomicLong;
 
 import com.github.fppt.jedismock.RedisServer;
 
@@ -143,6 +151,71 @@ public class SpringRedisIdGeneratorRedisTest {
 	public void incrementGreaterThanOneReservesRange() {
 		assertEquals(5L, generator.generateId("app1:t_order_batch:261203", 5, null));
 		assertEquals(7L, generator.generateId("app1:t_order_batch:261203", 2, null));
+	}
+
+	@Test
+	public void existingCounterStringValueCanContinueIncrementing() {
+		redisTemplate.opsForValue().set("SQLTOY_GL_ID:legacy_existing", "41");
+		assertEquals(42L, generator.generateId("legacy_existing", 1, null));
+	}
+
+	@Test
+	public void legacyRedisAtomicLongKeyContinuesIncrementing() {
+		RedisAtomicLong legacy = new RedisAtomicLong("SQLTOY_GL_ID:legacy_atomic_counter", connectionFactory);
+		assertEquals(1L, legacy.incrementAndGet());
+		assertEquals(2L, generator.generateId("legacy_atomic_counter", 1, null));
+	}
+
+	@Test
+	public void expireTimeNullDoesNotCreateTtl() {
+		assertEquals(1L, generator.generateId("app1:no_ttl", 1, null));
+		Long ttl = redisTemplate.getExpire("SQLTOY_GL_ID:app1:no_ttl");
+		assertTrue(ttl == null || ttl < 0, "未配置expireTime时不应创建TTL, ttl=" + ttl);
+	}
+
+	@Test
+	public void batchIncrementAndExpireWorkTogether() {
+		Date expireAt = new Date(System.currentTimeMillis() + 60_000L);
+		assertEquals(5L, generator.generateId("app1:batch_ttl", 5, expireAt));
+		Long ttl = redisTemplate.getExpire("SQLTOY_GL_ID:app1:batch_ttl");
+		assertNotNull(ttl);
+		assertTrue(ttl > 0, "批量增量首次创建key时TTL也应生效, ttl=" + ttl);
+	}
+
+	@Test
+	public void concurrentGenerationsAreUniqueAndContinuous() throws Exception {
+		int threads = 4;
+		int perThread = 25;
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		CountDownLatch start = new CountDownLatch(1);
+		CountDownLatch done = new CountDownLatch(threads);
+		Set<Long> ids = ConcurrentHashMap.newKeySet();
+		AtomicInteger errors = new AtomicInteger();
+		for (int i = 0; i < threads; i++) {
+			pool.submit(() -> {
+				try {
+					start.await();
+					for (int j = 0; j < perThread; j++) {
+						ids.add(generator.generateId("app1:concurrent_id", 1, null));
+					}
+				} catch (Exception e) {
+					errors.incrementAndGet();
+				} finally {
+					done.countDown();
+				}
+			});
+		}
+		try {
+			start.countDown();
+			assertTrue(done.await(30, TimeUnit.SECONDS), "并发生成ID超时");
+			assertEquals(0, errors.get(), "并发生成ID不应抛异常");
+			assertEquals(threads * perThread, ids.size(), "并发生成的ID必须无重复");
+			for (long i = 1; i <= threads * perThread; i++) {
+				assertTrue(ids.contains(i), "并发计数不应跳号, 缺少 " + i);
+			}
+		} finally {
+			pool.shutdownNow();
+		}
 	}
 
 	@Test

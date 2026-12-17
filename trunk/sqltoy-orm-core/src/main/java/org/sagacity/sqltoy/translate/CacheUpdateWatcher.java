@@ -41,6 +41,9 @@ public class CacheUpdateWatcher extends Thread {
 	 */
 	private ConcurrentHashMap<String, Long> lastCheckTime = new ConcurrentHashMap<String, Long>();
 
+	// 调度间隔按最近一次尝试计算，增量查询起点按最近一次成功处理计算。
+	private ConcurrentHashMap<String, Long> lastCheckAttempt = new ConcurrentHashMap<String, Long>();
+
 	/**
 	 * 时间格式到秒级别(避免存在时间精度的差异)
 	 */
@@ -127,17 +130,23 @@ public class CacheUpdateWatcher extends Thread {
 					// 当前检测时间
 					nowMillis = System.currentTimeMillis();
 					// 当前的时间间隔
-					nowInterval = (nowMillis - preCheck.longValue()) / 1000;
+					nowInterval = (nowMillis - lastCheckAttempt.getOrDefault(checker, preCheck).longValue()) / 1000;
 					ldt = LocalDateTime.now();
 					// 当前时间区间格式HHmm
 					hourMinutes = ldt.getHour() * 100 + ldt.getMinute();
 					interval = getInterval(checkerConfig.getTimeSections(), hourMinutes);
 					// 间隔大于设定阈值,执行检测
 					if (nowInterval >= interval) {
-						// 更新最后检测时间
-						lastCheckTime.put(checker, Long.valueOf(DateUtil.parse(nowMillis, dateFmt).getTime()));
-						// 执行检测(检测时间扣减集群节点时间偏离)
-						doCheck(sqlToyContext, checkerConfig, DateUtil.addSecond(preCheck, deviationSeconds).getTime());
+						lastCheckAttempt.put(checker, nowMillis);
+						try {
+							// 成功拉取并应用后推进起点，失败时下一轮重试原窗口。
+							doCheck(sqlToyContext, checkerConfig,
+									DateUtil.addSecond(preCheck, deviationSeconds).getTime());
+							lastCheckTime.put(checker, Long.valueOf(DateUtil.parse(nowMillis, dateFmt).getTime()));
+						} catch (Exception e) {
+							logger.error("cache change detection failed, checker={}, cache={}", checker,
+									checkerConfig.getCache(), e);
+						}
 					}
 				} // 首次检测
 				else {
@@ -189,11 +198,12 @@ public class CacheUpdateWatcher extends Thread {
 	 * @param checkerConfig
 	 * @param lastCheckTime
 	 */
-	private void doCheck(SqlToyContext sqlToyContext, CheckerConfigModel checkerConfig, Long lastCheckTime) {
+	private void doCheck(SqlToyContext sqlToyContext, CheckerConfigModel checkerConfig, Long lastCheckTime)
+			throws Exception {
 		TranslateConfigModel translateConfig;
 		// 非增量更新检测(发生变更即清空缓存)
 		if (!checkerConfig.isIncrement()) {
-			List<CacheCheckResult> results = TranslateFactory.doCheck(sqlToyContext, checkerConfig,
+			List<CacheCheckResult> results = TranslateFactory.doCheckWithFailure(sqlToyContext, checkerConfig,
 					DateUtil.getTimestamp(lastCheckTime));
 			if (results == null || results.isEmpty()) {
 				return;
@@ -244,7 +254,7 @@ public class CacheUpdateWatcher extends Thread {
 			} else if (!translateCacheManager.hasCache(cacheName)) {
 				return;
 			}
-			List<CacheCheckResult> results = TranslateFactory.doCheck(sqlToyContext, checkerConfig,
+			List<CacheCheckResult> results = TranslateFactory.doCheckWithFailure(sqlToyContext, checkerConfig,
 					DateUtil.getTimestamp(lastCheckTime));
 			if (results == null || results.isEmpty()) {
 				return;
@@ -333,13 +343,11 @@ public class CacheUpdateWatcher extends Thread {
 						}
 					}
 				}
-			} catch (Exception e) {
-				logger.error("cache incremental update detection, updating cache:{} error occurred:{}", cacheName,
-						e.getMessage(), e);
-			}
-			// 原地 put / 整体 put 均可能改行内容,整包丢弃该 cache 的等值倒排
-			if (count > 0) {
-				sqlToyContext.getTranslateManager().invalidateMatchIndex(cacheName, null);
+			} finally {
+				// 部分更新后失败时也失效索引，下一轮可以安全重放该窗口。
+				if (count > 0) {
+					sqlToyContext.getTranslateManager().invalidateMatchIndex(cacheName, null);
+				}
 			}
 			logger.debug("the cache actually finished updating {} records!", count);
 		}
