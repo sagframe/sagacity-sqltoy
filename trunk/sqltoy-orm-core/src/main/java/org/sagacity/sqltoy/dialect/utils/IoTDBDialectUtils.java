@@ -63,7 +63,7 @@ public class IoTDBDialectUtils {
 		if (timestampExpr == null || timestampExpr.trim().isEmpty()) {
 			return "CAST(NOW() AS INT64)/1000";
 		}
-		return "CAST(CAST(" + timestampExpr.trim() + " AS TIMESTAMP) AS INT64)/1000";
+		return "CAST(" + asTimestamp(timestampExpr) + " AS INT64)/1000";
 	}
 
 	/**
@@ -96,7 +96,7 @@ public class IoTDBDialectUtils {
 			break;
 		}
 		String origin = "WEEK".equals(unit) ? MONDAY_ORIGIN : EPOCH_ORIGIN;
-		return "date_bin(" + interval + ",CAST(" + base + " AS TIMESTAMP)," + origin + ")";
+		return "date_bin(" + interval + "," + asTimestamp(base) + "," + origin + ")";
 	}
 
 	/**
@@ -113,10 +113,10 @@ public class IoTDBDialectUtils {
 	 */
 	public static String weekPart(String functionName, String timestampExpr) {
 		if ("weekday".equals(functionName)) {
-			return "EXTRACT(DOW FROM CAST(" + timestampExpr + " AS TIMESTAMP)) - 1";
+			return "EXTRACT(DOW FROM " + asTimestamp(timestampExpr) + ") - 1";
 		}
 		if ("dayofweek".equals(functionName)) {
-			return "(EXTRACT(DOW FROM CAST(" + timestampExpr + " AS TIMESTAMP)) % 7) + 1";
+			return "(EXTRACT(DOW FROM " + asTimestamp(timestampExpr) + ") % 7) + 1";
 		}
 		return null;
 	}
@@ -239,7 +239,7 @@ public class IoTDBDialectUtils {
 	 * ToDate 单参:标准日期文本/列由 IoTDB 自身 CAST TIMESTAMP 解析;带格式模型的形态由调用方 IGNORE。
 	 */
 	public static String toDate(String valueExpr) {
-		return "CAST(" + valueExpr + " AS TIMESTAMP)";
+		return asTimestamp(valueExpr);
 	}
 
 	/**
@@ -261,12 +261,11 @@ public class IoTDBDialectUtils {
 		case "SECOND":
 			return "((" + epochMillis(first) + "-" + epochMillis(second) + ")/1000)";
 		case "YEAR":
-			return "(EXTRACT(YEAR FROM CAST(" + first + " AS TIMESTAMP))-EXTRACT(YEAR FROM CAST(" + second
-					+ " AS TIMESTAMP)))";
+			return "(EXTRACT(YEAR FROM " + asTimestamp(first) + ")-EXTRACT(YEAR FROM " + asTimestamp(second) + "))";
 		case "MONTH":
-			return "((EXTRACT(YEAR FROM CAST(" + first + " AS TIMESTAMP))-EXTRACT(YEAR FROM CAST(" + second
-					+ " AS TIMESTAMP)))*12+EXTRACT(MONTH FROM CAST(" + first + " AS TIMESTAMP))-EXTRACT(MONTH FROM CAST("
-					+ second + " AS TIMESTAMP)))";
+			return "((EXTRACT(YEAR FROM " + asTimestamp(first) + ")-EXTRACT(YEAR FROM " + asTimestamp(second)
+					+ "))*12+EXTRACT(MONTH FROM " + asTimestamp(first) + ")-EXTRACT(MONTH FROM " + asTimestamp(second)
+					+ "))";
 		default:
 			return null;
 		}
@@ -284,11 +283,11 @@ public class IoTDBDialectUtils {
 	}
 
 	private static String localDateStartMillis(String valueExpr) {
-		return "CAST(CAST(CAST(CAST(" + valueExpr + " AS TIMESTAMP) AS DATE) AS TIMESTAMP) AS INT64)";
+		return "CAST(CAST(CAST(" + asTimestamp(valueExpr) + " AS DATE) AS TIMESTAMP) AS INT64)";
 	}
 
 	private static String epochMillis(String valueExpr) {
-		return "CAST(CAST(" + valueExpr + " AS TIMESTAMP) AS INT64)";
+		return "CAST(" + asTimestamp(valueExpr) + " AS INT64)";
 	}
 
 	/**
@@ -317,7 +316,7 @@ public class IoTDBDialectUtils {
 		default:
 			return null;
 		}
-		return "CAST(CAST(CAST(" + base + " AS TIMESTAMP) AS INT64)+(" + signedAmount + ")*" + factor
+		return "CAST(CAST(" + asTimestamp(base) + " AS INT64)+(" + signedAmount + ")*" + factor
 				+ " AS TIMESTAMP)";
 	}
 
@@ -353,7 +352,7 @@ public class IoTDBDialectUtils {
 	 * 用月份天数/闰年 CASE 拼出 YYYY-MM-最后一日,再 DATE→TIMESTAMP 得到本地零点。
 	 */
 	public static String lastDay(String valueExpr) {
-		String timestamp = "CAST(" + valueExpr + " AS TIMESTAMP)";
+		String timestamp = asTimestamp(valueExpr);
 		String month = "EXTRACT(MONTH FROM " + timestamp + ")";
 		String year = "EXTRACT(YEAR FROM " + timestamp + ")";
 		String monthStartPrefix = "substring(format('%1$tY-%1$tm-01'," + timestamp + "),1,8)";
@@ -361,5 +360,14 @@ public class IoTDBDialectUtils {
 				+ "=2 then case when (" + year + " % 4=0 and " + year + " % 100<>0) or " + year
 				+ " % 400=0 then '29' else '28' end else '31' end";
 		return "CAST(CAST(" + monthStartPrefix + "||(" + lastDayText + ") AS DATE) AS TIMESTAMP)";
+	}
+
+	/**
+	 * 将入参归一为 TIMESTAMP;已经是顶层 CAST(... AS TIMESTAMP) 的显式定型/上一转换器产物不再重复套 CAST。
+	 */
+	private static String asTimestamp(String valueExpr) {
+		String trimmed = valueExpr.trim();
+		return FunctionUtils.isTopLevelCastTo(trimmed, "TIMESTAMP") ? trimmed
+				: "CAST(" + trimmed + " AS TIMESTAMP)";
 	}
 }

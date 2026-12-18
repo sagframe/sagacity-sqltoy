@@ -56,7 +56,9 @@ public class UnixTimestamp extends IFunction {
 		if (dialect == DBType.DM) {
 			// DM8 的 datediff(second) 在 2038 年溢出，拆为 bigint 天差和日内秒。
 			if (hasTs) {
-				String wallClock = "cast(" + args[0].trim() + " as timestamp)";
+				String arg = args[0].trim();
+				String wallClock = FunctionUtils.isTopLevelCastTo(arg, "TIMESTAMP") ? arg
+						: "cast(" + arg + " as timestamp)";
 				// 位置参数只绑定一次，列和表达式内联以支持 GROUP BY。
 				if (hasPositionalArg(dialect, args[0])) {
 					return "(select " + dmEpoch("v") + " from (select " + wallClock + " as v from dual) sag_unixepoch)";
@@ -98,12 +100,15 @@ public class UnixTimestamp extends IFunction {
 					+ " + mod(integer(abs(current timezone)/100),100) * 60"
 					+ " + mod(integer(abs(current timezone)),100)))");
 			// update 2026-11-11 cast bigint:偏移表达式为DECIMAL,不收敛会把返回值类型从INTEGER变成DOUBLE
-			return hasTs
-					? "cast(((days(cast(" + args[0].trim()
-							+ " as timestamp)) - days('1970-01-01')) * 86400 + midnight_seconds(cast(" + args[0].trim()
-							+ " as timestamp)) - " + tzOffset + ") as bigint)"
-					: "cast(((days(current timestamp) - days('1970-01-01')) * 86400 + midnight_seconds(current timestamp)"
-							+ " - " + tzOffset + ") as bigint)";
+			if (hasTs) {
+				String timestampArg = args[0].trim();
+				timestampArg = FunctionUtils.isTopLevelCastTo(timestampArg, "TIMESTAMP") ? timestampArg
+						: "cast(" + timestampArg + " as timestamp)";
+				return "cast(((days(" + timestampArg + ") - days('1970-01-01')) * 86400 + midnight_seconds("
+						+ timestampArg + ") - " + tzOffset + ") as bigint)";
+			}
+			return "cast(((days(current timestamp) - days('1970-01-01')) * 86400 + midnight_seconds(current timestamp)"
+					+ " - " + tzOffset + ") as bigint)";
 		}
 		if (dialect == DBType.H2) {
 			// update 2026-11-11 无时区时间转为timestamptz时按会话命名时区及入参日期应用偏移;
@@ -134,7 +139,10 @@ public class UnixTimestamp extends IFunction {
 			}
 			// FROM_TZ按入参日期应用会话命名时区及DST规则,SYS_EXTRACT_UTC再取绝对时刻;
 			// 不能用current_timestamp的当前偏移,否则历史夏令时日期会偏一小时
-			String utcTs = "sys_extract_utc(from_tz(cast(" + args[0].trim() + " as timestamp), sessiontimezone))";
+			String timestampArg = args[0].trim();
+			timestampArg = FunctionUtils.isTopLevelCastTo(timestampArg, "TIMESTAMP") ? timestampArg
+					: "cast(" + timestampArg + " as timestamp)";
+			String utcTs = "sys_extract_utc(from_tz(" + timestampArg + ", sessiontimezone))";
 			return "cast(round((cast(" + utcTs + " as date) - date '1970-01-01') * 86400) as number(38))";
 		}
 		// update 2026-11-11 HANA补映射(hana2真库实测):无unix_timestamp(328 invalid function);

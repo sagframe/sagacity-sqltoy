@@ -360,6 +360,16 @@ public class IoTDBFunctionRealDbSmokeTest {
 	}
 
 	@Test
+	public void nestedDateFunctionsExecuteCorrectlyAfterRedundantCastCollapse() throws Exception {
+		// 外层 datediff 先于内层 date_add/unix_timestamp 转换:确认折叠重复 CAST 后仍能真实执行且结果正确
+		assertIntResult(57, "select datediff(day, date_add(ts, interval 1 day), ts2) from " + PROBE_TABLE);
+		assertIntResult(-57, "select datediff(day, ts2, date_add(ts, interval 1 day)) from " + PROBE_TABLE);
+		assertIntResult(24, "select timestampdiff(hour, ts, date_add(ts, interval 1 day)) from " + PROBE_TABLE);
+		assertLongResult(86400L,
+				"select unix_timestamp(date_add(ts, interval 1 day)) - unix_timestamp(ts) from " + PROBE_TABLE);
+	}
+
+	@Test
 	public void truncateExecutesForLiteralNonNegativeScale() throws Exception {
 		assertDoubleResult(12.3d, "select truncate(score,1) from " + PROBE_TABLE);
 		assertDoubleResult(12.0d, "select truncate(score,0) from " + PROBE_TABLE);

@@ -255,15 +255,17 @@ public class DateDiff extends IFunction {
 		if (dbType == DBType.H2) {
 			// H2 不接受字符串日期,参数统一 CAST AS TIMESTAMP/DATE 定型
 			String unit = getMatchedType(unitType, UNIT_CONSTRACTS);
+			String d1 = h2Cast(realArgs[1], "DATE");
+			String d2 = h2Cast(realArgs[2], "DATE");
 			if (unit.equals("DAY") || unitType.equals("DD")) {
-				return "DATEDIFF(DAY,CAST(" + realArgs[1] + " AS DATE),CAST(" + realArgs[2] + " AS DATE))";
+				return "DATEDIFF(DAY," + d1 + "," + d2 + ")";
 			}
 			// update 2026-9-10 WEEK 按自然天差/7 TRUNC 截断(原生按周界计数受周起点影响;整除返回 DECIMAL 须截断)
 			if (unit.equals("WEEK")) {
-				return "TRUNC(DATEDIFF(DAY,CAST(" + realArgs[1] + " AS DATE),CAST(" + realArgs[2] + " AS DATE))/7)";
+				return "TRUNC(DATEDIFF(DAY," + d1 + "," + d2 + ")/7)";
 			}
-			return "DATEDIFF(" + unit + ",CAST(" + realArgs[1] + " AS TIMESTAMP),CAST(" + realArgs[2]
-					+ " AS TIMESTAMP))";
+			return "DATEDIFF(" + unit + "," + h2Cast(realArgs[1], "TIMESTAMP") + ","
+					+ h2Cast(realArgs[2], "TIMESTAMP") + ")";
 		}
 		if (dbType == DBType.DB2) {
 			// update 2026-9-10 DB2 无 DATEDIFF/TIMESTAMPDIFF(SQLCODE=-440),以
@@ -451,11 +453,19 @@ public class DateDiff extends IFunction {
 		if (dbType == DBType.HANA) {
 			diff = "DAYS_BETWEEN(CAST(" + start + " AS DATE),CAST(" + end + " AS DATE))";
 		} else if (dbType == DBType.H2) {
-			diff = "DATEDIFF(DAY,CAST(" + start + " AS TIMESTAMP),CAST(" + end + " AS TIMESTAMP))";
+			diff = "DATEDIFF(DAY," + h2Cast(start, "TIMESTAMP") + "," + h2Cast(end, "TIMESTAMP") + ")";
 		} else {
 			diff = "DATEDIFF(DAY," + start + "," + end + ")";
 		}
 		return keepOrder ? "(-" + diff + ")" : diff;
+	}
+
+	private static String h2Cast(String expr, String type) {
+		String trimmed = expr.trim();
+		if (FunctionUtils.isTopLevelCastTo(trimmed, type)) {
+			return trimmed;
+		}
+		return "CAST(" + trimmed + " AS " + type + ")";
 	}
 
 	/**
