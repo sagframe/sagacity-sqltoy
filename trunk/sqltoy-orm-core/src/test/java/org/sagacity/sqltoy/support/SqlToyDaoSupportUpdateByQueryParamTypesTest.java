@@ -55,6 +55,9 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 		@Column(name = "CREATED_AT", type = JdbcTypes.TIMESTAMP)
 		private Timestamp createdAt;
 
+		@Column(name = "REMARK", type = JdbcTypes.CLOB)
+		private String remark;
+
 		public Integer getId() {
 			return id;
 		}
@@ -86,6 +89,14 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 		public void setCreatedAt(Timestamp createdAt) {
 			this.createdAt = createdAt;
 		}
+
+		public String getRemark() {
+			return remark;
+		}
+
+		public void setRemark(String remark) {
+			this.remark = remark;
+		}
 	}
 
 	public static class RecordingTypeHandler extends TypeHandler {
@@ -107,7 +118,7 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 		try (Connection conn = DriverManager.getConnection(URL, "sa", ""); Statement st = conn.createStatement()) {
 			st.execute("drop table if exists sqltoy_update_param_probe");
 			st.execute(
-					"create table sqltoy_update_param_probe (id int primary key, status int, name varchar(50), created_at timestamp)");
+					"create table sqltoy_update_param_probe (id int primary key, status int, name varchar(50), created_at timestamp, remark clob)");
 			st.execute(
 					"insert into sqltoy_update_param_probe (id,status,name,created_at) values (1,1,'a',timestamp '2026-01-01 00:00:00')");
 			st.execute(
@@ -178,6 +189,27 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 				ResultSet rs = pst.executeQuery()) {
 			rs.next();
 			assertEquals(3, rs.getInt(1));
+		}
+	}
+
+	@Test
+	public void directSetClobUsesClobJdbcType() throws Exception {
+		StringBuilder text = new StringBuilder();
+		for (int i = 0; i < 800; i++) {
+			text.append("oracle11g-clob-");
+		}
+		String value = text.toString();
+		Long rows = lightDao.updateByQuery(Probe.class,
+				EntityUpdate.create().set("remark", value).where("id=?").values(1));
+		assertEquals(1L, rows);
+		// Oracle 11g 的 CLOB 不能按 OTHER 走 setString(会报 ORA-01461),须保留字段的 CLOB 类型。
+		assertEquals(Arrays.asList("value:" + JdbcTypes.CLOB, "value:" + JdbcTypes.OTHER), BINDINGS);
+		try (Connection conn = DriverManager.getConnection(URL, "sa", "");
+				PreparedStatement pst = conn.prepareStatement(
+						"select remark from sqltoy_update_param_probe where id=1");
+				ResultSet rs = pst.executeQuery()) {
+			rs.next();
+			assertEquals(value, rs.getString(1));
 		}
 	}
 

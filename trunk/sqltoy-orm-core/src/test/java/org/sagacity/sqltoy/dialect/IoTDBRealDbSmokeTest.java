@@ -156,6 +156,136 @@ public class IoTDBRealDbSmokeTest {
 	}
 
 	/**
+	 * identity 主键策略实体:INSERT 不含主键列,依赖库端自增。
+	 * 只保留一个 @Id:@Id 默认 strategy="assign" 非空,多个 @Id 会相互覆盖 idStrategy。
+	 */
+	@Entity(tableName = "sqltoy_iotdb_probe")
+	public static class IdentityProbeVO implements Serializable {
+		private static final long serialVersionUID = 1L;
+
+		@Id(strategy = "identity")
+		@Column(name = "time")
+		private Timestamp time;
+
+		@Column(name = "device_id")
+		private String deviceId;
+
+		@Column(name = "model")
+		private String model;
+
+		@Column(name = "temperature")
+		private Float temperature;
+
+		@Column(name = "humidity")
+		private Double humidity;
+
+		public Timestamp getTime() {
+			return time;
+		}
+
+		public void setTime(Timestamp time) {
+			this.time = time;
+		}
+
+		public String getDeviceId() {
+			return deviceId;
+		}
+
+		public void setDeviceId(String deviceId) {
+			this.deviceId = deviceId;
+		}
+
+		public String getModel() {
+			return model;
+		}
+
+		public void setModel(String model) {
+			this.model = model;
+		}
+
+		public Float getTemperature() {
+			return temperature;
+		}
+
+		public void setTemperature(Float temperature) {
+			this.temperature = temperature;
+		}
+
+		public Double getHumidity() {
+			return humidity;
+		}
+
+		public void setHumidity(Double humidity) {
+			this.humidity = humidity;
+		}
+	}
+
+	/**
+	 * sequence 主键策略实体:DefaultDialect 对 sequence 允许主键赋值(isAssignPK=true),
+	 * 主键未赋值时仍走 sequence 表达式。
+	 */
+	@Entity(tableName = "sqltoy_iotdb_probe")
+	public static class SequenceProbeVO implements Serializable {
+		private static final long serialVersionUID = 1L;
+
+		@Id(strategy = "sequence", sequence = "sqltoy_iotdb_seq")
+		@Column(name = "time")
+		private Timestamp time;
+
+		@Column(name = "device_id")
+		private String deviceId;
+
+		@Column(name = "model")
+		private String model;
+
+		@Column(name = "temperature")
+		private Float temperature;
+
+		@Column(name = "humidity")
+		private Double humidity;
+
+		public Timestamp getTime() {
+			return time;
+		}
+
+		public void setTime(Timestamp time) {
+			this.time = time;
+		}
+
+		public String getDeviceId() {
+			return deviceId;
+		}
+
+		public void setDeviceId(String deviceId) {
+			this.deviceId = deviceId;
+		}
+
+		public String getModel() {
+			return model;
+		}
+
+		public void setModel(String model) {
+			this.model = model;
+		}
+
+		public Float getTemperature() {
+			return temperature;
+		}
+
+		public void setTemperature(Float temperature) {
+			this.temperature = temperature;
+		}
+
+		public Double getHumidity() {
+			return humidity;
+		}
+
+		public void setHumidity(Double humidity) {
+			this.humidity = humidity;
+		}
+	}
+
+	/**
 	 * 分库场景测试策略:不论决策字段值,固定路由到传入的 IoTDB 数据源。
 	 */
 	public static class RouteToIoTDBShardingStrategy implements ShardingStrategy {
@@ -626,5 +756,101 @@ public class IoTDBRealDbSmokeTest {
 		} finally {
 			lightDao.executeSql("drop table if exists sqltoy_iotdb_raw_ddl");
 		}
+	}
+
+	@Test
+	public void executeSqlReturnsOneWhenDriverReportsZeroRows() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		Long affected = lightDao.executeSql(
+				"insert into sqltoy_iotdb_probe (time, device_id, model, temperature, humidity) "
+						+ "values ('2026-05-01 00:00:01', 'execCount', 'm11', 110.0, 1100.0)");
+		assertEquals(1L, affected.longValue(), "IoTDB executeUpdate 恒返回0时应按1行计");
+		assertEquals(1L,
+				((Number) querySingle("select count(1) from sqltoy_iotdb_probe where device_id = 'execCount'"))
+						.longValue(),
+				"executeSql 应真实落库");
+	}
+
+	@Test
+	public void insertReturnPrimaryKeyIsRejectedForIoTDB() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		ProbeVO vo = new ProbeVO();
+		vo.setTime(Timestamp.valueOf("2026-05-02 00:00:01"));
+		vo.setDeviceId("pkReturn");
+		vo.setModel("m12");
+		vo.setTemperature(120.0f);
+		vo.setHumidity(1200.0);
+		DataAccessException ex = assertThrows(DataAccessException.class,
+				() -> lightDao.insertReturnPrimaryKey(
+						"insert into sqltoy_iotdb_probe (time, device_id, model, temperature, humidity) "
+								+ "values (:time, :deviceId, :model, :temperature, :humidity)",
+						vo, "time"));
+		Throwable root = ex.getRootCause() == null ? ex : ex.getRootCause();
+		assertTrue(root instanceof UnsupportedOperationException,
+				"根因应为 UnsupportedOperationException,实际:" + root);
+		assertTrue(root.getMessage().contains("IoTDB"), "异常应说明 IoTDB 无生成键回填:" + root.getMessage());
+		assertEquals(0L,
+				((Number) querySingle("select count(1) from sqltoy_iotdb_probe where device_id = 'pkReturn'"))
+						.longValue(),
+				"拒绝后不应写入数据");
+	}
+
+	@Test
+	public void identityStrategySaveIsRejectedWithClearMessage() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		IdentityProbeVO vo = new IdentityProbeVO();
+		vo.setTime(Timestamp.valueOf("2026-05-03 00:00:01"));
+		vo.setDeviceId("identityPk");
+		vo.setModel("m13");
+		vo.setTemperature(130.0f);
+		vo.setHumidity(1300.0);
+		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.save(vo));
+		Throwable root = ex.getRootCause() == null ? ex : ex.getRootCause();
+		assertTrue(root instanceof UnsupportedOperationException,
+				"根因应为 UnsupportedOperationException,实际:" + root);
+		assertTrue(root.getMessage().contains("IoTDB"), "异常应说明 IoTDB 无自增主键:" + root.getMessage());
+		assertEquals(0L,
+				((Number) querySingle("select count(1) from sqltoy_iotdb_probe where device_id = 'identityPk'"))
+						.longValue(),
+				"拒绝后不应写入数据");
+	}
+
+	@Test
+	public void sequenceStrategySaveKeepsSingleArgPrepareStatement() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		SequenceProbeVO vo = new SequenceProbeVO();
+		vo.setDeviceId("sequencePk");
+		vo.setModel("m14");
+		vo.setTemperature(140.0f);
+		vo.setHumidity(1400.0);
+		// 主键未赋值:sequence 策略在 DefaultDialect 允许主键赋值(isAssignPK=true),不触发拒绝守卫,
+		// 但必须走单参 prepareStatement;IoTDB 无 sequence,最终由引擎报错而非驱动重载不支持
+		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.save(vo));
+		Throwable root = ex.getRootCause() == null ? ex : ex.getRootCause();
+		assertFalse(String.valueOf(root.getMessage()).contains("Does not support prepareStatement"),
+				"不应再暴露驱动不支持的 prepareStatement 重载:" + root.getMessage());
+	}
+
+	@Test
+	public void identityStrategySaveAllIsRejectedWithoutSilentWrite() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		IdentityProbeVO vo = new IdentityProbeVO();
+		vo.setTime(Timestamp.valueOf("2026-05-04 00:00:01"));
+		vo.setDeviceId("identityBatch");
+		vo.setModel("m15");
+		vo.setTemperature(150.0f);
+		vo.setHumidity(1500.0);
+		// saveAll 不像 save 那样按主键赋值降级:identity 的 INSERT 不含主键列,不加守卫时 IoTDB
+		// 不报错而用当前时间补齐 time(静默错写),且批量口径按行数计为写入成功
+		DataAccessException ex = assertThrows(DataAccessException.class,
+				() -> lightDao.saveAll(java.util.Collections.singletonList(vo)));
+		Throwable root = ex.getRootCause() == null ? ex : ex.getRootCause();
+		assertTrue(root instanceof UnsupportedOperationException,
+				"根因应为 UnsupportedOperationException,实际:" + root);
+		assertTrue(root.getMessage().contains("IoTDB"), "异常应说明 IoTDB 无自增主键:" + root.getMessage());
+		assertEquals(0L,
+				((Number) querySingle("select count(1) from sqltoy_iotdb_probe where device_id = 'identityBatch'"))
+						.longValue(),
+				"拒绝后不应写入数据");
 	}
 }

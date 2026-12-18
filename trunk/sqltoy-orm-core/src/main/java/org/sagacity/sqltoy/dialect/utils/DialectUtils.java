@@ -2674,6 +2674,13 @@ public class DialectUtils {
 		Integer dbType = profile.getDbType();
 		boolean isIdentity = pkStrategy != null && PKStrategy.IDENTITY.equals(pkStrategy);
 		boolean isSequence = pkStrategy != null && PKStrategy.SEQUENCE.equals(pkStrategy);
+		// update 2026-12-18 IoTDB 表模型没有自增/序列主键:identity 的 INSERT 不含主键列(实测缺 time 列
+		// 不报错,IoTDB 用当前时间补齐,静默错写);sequence 的主键列用库端 sequence 表达式(IoTDB 语法错误)。
+		// saveAll 不像 save 那样按主键赋值降级为 ASSIGN,统一明确拒绝
+		if (dbType != null && dbType.intValue() == DBType.IOTDB && (isIdentity || isSequence)) {
+			throw new UnsupportedOperationException(
+					"IoTDB 表模型没有自增/序列主键(INSERT 不自动生成 time 与 TAG 列),saveAll 不支持 identity/sequence 主键策略;请用 ASSIGN 主键策略并由业务赋值!");
+		}
 		String[] reflectColumns;
 		if ((isIdentity && !isAssignPK) || (isSequence && !isAssignPK)) {
 			reflectColumns = entityMeta.getRejectIdFieldArray(true);
