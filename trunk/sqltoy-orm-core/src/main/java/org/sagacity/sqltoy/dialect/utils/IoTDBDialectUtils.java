@@ -32,7 +32,7 @@ public class IoTDBDialectUtils {
 	/**
 	 * IoTDB 无 LEFT/RIGHT 函数(left/right 为关键字),以 SUBSTRING(1-based) 等价实现。
 	 *
-	 * @return SQL 表达式;right 且 count 含位置占位符(需复制参数)时返回 null
+	 * @return SQL 表达式;right 且 source/count 含位置占位符(会被复制)时返回 null
 	 */
 	public static String leftRight(boolean isLeft, String source, String countArg, boolean hasPositionalArg) {
 		String count = countArg.trim();
@@ -245,15 +245,15 @@ public class IoTDBDialectUtils {
 	/**
 	 * DateDiff: 返回 first-second 的整数差;只生成 IoTDB 有原语可表达的单位,
 	 * 其余返回 null(调用方 IGNORE)。
-	 * DAY/WEEK 基于 date_bin 日界;HOUR/MINUTE/SECOND 基于 epoch 毫秒向零整数除;
-	 * YEAR/MONTH 基于 EXTRACT 年月分量差(与 Sqltoy 统一契约一致)。
+	 * DAY/WEEK 基于本地日历日零点(经 ROUND 消除夏令时 23h/25h 偏移);HOUR/MINUTE/SECOND
+	 * 基于 epoch 毫秒向零整数除;YEAR/MONTH 基于 EXTRACT 年月分量差(与 Sqltoy 统一契约一致)。
 	 */
 	public static String dateDiff(String unit, String first, String second) {
 		switch (unit) {
 		case "DAY":
-			return "((" + dayStartMillis(first) + "-" + dayStartMillis(second) + ")/86400000)";
+			return calendarDayDiff(first, second);
 		case "WEEK":
-			return "((" + dayStartMillis(first) + "-" + dayStartMillis(second) + ")/604800000)";
+			return "CAST((" + calendarDayDiff(first, second) + ")/7 AS INT32)";
 		case "HOUR":
 			return "((" + epochMillis(first) + "-" + epochMillis(second) + ")/3600000)";
 		case "MINUTE":
@@ -272,8 +272,19 @@ public class IoTDBDialectUtils {
 		}
 	}
 
-	private static String dayStartMillis(String valueExpr) {
-		return "CAST(date_bin(1d,CAST(" + valueExpr + " AS TIMESTAMP)," + EPOCH_ORIGIN + ") AS INT64)";
+	/**
+	 * 自然日差不能直接用 date_bin(1d) 的固定 24h 桶:夏令时切换日两个本地零点相差 23h/25h,
+	 * date_bin 的桶还可能整段偏移 1h。CAST(ts AS DATE) 取会话时区的本地日历日后,先回到该日
+	 * 本地零点(CAST(date AS TIMESTAMP));两个本地零点之差在典型时区只会是整数天 ±1h,故用
+	 * double 除法后 ROUND 取最近整数天,既跨夏令时也不会丢天/多天。
+	 */
+	private static String calendarDayDiff(String first, String second) {
+		return "CAST(ROUND((" + localDateStartMillis(first) + "-" + localDateStartMillis(second)
+				+ ")/86400000.0) AS INT32)";
+	}
+
+	private static String localDateStartMillis(String valueExpr) {
+		return "CAST(CAST(CAST(CAST(" + valueExpr + " AS TIMESTAMP) AS DATE) AS TIMESTAMP) AS INT64)";
 	}
 
 	private static String epochMillis(String valueExpr) {
@@ -320,7 +331,7 @@ public class IoTDBDialectUtils {
 		if (scale.length() > 2 && scale.charAt(0) == '\'' && scale.charAt(scale.length() - 1) == '\'') {
 			scale = scale.substring(1, scale.length() - 1).trim();
 		}
-		if (!scale.matches("\\d+")) {
+		if (!scale.matches("\\d{1,9}")) {
 			return null;
 		}
 		int digits = Integer.parseInt(scale);
@@ -337,13 +348,18 @@ public class IoTDBDialectUtils {
 	}
 
 	/**
-	 * LastDay: 取本月月首(本地零点锚点),加 31 天必落入下一月,再 date_bin 到下一月月首,
-	 * 最后减 1 天/1 毫秒得到当月最后一天零点。已验证 1 月 2 日、1 月 31 日输入均得 1 月 31 日。
+	 * LastDay: 夏令时下 date_bin(1mo) 的月桶本身可能偏移(实测 Europe/Berlin 十月回退到九月、
+	 * Australia/Sydney 差一小时),不能再按月桶推算。改由 FORMAT 取会话时区的年/月文本,
+	 * 用月份天数/闰年 CASE 拼出 YYYY-MM-最后一日,再 DATE→TIMESTAMP 得到本地零点。
 	 */
 	public static String lastDay(String valueExpr) {
-		String monthStart = "date_bin(1mo,CAST(" + valueExpr + " AS TIMESTAMP)," + EPOCH_ORIGIN + ")";
-		String nextMonthStart = "date_bin(1mo,CAST(CAST(" + monthStart + " AS INT64)+2678400000 AS TIMESTAMP),"
-				+ EPOCH_ORIGIN + ")";
-		return "CAST(CAST(" + nextMonthStart + " AS INT64)-86400000 AS TIMESTAMP)";
+		String timestamp = "CAST(" + valueExpr + " AS TIMESTAMP)";
+		String month = "EXTRACT(MONTH FROM " + timestamp + ")";
+		String year = "EXTRACT(YEAR FROM " + timestamp + ")";
+		String monthStartPrefix = "substring(format('%1$tY-%1$tm-01'," + timestamp + "),1,8)";
+		String lastDayText = "case when " + month + " in (4,6,9,11) then '30' when " + month
+				+ "=2 then case when (" + year + " % 4=0 and " + year + " % 100<>0) or " + year
+				+ " % 400=0 then '29' else '28' end else '31' end";
+		return "CAST(CAST(" + monthStartPrefix + "||(" + lastDayText + ") AS DATE) AS TIMESTAMP)";
 	}
 }

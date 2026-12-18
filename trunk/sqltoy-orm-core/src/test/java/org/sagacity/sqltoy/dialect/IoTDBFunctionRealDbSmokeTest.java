@@ -13,9 +13,13 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.Properties;
 
+import org.apache.iotdb.jdbc.IoTDBConnection;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -268,6 +272,46 @@ public class IoTDBFunctionRealDbSmokeTest {
 	}
 
 	@Test
+	public void concatWsHandlesMultipleNullableColumnsAndDynamicSeparator() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String table = "sqltoy_iotdb_concat_probe";
+		try (Statement st = conn.createStatement()) {
+			st.execute("drop table if exists " + table);
+			st.execute("create table " + table
+					+ " (time TIMESTAMP TIME, device_id STRING TAG, name STRING FIELD, tags STRING FIELD, remark STRING FIELD, sep STRING FIELD)");
+			st.execute("insert into " + table + " (time,device_id,name,tags,remark,sep) values "
+					+ "('2026-01-01 00:00:01','d1','a',null,'c','-')");
+			st.execute("insert into " + table + " (time,device_id,name,tags,remark,sep) values "
+					+ "('2026-01-01 00:00:02','d2',null,'b','d','-')");
+			st.execute("insert into " + table + " (time,device_id,name,tags,remark,sep) values "
+					+ "('2026-01-01 00:00:03','d3','a','b',null,',')");
+			st.execute("insert into " + table + " (time,device_id,name,tags,remark,sep) values "
+					+ "('2026-01-01 00:00:04','d4',null,null,'d','-')");
+			st.execute("insert into " + table + " (time,device_id,name,tags,remark,sep) values "
+					+ "('2026-01-01 00:00:05','d5','a','b','c',null)");
+		}
+		try {
+			String row = " from " + table + " where device_id = 'd";
+			assertStringResult("a", "select concat_ws('-',name,tags)" + row + "1'");
+			assertStringResult("a-c", "select concat_ws('-',name,tags,remark)" + row + "1'");
+			assertStringResult("b-d", "select concat_ws('-',name,tags,remark)" + row + "2'");
+			assertStringResult("a-b", "select concat_ws('-',name,tags,remark)" + row + "3'");
+			assertStringResult("d", "select concat_ws('-',name,tags,remark)" + row + "4'");
+			assertStringResult("a-b-c", "select concat_ws('-',name,tags,remark)" + row + "5'");
+			assertStringResult("a-c", "select concat_ws(sep,name,tags,remark)" + row + "1'");
+			assertStringResult("a,b", "select concat_ws(sep,name,tags,remark)" + row + "3'");
+			assertStringResult("d", "select concat_ws(sep,name,tags,remark)" + row + "4'");
+			assertNullResult("select concat_ws(sep,name,tags,remark)" + row + "5'");
+		} finally {
+			try (Statement st = conn.createStatement()) {
+				st.execute("drop table if exists " + table);
+			} catch (Exception ignored) {
+				// ignore cleanup
+			}
+		}
+	}
+
+	@Test
 	public void dateFormatAndToCharExecuteWithIotdbFormat() throws Exception {
 		assertStringResult("2026-01-02", "select date_format(ts,'%Y-%m-%d') from " + PROBE_TABLE);
 		assertStringResult("2026-01-02 03:04:05",
@@ -327,5 +371,46 @@ public class IoTDBFunctionRealDbSmokeTest {
 		assertStringResult("2026-01-31 00:00:00.0", "select last_day(ts) from " + PROBE_TABLE);
 		assertStringResult("2026-03-31 00:00:00.0", "select last_day(ts2) from " + PROBE_TABLE);
 		assertStringResult("2024-02-29 00:00:00.0", "select last_day('2024-02-15')");
+	}
+
+	private static long epochAt(String zone, String date, int hour) {
+		return ZonedDateTime.of(LocalDate.parse(date).atTime(hour, 0), ZoneId.of(zone)).toInstant().toEpochMilli();
+	}
+
+	@Test
+	public void dstTimezonesUseCalendarDatesForDateDiffAndLastDay() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		IoTDBConnection iotdb = (IoTDBConnection) conn;
+		String originalZone = iotdb.getTimeZone();
+		try {
+			iotdb.setTimeZone("America/Los_Angeles");
+			long mar8 = epochAt("America/Los_Angeles", "2026-03-08", 0);
+			long mar9 = epochAt("America/Los_Angeles", "2026-03-09", 0);
+			long mar15 = epochAt("America/Los_Angeles", "2026-03-15", 0);
+			assertIntResult(1, "select datediff(day,CAST(" + mar8 + " AS TIMESTAMP),CAST(" + mar9 + " AS TIMESTAMP))");
+			assertIntResult(-1, "select datediff(day,CAST(" + mar9 + " AS TIMESTAMP),CAST(" + mar8 + " AS TIMESTAMP))");
+			assertIntResult(7, "select datediff(day,CAST(" + mar8 + " AS TIMESTAMP),CAST(" + mar15 + " AS TIMESTAMP))");
+			assertIntResult(1, "select datediff(week,CAST(" + mar8 + " AS TIMESTAMP),CAST(" + mar15 + " AS TIMESTAMP))");
+			assertLongResult(epochAt("America/Los_Angeles", "2026-03-31", 0),
+					"select CAST(last_day(CAST(" + epochAt("America/Los_Angeles", "2026-03-15", 12) + " AS TIMESTAMP)) AS INT64)");
+
+			iotdb.setTimeZone("Europe/Berlin");
+			long berlinMar29 = epochAt("Europe/Berlin", "2026-03-29", 0);
+			long berlinMar30 = epochAt("Europe/Berlin", "2026-03-30", 0);
+			assertIntResult(1,
+					"select datediff(day,CAST(" + berlinMar29 + " AS TIMESTAMP),CAST(" + berlinMar30 + " AS TIMESTAMP))");
+			assertLongResult(epochAt("Europe/Berlin", "2026-03-31", 0),
+					"select CAST(last_day(CAST(" + epochAt("Europe/Berlin", "2026-03-15", 12) + " AS TIMESTAMP)) AS INT64)");
+			assertLongResult(epochAt("Europe/Berlin", "2026-10-31", 0),
+					"select CAST(last_day(CAST(" + epochAt("Europe/Berlin", "2026-10-15", 12) + " AS TIMESTAMP)) AS INT64)");
+
+			iotdb.setTimeZone("Australia/Sydney");
+			assertLongResult(epochAt("Australia/Sydney", "2026-10-31", 0),
+					"select CAST(last_day(CAST(" + epochAt("Australia/Sydney", "2026-10-15", 12) + " AS TIMESTAMP)) AS INT64)");
+			assertLongResult(epochAt("Australia/Sydney", "2026-04-30", 0),
+					"select CAST(last_day(CAST(" + epochAt("Australia/Sydney", "2026-04-05", 12) + " AS TIMESTAMP)) AS INT64)");
+		} finally {
+			iotdb.setTimeZone(originalZone);
+		}
 	}
 }

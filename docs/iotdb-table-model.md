@@ -48,13 +48,13 @@ jdbc:iotdb://127.0.0.1:6667/your_database?sql_dialect=table
 - 空值:`nvl` / `ifnull` 转为 `coalesce`;`nvl2` 转为 `case when`;单参 `isnull` 转为判空 `case when`。
 - 日期截断:`date_trunc(unit,ts)` 与 `trunc(ts,unit)` 支持年/季/月/周/日,分别转 `date_bin(1y/3mo/1mo/1week/1d, CAST(ts AS TIMESTAMP), 锚点)`;周以周一为锚点,其他单位以本地零点为锚点。
 - 时间戳与格式化:`unix_timestamp(ts)` 转 `CAST(CAST(ts AS TIMESTAMP) AS INT64)/1000`(无参取 `now()`);单参 `from_unixtime(epoch)` / `to_timestamp(epoch)` 转毫秒 `TIMESTAMP`;`date_format` / 日期模型 `to_char` 按常用格式 token 转 `format(Java Formatter pattern, ts)`。
-- 日期解析与差/加减:`to_date(单参 ISO 文本/列)` 转 `CAST(... AS TIMESTAMP)`;`datediff`/`timestampdiff` 两参日差与 `DAY/WEEK/HOUR/MINUTE/SECOND/MONTH/YEAR` 三参全部按统一契约转 `date_bin`/epoch/`EXTRACT`;`date_add`/`date_sub`/`dateadd`/`adddate`/`subdate` 的固定时长单位(日/周/时/分/秒)转 epoch 毫秒加减;`last_day`/`eomonth` 用 `date_bin` 月首 + 31 天回退到月末。
+- 日期解析与差/加减:`to_date(单参 ISO 文本/列)` 转 `CAST(... AS TIMESTAMP)`;`datediff`/`timestampdiff` 两参日差与 `DAY/WEEK/HOUR/MINUTE/SECOND/MONTH/YEAR` 三参全部按统一契约转换(日/周先取会话本地日历日零点,再用 `ROUND` 消除夏令时 23/25 小时偏移;时/分/秒用 epoch,月/年用 `EXTRACT`);`date_add`/`date_sub`/`dateadd`/`adddate`/`subdate` 的固定时长单位(日/周/时/分/秒)转 epoch 毫秒加减;`last_day`/`eomonth` 按会话本地年月的月份天数/闰年规则构造月末,不依赖 `date_bin` 的月桶。
 - 周内序号:`weekday` / `dayofweek` 由 `EXTRACT(DOW ...)` 换算;`week()` 的 MySQL mode=0 语义与 IoTDB 不等价,本轮不转换。
 - 列表与拼接:`find_in_set` 用 `strpos`/`substring`/`length`/`replace` 改写并保留元素序号、NULL 与空列表语义;`concat_ws` 用 `||`/`CASE`/`COALESCE` 改写并跳过 NULL 参数。
 - 数值:`mod(a,b)` 转 `(a) % (b)`;单参 `to_number(expr)` 转 `CAST(expr AS DOUBLE)`;`truncate/trunc` 的数值截断在位数为 0–9 的非负整数字面量时转 `SIGN(x)*FLOOR(ABS(x)*10^d)/10^d`;带格式模型的多参形态不转换。
 - 已有通用改写/原生可用:`trim`、`concat`、`extract(...)`;`if(...)`、`decode(...)` 转 `case when`;`year` / `month` / `day` 转 `EXTRACT(...)`。
 
-以下形态返回 IGNORE(保留原 SQL,不静默改写):带格式模型的 `to_date`/`str_to_date`、`date_add`/`dateadd` 的月/年单位、`truncate/trunc` 的动态或负位数、`substring_index`、`add_months`、`group_concat`、`uuid`、`pad`,以及 `DateTrunc` 的 `hour/minute/second` 单位和 `to_char` 的数值格式模型。
+以下形态返回 IGNORE(保留原 SQL,不静默改写):带格式模型的 `to_date`/`str_to_date`、`date_add`/`dateadd` 的月/年单位、`truncate/trunc` 的动态或负位数、`right` 的 source/count 含位置占位符 `?` 或 `last_day`/`eomonth` 含位置占位符 `?`、`substring_index`、`add_months`、`group_concat`、`uuid`、`pad`,以及 `DateTrunc` 的 `hour/minute/second` 单位和 `to_char` 的数值格式模型。
 
 ## 示例
 

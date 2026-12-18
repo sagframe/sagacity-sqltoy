@@ -187,7 +187,7 @@ public class FindInSet extends IFunction {
 	private String guardedOrdinal(int dialect, String str, String list, String position) {
 		String ordinal = ordinalExpr(dialect, list, position);
 		if (dialect == DBType.IOTDB) {
-			// IoTDB 的 CASE 条件使用 strpos 且分支再次含 strpos 时会返回 NULL(实测),
+			// IoTDB 2.0.12 真库实测:早期把 strpos 放进 CASE 条件/分支的守卫形态会返回 NULL,
 			// 改用纯算术因子消掉 comma 守卫,避免把 strpos 条件与 strpos 分支放进 CASE。
 			String commaGuard = "(1-LEAST(" + commaExpr(dialect, str) + ",1))";
 			String result = "CAST((" + ordinal + ") * " + commaGuard + " AS INT32)";
@@ -199,7 +199,7 @@ public class FindInSet extends IFunction {
 
 	private String guardPosition(int dialect, String str, String list, String position) {
 		if (dialect == DBType.IOTDB) {
-			// IoTDB 对 CASE/IF 的条件引用列且分支再次引用同列会返回 NULL(真库实测),
+			// IoTDB 2.0.12 真库实测:早期 CASE/IF 守卫配合 strpos/replace 的表达式会返回 NULL;
 			// 改用纯算术:空列表(补逗号后长度2)用 SIGN(...)=0 归零;str/list 为 NULL 时
 			// length(NULL)=NULL,用 +0*length(...) 传播 NULL 语义(MySQL 的 NULL 入参契约)。
 			String paddedList = paddedValue(dialect, list);
@@ -252,7 +252,7 @@ public class FindInSet extends IFunction {
 	private String ordinalExpr(int dialect, String list, String position) {
 		String padded = paddedValue(dialect, list);
 		if (dialect == DBType.IOTDB) {
-			// IoTDB 对 CASE 内重复 strpos 返回 NULL(实测),这里改为纯算术:
+			// IoTDB 2.0.12 真库实测:早期 CASE 内重复 strpos 的形态返回 NULL,这里改为纯算术:
 			// 取补逗号串从开头到命中起点(含起点前导逗号)的子串,逗号个数即元素序号;
 			// position=0(未命中)时长度 0 的子串得到 0 个逗号,天然返回 0。
 			String prefix = substringExpr(dialect, padded, position);

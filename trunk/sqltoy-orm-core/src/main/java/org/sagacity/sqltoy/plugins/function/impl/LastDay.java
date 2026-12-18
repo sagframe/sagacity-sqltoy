@@ -39,8 +39,11 @@ public class LastDay extends IFunction {
 		}
 		boolean lastDaySpelling = "last_day".equals(functionName.toLowerCase(Locale.ROOT));
 		if (dialect == DBType.IOTDB) {
-			// update 2026-12-18 IoTDB 无 last_day/eomonth:以 date_bin 月首 + 31 天落到下一月,
-			// 再 date_bin 月首并减 1 天得到当月最后一天零点。
+			// update 2026-12-18 IoTDB 无 last_day/eomonth:按会话时区的年月日历规则构造月末。
+			// 新表达式会重复引用入参,位置占位符会复制绑定值,直接 IGNORE 交目标库响亮报错。
+			if (hasPositionalArg(dialect, args[0])) {
+				return super.IGNORE;
+			}
 			return IoTDBDialectUtils.lastDay(args[0]);
 		}
 		// last_day原生族:oracle/oracle11(教科书形态)、dm/hana/db2/h2(真库实测)、

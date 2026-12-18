@@ -112,6 +112,12 @@ public class IoTDBFunctionDialectTest {
 				convert("select right(name,2) from t"));
 		assertEquals("select substring(name,1,0) from t", convert("select left(name,0) from t"));
 		assertEquals("select substring(name,1,0) from t", convert("select right(name,-1) from t"));
+		// right 的 source 和 count 都会被引用两次;位置占位符复制会错位,必须 IGNORE。
+		String rightSourceParam = "select right(?,2) from t";
+		assertEquals(rightSourceParam, convert(rightSourceParam));
+		String rightCountParam = "select right(name,?) from t";
+		assertEquals(rightCountParam, convert(rightCountParam));
+		assertEquals("select substring(?,1,2) from t", convert("select left(?,2) from t"));
 	}
 
 	@Test
@@ -232,8 +238,10 @@ public class IoTDBFunctionDialectTest {
 	public void dateDiffAdaptsArithmeticCapableUnitsOnly() {
 		String twoArgs = convert("select datediff(ts1,ts2) from t");
 		assertFalse(twoArgs.contains("datediff"), twoArgs);
-		assertTrue(twoArgs.contains("date_bin(1d,CAST(ts1 AS TIMESTAMP),1970-01-01T00:00:00.000)"), twoArgs);
-		assertTrue(twoArgs.contains("date_bin(1d,CAST(ts2 AS TIMESTAMP),1970-01-01T00:00:00.000)"), twoArgs);
+		assertFalse(twoArgs.contains("date_bin"), twoArgs);
+		assertTrue(twoArgs.contains("CAST(CAST(CAST(CAST(ts1 AS TIMESTAMP) AS DATE) AS TIMESTAMP) AS INT64)"), twoArgs);
+		assertTrue(twoArgs.contains("CAST(CAST(CAST(CAST(ts2 AS TIMESTAMP) AS DATE) AS TIMESTAMP) AS INT64)"), twoArgs);
+		assertTrue(twoArgs.contains("ROUND(") && twoArgs.contains("/86400000.0"), twoArgs);
 		String day = convert("select datediff(day,ts1,ts2) from t");
 		assertFalse(day.contains("datediff"), day);
 		assertTrue(day.startsWith("select -("), day);
@@ -241,7 +249,7 @@ public class IoTDBFunctionDialectTest {
 		assertFalse(hour.contains("timestampdiff"), hour);
 		assertTrue(hour.contains(")/3600000"), hour);
 		String week = convert("select datediff(week,ts1,ts2) from t");
-		assertTrue(week.contains(")/604800000"), week);
+		assertTrue(week.contains(")/7 AS INT32"), week);
 		String month = convert("select datediff(month,ts1,ts2) from t");
 		assertFalse(month.contains("datediff"), month);
 		assertTrue(month.contains("EXTRACT(YEAR FROM CAST(ts2 AS TIMESTAMP))"), month);
@@ -282,15 +290,22 @@ public class IoTDBFunctionDialectTest {
 		assertEquals(expressionScale, convert(expressionScale), "动态位数返回 IGNORE");
 		String negativeScale = "select truncate(score,-1) from t";
 		assertEquals(negativeScale, convert(negativeScale), "负位数返回 IGNORE");
+		String overflowTenDigits = "select truncate(score,'9999999999') from t";
+		assertEquals(overflowTenDigits, convert(overflowTenDigits), "超 int 范围位数不得抛 NumberFormatException");
+		String oversizeNineDigits = "select truncate(score,999999999) from t";
+		assertEquals(oversizeNineDigits, convert(oversizeNineDigits), "解析安全但超出允许位数应 IGNORE");
 	}
 
 	@Test
-	public void lastDayUsesBoundedDateBinConstruction() {
+	public void lastDayUsesCalendarMonthRuleConstruction() {
 		String converted = convert("select last_day(ts) from t");
 		assertFalse(converted.contains("last_day"), converted);
-		assertTrue(converted.contains("date_bin(1mo,CAST(ts AS TIMESTAMP),1970-01-01T00:00:00.000)"), converted);
-		assertTrue(converted.contains("+2678400000"), converted);
-		assertTrue(converted.contains("-86400000"), converted);
+		assertFalse(converted.contains("date_bin"), converted);
+		assertTrue(converted.contains("substring(format('%1$tY-%1$tm-01',CAST(ts AS TIMESTAMP)),1,8)"), converted);
+		assertTrue(converted.contains("EXTRACT(MONTH FROM CAST(ts AS TIMESTAMP)) in (4,6,9,11)"), converted);
+		assertTrue(converted.contains("% 400=0"), converted);
+		String positional = "select last_day(?) from t";
+		assertEquals(positional, convert(positional), "月末表达式会重复引用入参,位置占位符返回 IGNORE");
 	}
 
 	@Test

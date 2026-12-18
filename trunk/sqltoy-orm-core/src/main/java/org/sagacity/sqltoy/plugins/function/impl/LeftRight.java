@@ -37,9 +37,9 @@ public class LeftRight extends IFunction {
 		boolean isLeft = "left".equals(functionName.toLowerCase(Locale.ROOT));
 		if (dialect == DBType.IOTDB) {
 			// update 2026-12-18 IoTDB 2.0 表模型没有 LEFT/RIGHT 函数(left/right 还是关键字),
-			// 用原生 SUBSTRING(1-based) 等价实现;right 需重复引用长度,位置占位符不复制。
+			// 用原生 SUBSTRING(1-based) 等价实现;right 的 source/count 都会重复引用,含位置占位符不复制。
 			String converted = IoTDBDialectUtils.leftRight(isLeft, args[0], args[1],
-					hasPositionalArg(dialect, args[1]));
+					hasPositionalArg(dialect, args[0]) || hasPositionalArg(dialect, args[1]));
 			return converted == null ? super.IGNORE : converted;
 		}
 		// oracle/sqlite无left()/right():substr等效(oracle系字面量日期不涉及,此处为字符串参)
