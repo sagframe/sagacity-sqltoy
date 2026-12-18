@@ -259,4 +259,40 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 			assertEquals(2, rs.getInt(1));
 		}
 	}
+
+	@Test
+	public void blankStringSetDoesNotShiftFollowingSetJdbcTypes() throws Exception {
+		Long rows = lightDao.updateByQuery(Probe.class, EntityUpdate.create().set("name", "")
+				.set("createdAt", "2026-02-01 12:34:56").where("id=?").values(2));
+		assertEquals(1L, rows);
+		// 空串 name 在 blankToNull=true(默认)下被下游转 null 并移除参数,其 VARCHAR 类型须一并剔除;
+		// 否则 createdAt 误按 VARCHAR、where 的 id 误按 TIMESTAMP 绑定(整体错位)。
+		assertEquals(Arrays.asList("value:" + JdbcTypes.TIMESTAMP, "value:" + JdbcTypes.OTHER), BINDINGS);
+		try (Connection conn = DriverManager.getConnection(URL, "sa", "");
+				PreparedStatement pst = conn.prepareStatement(
+						"select name, created_at from sqltoy_update_param_probe where id=2");
+				ResultSet rs = pst.executeQuery()) {
+			rs.next();
+			assertNull(rs.getObject(1));
+			assertEquals(Timestamp.valueOf("2026-02-01 12:34:56"), rs.getTimestamp(2));
+		}
+	}
+
+	@Test
+	public void blankStringKeptWhenBlankToNullDisabled() throws Exception {
+		Long rows = lightDao.updateByQuery(Probe.class, EntityUpdate.create().blankToNull(false)
+				.set("name", "").set("createdAt", "2026-02-01 12:34:56").where("id=?").values(2));
+		assertEquals(1L, rows);
+		// blankToNull=false 时空串不转 null、参数保留: name→VARCHAR, createdAt→TIMESTAMP, id→OTHER。
+		assertEquals(Arrays.asList("value:" + JdbcTypes.VARCHAR, "value:" + JdbcTypes.TIMESTAMP,
+				"value:" + JdbcTypes.OTHER), BINDINGS);
+		try (Connection conn = DriverManager.getConnection(URL, "sa", "");
+				PreparedStatement pst = conn.prepareStatement(
+						"select name, created_at from sqltoy_update_param_probe where id=2");
+				ResultSet rs = pst.executeQuery()) {
+			rs.next();
+			assertEquals("", rs.getString(1));
+			assertEquals(Timestamp.valueOf("2026-02-01 12:34:56"), rs.getTimestamp(2));
+		}
+	}
 }

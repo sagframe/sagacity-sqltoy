@@ -2594,10 +2594,17 @@ public class SqlToyDaoSupport {
 		// paramsTypes 只保留 SET 子句中实际存活参数的 JDBC 类型: SET 位于 WHERE 之前,
 		// WHERE 的 IN 展开/判空只影响尾部参数; null 的 set 值会被 replaceNull 内联为 NULL
 		// 并删除对应参数,其类型也必须一起剔除,否则后续 SET 值与 WHERE 值会整体错位。
+		// 空串/空白串在 blankToNull=true(默认)时同样会被下游转 null 并移除参数,
+		// 但此刻尚未转换(仍是非null字符串),须按同一口径预先剔除其类型。
 		int setParamCount = realUpdateValues.size();
+		boolean blankToNull = (innerModel.blankToNull == null) ? SqlToyConstants.executeSqlBlankToNull
+				: innerModel.blankToNull;
 		List<Integer> typedSetParams = new ArrayList<Integer>(setParamCount);
 		for (int i = 0; i < setParamCount; i++) {
-			if (realValues[i] != null) {
+			Object setValue = realValues[i];
+			boolean removedAsNull = setValue == null
+					|| (blankToNull && setValue instanceof String && StringUtil.isBlank((String) setValue));
+			if (!removedAsNull) {
 				typedSetParams.add(paramsTypes[i]);
 			}
 		}
