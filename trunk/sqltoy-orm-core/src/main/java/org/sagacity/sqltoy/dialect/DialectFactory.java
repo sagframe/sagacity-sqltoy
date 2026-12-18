@@ -528,9 +528,11 @@ public class DialectFactory {
 						// 做sql签名
 						String executeSql = SqlUtilsExt.signSql(SqlUtil.adjustMergeIntoSql(sql, dbType), dbType,
 								realSqlToyConfig);
-						// 2022-3-21 存在类似in (?) ?对应参数为数组，将参数和类型长度变得不一致则去除类型约束
+						// paramsTypes 仅需覆盖 SET 前缀(WHERE 参数继续自动推断); WHERE 的 IN 展开
+						// 会让参数值数组变长,短前缀是合法的(SqlUtil.setParamsValue超过类型长度后按OTHER)。
+						// 只有类型数组比最终值还长时才证明已错位,丢弃全部类型回退自动推断。
 						if (paramsTypes != null && queryParam.getParamsValue() != null
-								&& queryParam.getParamsValue().length != paramsTypes.length) {
+								&& paramsTypes.length > queryParam.getParamsValue().length) {
 							return SqlUtil.executeSql(sqlToyContext.getTypeHandler(), executeSql,
 									queryParam.getParamsValue(), null, conn, profile, autoCommit, false);
 						}

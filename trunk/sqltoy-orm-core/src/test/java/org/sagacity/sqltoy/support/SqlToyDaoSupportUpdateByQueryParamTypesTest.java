@@ -49,6 +49,9 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 		@Column(name = "STATUS", type = JdbcTypes.INTEGER)
 		private Integer status;
 
+		@Column(name = "LOCKED", type = JdbcTypes.BOOLEAN)
+		private Boolean locked;
+
 		@Column(name = "NAME", type = JdbcTypes.VARCHAR)
 		private String name;
 
@@ -72,6 +75,14 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 
 		public void setStatus(Integer status) {
 			this.status = status;
+		}
+
+		public Boolean getLocked() {
+			return locked;
+		}
+
+		public void setLocked(Boolean locked) {
+			this.locked = locked;
 		}
 
 		public String getName() {
@@ -118,11 +129,11 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 		try (Connection conn = DriverManager.getConnection(URL, "sa", ""); Statement st = conn.createStatement()) {
 			st.execute("drop table if exists sqltoy_update_param_probe");
 			st.execute(
-					"create table sqltoy_update_param_probe (id int primary key, status int, name varchar(50), created_at timestamp, remark clob)");
+					"create table sqltoy_update_param_probe (id int primary key, status int, locked boolean, name varchar(50), created_at timestamp, remark clob)");
 			st.execute(
-					"insert into sqltoy_update_param_probe (id,status,name,created_at) values (1,1,'a',timestamp '2026-01-01 00:00:00')");
+					"insert into sqltoy_update_param_probe (id,status,locked,name,created_at) values (1,1,false,'a',timestamp '2026-01-01 00:00:00')");
 			st.execute(
-					"insert into sqltoy_update_param_probe (id,status,name,created_at) values (2,2,'b',timestamp '2026-01-02 00:00:00')");
+					"insert into sqltoy_update_param_probe (id,status,locked,name,created_at) values (2,2,false,'b',timestamp '2026-01-02 00:00:00')");
 		}
 		JdbcDataSource dataSource = new JdbcDataSource();
 		dataSource.setURL(URL);
@@ -139,8 +150,8 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 	public void resetData() throws Exception {
 		BINDINGS.clear();
 		try (Connection conn = DriverManager.getConnection(URL, "sa", ""); Statement st = conn.createStatement()) {
-			st.execute("update sqltoy_update_param_probe set status=1,name='a',created_at=timestamp '2026-01-01 00:00:00' where id=1");
-			st.execute("update sqltoy_update_param_probe set status=2,name='b',created_at=timestamp '2026-01-02 00:00:00' where id=2");
+			st.execute("update sqltoy_update_param_probe set status=1,locked=false,name='a',created_at=timestamp '2026-01-01 00:00:00' where id=1");
+			st.execute("update sqltoy_update_param_probe set status=2,locked=false,name='b',created_at=timestamp '2026-01-02 00:00:00' where id=2");
 		}
 	}
 
@@ -210,6 +221,28 @@ public class SqlToyDaoSupportUpdateByQueryParamTypesTest {
 				ResultSet rs = pst.executeQuery()) {
 			rs.next();
 			assertEquals(value, rs.getString(1));
+		}
+	}
+
+	@Test
+	public void nullSetAndInExpansionDoNotShiftRemainingSetJdbcTypes() throws Exception {
+		Long rows = lightDao.updateByQuery(Probe.class, EntityUpdate.create().set("locked", null)
+				.set("status", 5).where("id in (?)").values(Arrays.asList(1, 2)));
+		assertEquals(2L, rows);
+		// null set 值内联使 SET 参数减少 1 个，IN 展开使 WHERE 参数增加 1 个；最终只剩 SET 的 status
+		// 需要带 INTEGER 类型，IN 展开出来的两个 id 参数按 OTHER 自动推断，不能整体错位成 BOOLEAN。
+		assertEquals(Arrays.asList("value:" + JdbcTypes.INTEGER, "value:" + JdbcTypes.OTHER,
+				"value:" + JdbcTypes.OTHER), BINDINGS);
+		try (Connection conn = DriverManager.getConnection(URL, "sa", "");
+				PreparedStatement pst = conn.prepareStatement(
+						"select status, locked from sqltoy_update_param_probe where id in (1,2) order by id");
+				ResultSet rs = pst.executeQuery()) {
+			rs.next();
+			assertEquals(5, rs.getInt(1));
+			assertNull(rs.getObject(2));
+			rs.next();
+			assertEquals(5, rs.getInt(1));
+			assertNull(rs.getObject(2));
 		}
 	}
 

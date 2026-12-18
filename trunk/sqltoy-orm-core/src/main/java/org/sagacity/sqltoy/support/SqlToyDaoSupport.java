@@ -2591,6 +2591,17 @@ public class SqlToyDaoSupport {
 			}
 			index++;
 		}
+		// paramsTypes 只保留 SET 子句中实际存活参数的 JDBC 类型: SET 位于 WHERE 之前,
+		// WHERE 的 IN 展开/判空只影响尾部参数; null 的 set 值会被 replaceNull 内联为 NULL
+		// 并删除对应参数,其类型也必须一起剔除,否则后续 SET 值与 WHERE 值会整体错位。
+		int setParamCount = realUpdateValues.size();
+		List<Integer> typedSetParams = new ArrayList<Integer>(setParamCount);
+		for (int i = 0; i < setParamCount; i++) {
+			if (realValues[i] != null) {
+				typedSetParams.add(paramsTypes[i]);
+			}
+		}
+		paramsTypes = typedSetParams.isEmpty() ? null : typedSetParams.toArray(new Integer[0]);
 		// 针对独立的sql 时间字段进行赋值更新，update table set field=current_timestamp
 		forceUpdateSqlFields.forEach((sqlField) -> {
 			FieldMeta sqlFieldMeta = entityMeta.getFieldMeta(sqlField);
