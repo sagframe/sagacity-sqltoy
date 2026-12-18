@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.translate;
 
 import java.util.ArrayList;
+import java.util.ConcurrentModificationException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -9,7 +10,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.ConcurrentModificationException;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
