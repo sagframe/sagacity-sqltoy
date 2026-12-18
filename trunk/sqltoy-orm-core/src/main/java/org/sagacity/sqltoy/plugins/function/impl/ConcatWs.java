@@ -4,10 +4,13 @@ import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
+import org.sagacity.sqltoy.utils.StringUtil;
+import org.sagacity.sqltoy.utils.SqlUtil;
 
 /**
  * @project sagacity-sqltoy
@@ -90,6 +93,15 @@ public class ConcatWs extends IFunction {
 						.append(" end");
 				prev.add(arg);
 			}
+			// 拼接模板会多次引用实参(分隔符/值参数依赖前面是否为空): 位置占位符出现次数改变会
+			// 造成绑定错位,与 DateDiff 同口径按转换前后占位符数量守卫;命名参数可安全重复展开。
+			int sourcePositional = 0;
+			for (String arg : args) {
+				sourcePositional += countPositionalArgs(dialect, arg);
+			}
+			if (sourcePositional > 0 && sourcePositional != countPositionalArgs(dialect, result.toString())) {
+				return super.IGNORE;
+			}
 			// 仅对列引用和裸 NULL 判空。Oracle 的空字符串按 NULL 处理，空分隔符仍直接拼接。
 			// 这里的分隔符可能被重复引用，因此只对无占位符、无副作用的形态加守卫。
 			boolean guardSeparator = isColumnReference(split) || isNamedParameter(split);
@@ -118,6 +130,16 @@ public class ConcatWs extends IFunction {
 			return guardNativeConcatWs(dialect, args);
 		}
 		return super.IGNORE;
+	}
+
+	private static int countPositionalArgs(int dbType, String expression) {
+		if (expression == null || expression.indexOf('?') < 0) {
+			return 0;
+		}
+		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
+		String masked = SqlConfigParseUtils.maskLiterals(
+				SqlUtil.maskSqlComments(expression, backslashEscape, dbType), backslashEscape);
+		return StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(masked), "\\?");
 	}
 
 	private String guardNativeConcatWs(int dialect, String[] args) {

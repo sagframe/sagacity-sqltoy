@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.dialect.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -28,6 +29,11 @@ import org.sagacity.sqltoy.model.LockMode;
 public class TDengineDialectContractTest {
 
 	private static final TDengineDialect DIALECT = new TDengineDialect();
+
+	@Test
+	public void saveOrUpdateCapabilityIsDisabled() {
+		assertFalse(DIALECT.supportsSaveOrUpdate(), "TDengine 无 UPSERT,saveOrUpdate 空主键也不能回退为 save");
+	}
 
 	/**
 	 * 11个不支持操作:全部抛UOE且消息含引擎限制说明与替代方案提示,不允许静默错值或裸NPE
