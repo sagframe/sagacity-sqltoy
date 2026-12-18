@@ -28,7 +28,7 @@ public class SqlToyApplication {
 <dependency>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-jdbc</artifactId>
-    <version>4.1.2</version>
+    <version>4.2.0</version>
 </dependency>
 
 ```
@@ -59,8 +59,8 @@ spring:
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
-	<!-- jdk1.8则使用5.6.100.jre8 -->
-	<version>6.0.14</version>
+	<!-- jdk1.8则使用5.6.101.jre8 -->
+	<version>6.0.20</version>
 </dependency>
 ```
 * solon场景
@@ -69,8 +69,8 @@ spring:
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-solon-plugin</artifactId>
-	<!-- jdk1.8则使用5.6.100.jre8 -->
-	<version>6.0.14</version>
+	<!-- jdk1.8则使用5.6.101.jre8 -->
+	<version>6.0.20</version>
 </dependency>
 ```
 ## 3、创建表:sqltoy_order_info
@@ -104,7 +104,7 @@ CREATE TABLE SQLTOY_ORDER_INFO(
 <plugin>
 	<groupId>com.sagframe</groupId>
 	<artifactId>quickvo-maven-plugin</artifactId>
-	<version>2.0.7</version>
+	<version>2.0.8</version>
 	<configuration>
 		<configFile>./src/main/resources/quickvo.xml</configFile>
 		<baseDir>${project.basedir}</baseDir>
