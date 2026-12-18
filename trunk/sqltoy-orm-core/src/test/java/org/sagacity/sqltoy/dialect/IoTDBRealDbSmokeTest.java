@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import javax.sql.DataSource;
 
@@ -39,6 +41,8 @@ import org.sagacity.sqltoy.config.annotation.Sharding;
 import org.sagacity.sqltoy.config.annotation.Strategy;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.config.model.ShardingDBModel;
+import org.sagacity.sqltoy.config.model.PageOptimize;
+import org.sagacity.sqltoy.config.model.SqlType;
 import org.sagacity.sqltoy.dao.LightDao;
 import org.sagacity.sqltoy.dao.impl.DefaultLightDaoImpl;
 import org.sagacity.sqltoy.dialect.impl.IoTDBDialect;
@@ -733,6 +737,87 @@ public class IoTDBRealDbSmokeTest {
 		List<?> row = (List<?>) rows.get(0);
 		assertEquals("d2", String.valueOf(row.get(0)), "第5行设备应为d2");
 		assertEquals(15.0f, ((Number) row.get(1)).floatValue(), 0.0001f, "第5行温度应为15");
+	}
+
+	private static List<String> deviceColumn(QueryResult result) {
+		List<String> devices = new ArrayList<>();
+		if (result.getRows() != null) {
+			for (Object row : (List<?>) result.getRows()) {
+				devices.add(String.valueOf(((List<?>) row).get(0)));
+			}
+		}
+		return devices;
+	}
+
+	/**
+	 * 分页边界与复杂形态真库回归:超界页/超大页、UNION ALL(尾缀 offset/limit 作用于整个集合)、
+	 * CTE、@fast 尾段位置参数、并行 count。用独立临时表(5行,按 time 升序设备 d2,d1,d2,d1,d2,
+	 * 温度11..15),避免共享探针表被其它用例追加的高温度行干扰 union/计数断言。
+	 */
+	@Test
+	public void paginationBoundaryUnionCteFastAndParallel() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String table = "sqltoy_iotdb_page_boundary";
+		lightDao.executeSql("drop table if exists " + table);
+		lightDao.executeSql("create table " + table
+				+ " (time TIMESTAMP TIME, device_id STRING TAG, temperature INT32 FIELD)");
+		try {
+			for (int i = 1; i <= 5; i++) {
+				lightDao.executeSql("insert into " + table + " (time, device_id, temperature) values "
+						+ "('2026-01-01 00:00:0" + i + "', 'd" + (i % 2 + 1) + "', " + (10 + i) + ")");
+			}
+			String baseSql = "select device_id, temperature from " + table
+					+ " where temperature < :maxTemp order by time";
+			// 超界页:0行但count保持全量
+			QueryResult over = lightDao.findPageByQuery(new Page(2, 10),
+					new QueryExecutor(baseSql).names("maxTemp").values(16.0));
+			assertTrue(deviceColumn(over).isEmpty(), "超界页应无数据");
+			assertEquals(5L, over.getRecordCount(), "超界页count仍为全量5");
+			// 超大页:一次取全
+			QueryResult big = lightDao.findPageByQuery(new Page(100, 1),
+					new QueryExecutor(baseSql).names("maxTemp").values(16.0));
+			assertEquals(5, big.getRows().size(), "超大页应返回全部5行");
+			// UNION ALL:IoTDB 尾缀 offset/limit 作用于整个集合(不同于CH/Impala绑定末分支),order by保证确定性
+			String unionSql = "select device_id from " + table + " where temperature < 13 "
+					+ "union all select device_id from " + table + " where temperature >= 13 order by device_id";
+			QueryResult union = lightDao.findPageByQuery(new Page(2, 2), new QueryExecutor(unionSql));
+			assertEquals(List.of("d2", "d2"), deviceColumn(union), "union第2页应为排序后第3、4行");
+			assertEquals(5L, union.getRecordCount(), "union count应为两分支合计5");
+			// CTE
+			String cteSql = "with w as (select device_id, temperature from " + table + ") "
+					+ "select device_id from w where temperature > 12 order by temperature";
+			QueryResult cte = lightDao.findPageByQuery(new Page(2, 2), new QueryExecutor(cteSql));
+			assertEquals(List.of("d2"), deviceColumn(cte), "CTE第2页应只剩第3行");
+			assertEquals(3L, cte.getRecordCount(), "CTE count应为3");
+			// @fast 尾段位置参数:分页参数插在尾段参数之前
+			String fastSql = "select t.device_id from @fast(select device_id, temperature from " + table
+					+ " where temperature > ? order by temperature) t where t.temperature < ?";
+			QueryResult fast = lightDao.findPageByQuery(new Page(2, 2),
+					new QueryExecutor(fastSql).values(11.0, 100.0));
+			assertEquals(List.of("d1", "d2"), deviceColumn(fast), "@fast第2页应为内层第3、4行");
+			assertEquals(4L, fast.getRecordCount(), "@fast count应为内层4行");
+			// 并行count:config须解析命名参数;守护线程避免JVM滞留
+			ExecutorService pool = Executors.newFixedThreadPool(2, r -> {
+				Thread t = new Thread(r);
+				t.setDaemon(true);
+				return t;
+			});
+			context.setTaskExecutor(pool);
+			try {
+				SqlToyConfig pcfg = SqlConfigParseUtils.parseSqlToyConfig(baseSql, "iotdb", SqlType.search);
+				pcfg.setPageOptimize(new PageOptimize().parallel(true));
+				QueryResult parallel = DialectFactory.getInstance().findPage(context,
+						new QueryExecutor(baseSql).names("maxTemp").values(16.0), pcfg, 2L, 2, Boolean.FALSE,
+						dataSource);
+				assertEquals(List.of("d2", "d1"), deviceColumn(parallel), "并行分页第2页应为第3、4行");
+				assertEquals(5L, parallel.getRecordCount(), "并行count应为5");
+			} finally {
+				context.setTaskExecutor(null);
+				pool.shutdownNow();
+			}
+		} finally {
+			lightDao.executeSql("drop table if exists " + table);
+		}
 	}
 
 	@Test

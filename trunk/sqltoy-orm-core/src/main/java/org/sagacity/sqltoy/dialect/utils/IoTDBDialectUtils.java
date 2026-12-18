@@ -23,13 +23,6 @@ public class IoTDBDialectUtils {
 	}
 
 	/**
-	 * IoTDB 无 MOD 函数,以原生 % 运算符承载;操作数加括号防优先级静默错值。
-	 */
-	public static String mod(String dividend, String divisor) {
-		return "((" + dividend.trim() + ") % (" + divisor.trim() + "))";
-	}
-
-	/**
 	 * IoTDB 无 LEFT/RIGHT 函数(left/right 为关键字),以 SUBSTRING(1-based) 等价实现。
 	 *
 	 * @return SQL 表达式;right 且 source/count 含位置占位符(会被复制)时返回 null
