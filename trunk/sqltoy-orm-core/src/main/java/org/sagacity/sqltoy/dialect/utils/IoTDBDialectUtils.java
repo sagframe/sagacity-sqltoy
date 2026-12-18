@@ -218,7 +218,10 @@ public class IoTDBDialectUtils {
 			}
 			out.append(mapped);
 		}
-		return "format('" + out + "'," + valueExpr + ")";
+		// 入参须先 CAST AS TIMESTAMP:IoTDB 对未定型的绑定参数与 now() 按 UTC 渲染(差会话时区),
+		// 字符串参数还会报 701 Invalid format string(Y != Binary);列本身已定型,CAST 无副作用。
+		// 与同文件 lastDay/dateTrunc/dateDiff/unixTimestamp 的 asTimestamp 口径一致。
+		return "format('" + out + "'," + asTimestamp(valueExpr) + ")";
 	}
 
 	/**

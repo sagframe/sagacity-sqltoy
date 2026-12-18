@@ -202,13 +202,13 @@ public class IoTDBFunctionDialectTest {
 
 	@Test
 	public void dateFormatAndToCharUseIotdbFormat() {
-		assertEquals("select format('%1$tY-%1$tm-%1$td',ts) from t",
+		assertEquals("select format('%1$tY-%1$tm-%1$td',CAST(ts AS TIMESTAMP)) from t",
 				convert("select date_format(ts,'%Y-%m-%d') from t"));
-		assertEquals("select format('%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS',ts) from t",
+		assertEquals("select format('%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS',CAST(ts AS TIMESTAMP)) from t",
 				convert("select date_format(ts,'yyyy-MM-dd HH:mm:ss') from t"));
-		assertEquals("select format('%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS',ts) from t",
+		assertEquals("select format('%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS',CAST(ts AS TIMESTAMP)) from t",
 				convert("select to_char(ts,'YYYY-MM-DD HH24:MI:SS') from t"));
-		assertEquals("select format('%1$tY-%1$tm-%1$td',ts) from t",
+		assertEquals("select format('%1$tY-%1$tm-%1$td',CAST(ts AS TIMESTAMP)) from t",
 				convert("select to_char(ts,'yyyy-MM-dd') from t"));
 		String numeric = "select to_char(score,'999.99') from t";
 		assertEquals(numeric, convert(numeric), "数值格式模型不在本轮范围");

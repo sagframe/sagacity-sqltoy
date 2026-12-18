@@ -11,8 +11,10 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -321,6 +323,41 @@ public class IoTDBFunctionRealDbSmokeTest {
 		assertStringResult("2026-01-02 03:04:05",
 				"select to_char(ts,'YYYY-MM-DD HH24:MI:SS') from " + PROBE_TABLE);
 		assertStringResult("2026-01-02", "select to_char(ts,'yyyy-MM-dd') from " + PROBE_TABLE);
+	}
+
+	/**
+	 * date_format/to_char 的入参须 CAST AS TIMESTAMP:IoTDB 对未定型的 now() 与绑定参数按 UTC
+	 * 渲染(差会话时区,甚至前一天/前一月),字符串参数还会报 701 Invalid format string。
+	 * 列本身已定型不受影响(上一个用例覆盖)。
+	 */
+	@Test
+	public void dateFormatNowAndBoundParametersUseSessionTimeZone() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String zone = ((IoTDBConnection) conn).getTimeZone();
+		String localDate = LocalDate.now(ZoneId.of(zone)).toString();
+		String nowFmt = String.valueOf(
+				queryFirst(convert("select date_format(now(),'%Y-%m-%d %H:%i:%s') from " + PROBE_TABLE)));
+		assertTrue(nowFmt.startsWith(localDate),
+				"date_format(now()) 应按会话时区渲染当天日期,实际:" + nowFmt + " 期望日期:" + localDate);
+		String nowToChar = String.valueOf(
+				queryFirst(convert("select to_char(now(),'yyyy-MM-dd HH:mm:ss') from " + PROBE_TABLE)));
+		assertEquals(nowFmt.substring(0, 10), nowToChar.substring(0, 10),
+				"date_format 与 to_char 的 now() 渲染日期应一致");
+		String paramSql = convert("select date_format(?,'%Y-%m-%d %H:%i:%s') from " + PROBE_TABLE);
+		try (PreparedStatement pst = conn.prepareStatement(paramSql)) {
+			pst.setTimestamp(1, Timestamp.valueOf("2026-03-01 02:00:00"));
+			try (ResultSet rs = pst.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("2026-03-01 02:00:00", rs.getString(1), "Timestamp 参数应按会话时区渲染(不跨月偏移)");
+			}
+		}
+		try (PreparedStatement pst = conn.prepareStatement(paramSql)) {
+			pst.setString(1, "2026-03-01 02:00:00");
+			try (ResultSet rs = pst.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("2026-03-01 02:00:00", rs.getString(1), "字符串参数应解析为会话时区时间(不报701)");
+			}
+		}
 	}
 
 	@Test
