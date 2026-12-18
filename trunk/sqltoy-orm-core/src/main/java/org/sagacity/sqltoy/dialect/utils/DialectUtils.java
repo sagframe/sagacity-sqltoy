@@ -2527,8 +2527,17 @@ public class DialectUtils {
 		// identity/sequence主键回填改会话级取值:identity用CURRENT_IDENTITY_VALUE()(当前会话最近生成值),
 		// sequence用CURRVAL(当前会话最近nextval值),同连接同会话内取值可靠(SPS08实测)
 		final boolean isHana = (dbType != null && dbType.intValue() == DBType.HANA);
+		// update 2026-12-18 IoTDB JDBC 仅实现 prepareStatement(String),列名数组重载直接抛
+		// "Does not support prepareStatement";表模型也没有自增/序列与生成键回填语义:
+		// 主键列随 INSERT 提交(isAssignPK)时走单参重载且不取生成键,依赖库端生成主键时明确拒绝
+		final boolean isIoTDB = (dbType != null && dbType.intValue() == DBType.IOTDB);
+		if (isIoTDB && (isIdentity || isSequence) && !isAssignPK) {
+			throw new UnsupportedOperationException(
+					"IoTDB 表模型没有自增/序列主键(INSERT 不自动生成 time 与 TAG 列),主键须用 ASSIGN 策略由业务赋值;当前实体主键策略为 "
+							+ pkStrategy);
+		}
 		PreparedStatement pst = null;
-		if ((isIdentity || (isSequence && !isMsSequence)) && !isHana) {
+		if ((isIdentity || (isSequence && !isMsSequence)) && !isHana && !isIoTDB) {
 			// RETURN_GENERATED_KEYS 适合auto_increment,不适合sequence
 			// pst = conn.prepareStatement(realInsertSql, Statement.RETURN_GENERATED_KEYS);
 			pst = conn.prepareStatement(realInsertSql, new String[] { DataSourceUtils
@@ -2567,7 +2576,7 @@ public class DialectUtils {
 							this.setResult(hanaKeyResult.getObject(1));
 						}
 					}
-				} else if (isIdentity || isSequence) {
+				} else if ((isIdentity || isSequence) && !isIoTDB) {
 					// update 2026-9-14 与hana分支同步改try-with-resources:原形态next()抛异常时close()不执行
 					try (ResultSet keyResult = pst.getGeneratedKeys()) {
 						if (keyResult != null) {

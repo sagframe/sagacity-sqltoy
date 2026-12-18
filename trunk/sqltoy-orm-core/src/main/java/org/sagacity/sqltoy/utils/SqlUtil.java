@@ -3373,7 +3373,10 @@ public class SqlUtil {
 					// 改用executeUpdate返回值(JDBC规范即影响行数):sqlite-jdbc
 					// 的getUpdateCount()恒返回0(驱动实现缺陷,update/delete/executeSql计数全部
 					// 失真为0,实测),executeUpdate返回值各驱动均正确
-					this.setResult(Long.valueOf(pst.executeUpdate()));
+					long update = pst.executeUpdate();
+					// update 2026-12-18 IoTDB JDBC executeUpdate 成功时恒返回0(不回传影响行数),
+					// 与批量路径同口径按1行计
+					this.setResult(Long.valueOf(dbType == DBType.IOTDB && update == 0 ? 1L : update));
 				}
 			});
 			if (result != null) {
@@ -3404,6 +3407,13 @@ public class SqlUtil {
 			final Integer[] paramsType, final String primaryField, final Connection conn, final DBProfile profile,
 			final Boolean autoCommit, boolean processWord) throws Exception {
 		int dbType = profile.getDbType();
+		// update 2026-12-18 IoTDB 表模型没有自增/序列主键与生成键回填(INSERT 不自动生成 time 与 TAG 列),
+		// 且其 JDBC 仅实现 prepareStatement(String),列名数组重载直接抛 "Does not support prepareStatement";
+		// 明确拒绝而非暴露驱动原文
+		if (dbType == DBType.IOTDB) {
+			throw new UnsupportedOperationException(
+					"IoTDB 表模型没有自增/序列主键与生成键回填(INSERT 不自动生成 time 与 TAG 列),insertReturnPrimaryKey 不适用;请用 ASSIGN 主键策略并通过 save/executeSql 写入!");
+		}
 		// 对sql进行关键词符号替换
 		String realSql = processWord ? ReservedWordsUtil.convertSql(executeSql, dbType) : executeSql;
 		SqlExecuteStat.showSql("execute sql=", realSql, params);
