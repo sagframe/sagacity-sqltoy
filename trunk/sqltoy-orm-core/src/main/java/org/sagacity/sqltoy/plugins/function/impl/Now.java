@@ -50,6 +50,15 @@ public class Now extends IFunction {
 		if (dialect == DBType.IOTDB) {
 			// update 2026-12-18 IoTDB 2.0.12 只接受 now(),不接受 current_timestamp/
 			// current_date/current_time/sysdate/getdate 等裸关键字或函数拼写。
+			// now(fsp) 的精度参数会被丢弃;若实参是占位符,丢弃占位符会改变 JDBC 参数
+			// 数量并使后续参数错位,此时保留原 SQL 交目标库明确拒绝。
+			if (args != null) {
+				for (String arg : args) {
+					if (hasPositionalArg(dialect, arg) || isNamedParameter(arg) || arg.contains("#[")) {
+						return super.IGNORE;
+					}
+				}
+			}
 			return "now()";
 		}
 		// update 2026-10-11
