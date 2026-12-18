@@ -1,6 +1,6 @@
-# 一套 SQL，跑遍 25 种数据库：跨库适配，凭什么首选 SqlToy？
+# 一套 SQL，跑遍 26 种数据库：跨库适配，凭什么首选 SqlToy？
 
-> 一个 ORM，25 种数据库方言。从 Oracle 到达梦、金仓、瀚高、神通，一套 SQL 全库运行；从 count 优化到缓存翻译，把每一次数据库交互都榨出性能。
+> 一个 ORM，26 种数据库方言。从 Oracle 到达梦、金仓、瀚高、神通，一套 SQL 全库运行；从 count 优化到缓存翻译，把每一次数据库交互都榨出性能。
 
 ## 一、换库迁移的真痛点：不是换数据库，是换"每一条 SQL"
 
@@ -39,14 +39,15 @@ List<StaffVO> staffs = lightDao.find("queryStaff", params, StaffVO.class);
 
 ## 三、换库首选：全覆盖的国产数据库方言矩阵
 
-SqlToy 内置 25 种数据库方言，对国产数据库全部原生深度适配：
+SqlToy 内置 26 种数据库方言，对国产数据库全部原生深度适配：
 
 - **国产数据库**：达梦（DM）、人大金仓（Kingbase）、神通（Oscar）、瀚高（HighGo）、MogDB、Vastbase、StarDB、GaussDB、OpenGauss；
 - **主流关系型**：MySQL、Oracle、PostgreSQL、SQL Server、DB2、SAP HANA、H2、SQLite、TiDB、OceanBase、PolarDB；
-- **分布式 OLAP**：ClickHouse、Doris、StarRocks、Greenplum、Impala（Kudu）、TDengine；
+- **分布式 OLAP**：ClickHouse、Doris、StarRocks、Greenplum、Impala（Kudu）；
+- **时序数据库**：TDengine、Apache IoTDB（2.0 表模型，按 JDBC URL 参数 `sql_dialect=table` 识别，见 [IoTDB 支持](iotdb-table-model.md)）；
 - **NoSQL**：Elasticsearch、MongoDB。
 
-更关键的是，这不是"名义支持"：每种方言的分页、锁、merge、sequence、函数转换都经过**真库探针逐项验证**，并由反射穷举断言锁定覆盖完整性——新增数据库类型时漏登记任何一项适配，测试直接失败。
+更关键的是，这不是"名义支持"：每种方言都在其引擎支持的能力范围内（分页、锁、merge、sequence、函数转换等）经过**真库探针逐项验证**，并由反射穷举断言锁定覆盖完整性——新增数据库类型时漏登记任何一项适配，测试直接失败。Apache IoTDB 的已验证能力范围较窄，见其[支持说明](iotdb-table-model.md)。
 
 对尚未单独列出的国产新库，`dialectMap` 一行配置即可别名到最接近的方言，国产数据库生态再出新库也不慌：
 

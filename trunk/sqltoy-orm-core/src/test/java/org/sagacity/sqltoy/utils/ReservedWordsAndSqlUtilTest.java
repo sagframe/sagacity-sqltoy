@@ -38,6 +38,16 @@ public class ReservedWordsAndSqlUtilTest {
 		assertEquals("\"order\"", ReservedWordsUtil.convertWord("order", DBType.ORACLE), "oracle双引号");
 		assertEquals("\"order\"", ReservedWordsUtil.convertWord("order", DBType.POSTGRESQL), "pg双引号");
 		assertEquals("\"order\"", ReservedWordsUtil.convertWord("order", DBType.KINGBASE), "kingbase双引号");
+		assertEquals("\"order\"", ReservedWordsUtil.convertWord("order", DBType.IOTDB), "iotdb双引号");
+	}
+
+	@Test
+	public void iotdbIdentifierQuoting() {
+		assertEquals("select \"desc\", \"order\" from t",
+				ReservedWordsUtil.convertSimpleSql("select [desc], [order] from t", DBType.IOTDB),
+				"iotdb简单sql方括号转双引号");
+		assertEquals("select \"desc\" from t", ReservedWordsUtil.convertSql("select [desc] from t", DBType.IOTDB),
+				"iotdb整句sql标识符转双引号");
 	}
 
 	@Test

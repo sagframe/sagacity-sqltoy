@@ -1,6 +1,6 @@
 # One SQL, Every Database: How SqlToy Makes Cross-Database Adaptation Disappear
 
-> One ORM, 25 SQL dialects. Oracle, PostgreSQL, MySQL, SQL Server, DB2, SAP HANA; China's domestic engines (DM, Kingbase, HighGo, Oscar, MogDB, Vastbase, StarDB, GaussDB, OpenGauss); OLAP stores (ClickHouse, Doris, StarRocks, Greenplum, Impala, TDengine); plus Elasticsearch and MongoDB. Write your SQL once — SqlToy adapts it to every database you ship to.
+> One ORM, 26 SQL dialects. Oracle, PostgreSQL, MySQL, SQL Server, DB2, SAP HANA; China's domestic engines (DM, Kingbase, HighGo, Oscar, MogDB, Vastbase, StarDB, GaussDB, OpenGauss); analytics stores (ClickHouse, Doris, StarRocks, Greenplum, Impala); time-series stores (TDengine, Apache IoTDB); plus Elasticsearch and MongoDB. Write your SQL once — SqlToy adapts it to every database you ship to.
 
 ## The Real Cost of "We Support Multiple Databases"
 
@@ -41,14 +41,15 @@ List<StaffVO> staffs = lightDao.find("queryStaff", params, StaffVO.class);
 
 ## The Dialect Matrix
 
-SqlToy ships 25 dialects, auto-detected from the JDBC `productName` via `DialectFactory`:
+SqlToy ships 26 dialects, auto-detected from the JDBC `productName`/URL via `DialectFactory`:
 
 - **Mainstream relational**: MySQL, Oracle, PostgreSQL, SQL Server, DB2, SAP HANA, H2, SQLite, TiDB, OceanBase, PolarDB;
 - **Domestic Chinese engines**: DM (Dameng), Kingbase, Oscar, HighGo, MogDB, Vastbase, StarDB, GaussDB, OpenGauss;
-- **Distributed OLAP**: ClickHouse, Doris, StarRocks, Greenplum, Impala (Kudu), TDengine;
+- **Distributed OLAP**: ClickHouse, Doris, StarRocks, Greenplum, Impala (Kudu);
+- **Time-series**: TDengine, Apache IoTDB (2.0 Table Model; detected from the `sql_dialect=table` JDBC URL parameter, see [IoTDB support](iotdb-table-model.en.md));
 - **NoSQL**: Elasticsearch, MongoDB.
 
-This is not nominal support: pagination, locking, merge, sequence and function conversion for every dialect are verified against **real databases**, with reflection-exhaustive test assertions locking coverage completeness — add a database type without registering its adaptation and the test suite fails loudly.
+This is not nominal support: each dialect is verified against **real databases** for the capabilities its engine provides (pagination, locking, merge, sequence, function conversion, ...), with reflection-exhaustive test assertions locking coverage completeness — add a database type without registering its adaptation and the test suite fails loudly. Apache IoTDB's verified capability set is narrower; see its [support notes](iotdb-table-model.en.md).
 
 Engines without a dedicated dialect (especially PostgreSQL derivatives) alias onto the nearest one with a single property:
 

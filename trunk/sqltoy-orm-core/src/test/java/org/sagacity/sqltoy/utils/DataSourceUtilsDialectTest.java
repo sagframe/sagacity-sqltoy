@@ -187,4 +187,33 @@ public class DataSourceUtilsDialectTest {
 						mockConnection("KingbaseES", "jdbc:kingbase8://mock-kb8-normal:54321/db")),
 				"KingbaseES产品名+jdbc:kingbase8:应识别为kingbase");
 	}
+
+	@Test
+	public void iotdbTableModelUrlAndDialectName() throws Exception {
+		// 表模型 sql_dialect=table 参数大小写/位置不敏感,仅完整参数值命中
+		assertEquals("iotdb",
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("IoTDB", "jdbc:iotdb://mock-iotdb:6667/?sql_dialect=table")),
+				"表模型URL应识别为iotdb");
+		assertEquals("iotdb",
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("IoTDB", "jdbc:iotdb://mock-iotdb:6667/?use_ssl=false&SQL_DIALECT=TABLE")),
+				"参数顺序/大小写变化仍应识别");
+		// 树模型与表模型共用 jdbc:iotdb: 协议,非表模型 URL 不自动套表模型方言
+		assertEquals(DataSourceUtils.Dialect.UNDEFINE,
+				DataSourceUtils.getCurrentDBDialect(mockConnection("IoTDB", "jdbc:iotdb://mock-iotdb:6667/")),
+				"树模型URL不应自动识别为表模型方言");
+		assertEquals(DataSourceUtils.Dialect.UNDEFINE,
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("IoTDB", "jdbc:iotdb://mock-iotdb:6667/?sql_dialect=tree")),
+				"sql_dialect=tree 不应识别为表模型方言");
+		assertEquals(DataSourceUtils.Dialect.UNDEFINE,
+				DataSourceUtils.getCurrentDBDialect(
+						mockConnection("IoTDB", "jdbc:iotdb://mock-iotdb:6667/?sql_dialect=table2")),
+				"参数值仅前缀相同不应识别");
+		// 显式配置 fallback:方言名可反查 dbType,反向映射保持规范名
+		assertEquals(DataSourceUtils.DBType.IOTDB, DataSourceUtils.getDBType("iotdb"));
+		assertEquals(DataSourceUtils.DBType.IOTDB, DataSourceUtils.getDBType("IOTDB"));
+		assertEquals(DataSourceUtils.Dialect.IOTDB, DataSourceUtils.getDialect(DataSourceUtils.DBType.IOTDB));
+	}
 }

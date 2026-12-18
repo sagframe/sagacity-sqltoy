@@ -26,7 +26,7 @@ SqlToy is neither a mapping framework where "every SQL must live in XML", nor a 
 | Ledger / high-concurrency | Build your own locking over several round trips | No equivalent | **updateFetch / updateSaveFetch**: lock → validate → modify → return in one round trip |
 | Code-to-name display | Hand-written JOINs or extra queries | Cumbersome associations | **Cache translate**: join-free, local cache, zero network cost |
 | Pagination | Usually a plain `select count(1) from (your sql)` wrapper | Paging API, no count optimization | **Count rewriting** + cached pagination + `@fast` + parallel pagination |
-| Cross-database | SQL bound to a specific dialect | Objects port, querying weak | **25 dialects** + function auto-replacement + dialect-specific sqlId |
+| Cross-database | SQL bound to a specific dialect | Objects port, querying weak | **26 dialects** + function auto-replacement + dialect-specific sqlId |
 | Analytics | Hand-written pivot / summary SQL | Not supported | Built-in pivot / unpivot, group summary, YoY & MoM, tree sort & rollup |
 | Result packaging | Manual ResultMap | Object mapping | Auto mapping + **parent-child hierarchy packaging** from one join SQL |
 | Condition building | `QueryWrapper` / `LambdaQueryWrapper` (extra plugin for joins) | Criteria API, verbose | Built-in `LambdaQuery` / `LambdaUpdate` / `LambdaDelete`: one builder for single-table and joins |
@@ -71,7 +71,7 @@ Latest release: **6.0.20**
 | Quarkus | **Quarkus 4.0.2 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.4; Quarkus 3.x LTS is not adapted) |
 | Solon | `sagacity-sqltoy-solon-plugin` |
 | Build tool | Maven 3.6+ or Gradle |
-| Database | Any JDBC database — 25 dialects built in (see [Supported Databases](#supported-databases)) |
+| Database | Any JDBC database — 26 dialects built in (see [Supported Databases](#supported-databases)) |
 
 Maven:
 
@@ -130,7 +130,7 @@ For Quarkus, use the official extension on its own version line (Quarkus 4.0.2 /
 | Object operations | JPA-style CRUD, lambda condition query/update/delete (one builder for single-table and joins), elastic update, updateFetch / updateSaveFetch, cascades, query hierarchy packaging, tree-table routing |
 | SQL query | Dynamic SQL (`#[]` + filters), Cache Translate (incl. extra-large FIFO dynamic cache), four-layer optimized pagination (count optimization / cached / fast / parallel), parallel query, stored procedures, streaming query |
 | Data analysis | Row-to-column / column-to-row pivot, grouped totals, year-over-year / period-over-period comparison, tree-sorted aggregation, group concatenation, date and number formatting |
-| Cross-database | 25 dialects (incl. SAP HANA, HighGo), automatic function replacement, virtual-table macro @virtualTable(), multi-dialect sqlId, multi-database adaptation verification, entity-schema ignoring for database switching |
+| Cross-database | 26 dialects (incl. SAP HANA, HighGo, Apache IoTDB), automatic function replacement, virtual-table macro @virtualTable(), multi-dialect sqlId, multi-database adaptation verification, entity-schema ignoring for database switching |
 | Enterprise-grade | Database & table sharding, multi-tenancy, data permission and privilege-escalation validation, data masking with encryption/decryption, data version control, SQL interception, slow SQL handling, distributed-ID key namespace (shared-Redis isolation) |
 | NoSQL | Elasticsearch (sql / json dual mode), MongoDB (query / aggregation + Cache Translate) |
 | Engineering | quickvo code generation, autoDDL automatic table creation, debug hot reload, GraalVM AOT, Spring Boot / Spring / Solon / **Quarkus** / plain Java |
@@ -165,9 +165,13 @@ For Quarkus, use the official extension on its own version line (Quarkus 4.0.2 /
 
 ### Supported Databases
 * Common databases: mysql, oracle, db2, postgresql, sqlserver, dm, kingbase, hana, sqlite, h2, oceanBase, polardb, gaussdb, tidb, oscar (Shentong), HighGo, mogdb, vastbase, stardb
-* Distributed OLAP databases: clickhouse, doris, StarRocks, greenplum, impala(kudu), TDengine
+* Distributed OLAP databases: clickhouse, doris, StarRocks, greenplum, impala(kudu)
+* Time-series databases: TDengine, Apache IoTDB (2.0 Table Model; JDBC URL must include `sql_dialect=table`; see [IoTDB support](docs/iotdb-table-model.en.md))
 * Supports elasticsearch and mongodb
 * Any database query based on sql and jdbc
+
+> [!NOTE]
+> Apache IoTDB support targets the **2.0 table model** only. The JDBC URL must include `sql_dialect=table`; updates, upserts, deletes, row locks, transactions and automatic DDL are not supported through entity operations. See [IoTDB 2.0 Table Model support](docs/iotdb-table-model.en.md) for the capability boundary.
 
 ## 🚀 Quick Start
 

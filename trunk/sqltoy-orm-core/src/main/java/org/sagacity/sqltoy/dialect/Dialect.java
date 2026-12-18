@@ -320,6 +320,17 @@ public interface Dialect {
 			final String tableName) throws Exception;
 
 	/**
+	 * update 2026-12-15 方言是否支持 saveOrUpdate(UPSERT)语义。
+	 * <p>
+	 * 默认支持。不支持 UPSERT 的方言应覆写返回 false;当前 IoTDB 表模型返回 false,
+	 * 供 DialectFactory 在主键为空准备回退 save 前统一判断,避免绕过方言自身的拒绝逻辑造成意外新增。
+	 * </p>
+	 */
+	default boolean supportsSaveOrUpdate() {
+		return true;
+	}
+
+	/**
 	 * 批量保存或修改记录
 	 * 
 	 * @param sqlToyContext

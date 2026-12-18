@@ -420,7 +420,7 @@ public class VirtualTableMacroTest {
 				DBType.POSTGRESQL, DBType.POSTGRESQL14, DBType.CLICKHOUSE, DBType.GAUSSDB, DBType.SQLITE,
 				DBType.TIDB, DBType.KINGBASE, DBType.MONGO, DBType.ES, DBType.TDENGINE, DBType.IMPALA, DBType.H2,
 				DBType.OSCAR, DBType.MOGDB, DBType.VASTBASE, DBType.OPENGAUSS, DBType.STARDB, DBType.HIGHGO,
-				DBType.UNDEFINE };
+				DBType.IOTDB, DBType.UNDEFINE };
 		for (int dbType : stripTypes) {
 			expected.put(dbType, "");
 		}
