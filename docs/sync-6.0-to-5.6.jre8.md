@@ -199,6 +199,25 @@
 > (switch 表达式/pattern-instanceof/try-var/Path.of),靠 JDK8 真机编译逐个抓出;②冲突文件逐 hunk 处理时注意 ours 区段
 > 边界,自动脚本按 ours 侧替换会吃掉相邻共享行(SqlConfigParseUtilsTest 首次解决失败,回退后按"ours 内容+上游单行语义"
 > 重建);③后台跑门禁前先确认 shell cwd(本轮首次"全量测试"实际跑在 solon 模块,暴露了 ScanResourcesTest 漏排除)。
+>
+> **第十五轮真库全栈门禁(2026-12-18,新增基础设施)**:复用作者 D:\workspace\sqltoy\sqltoy-verify 多库验证工程,
+> 复制为 `sqltoy-verify-jre8`(原工程保持 6.0.19 线不动)——parent Boot 4.1.2→2.7.18、compiler 17→8、starter 钉
+> 5.6.101.jre8、驱动换 jre8 变体(ojdbc11 23.x→ojdbc8 19.24、mssql 13.4.0.jre11→13.6.3.jre8、h2 2.3.232→2.2.224、
+> clickhouse 0.9.9→0.10.0、postgresql 钉 42.7.15)、默认 JSON 库 jackson3→jackson2、rest5-client 及其
+> ElasticVerifyTest 剔除;测试代码 jre8 化(文本块/List.of/Set.of/Map.of→mapOf 助手/switch 表达式→if-else/局部
+> record Val/Case→不可变类/Assumptions.abort(JUnit6)→TestAbortedException 助手/var/readAllBytes/Path.of/
+> factory.start()→afterPropertiesSet);JDK8 上编译全绿。**门禁结果(12 库 2011 例,1993 例全绿,18 例问题全部归因)**:
+> ①oracle 2F+6E——json 列链路(COALESCE 写入报 ORA-40478/JZN-00018 "serializer too large"、Map 读回 byte[]),
+> **归因 ojdbc8 19.24(JDK8 最后驱动线)与 Oracle 23ai JSON 二进制(OSON)的驱动级差异**:6.0.19+ojdbc11 23.26 在
+> 同容器同时刻对照全绿;与已登记的 TIMESTAMPTZ 差距同类,属 JDK8 线驱动上限,非同步回归;②kingbase 9E——
+> KSQLException 连接失败,作者基线(6.0.19+JDK25,2026-12-17)同样 71 例同错,属双方共同环境问题(容器/SSL 协商),
+> 非本线问题;③db2 1E——UpdateSaveFetchEndToEndTest.t02NotExistsInsert"已关闭 result set(-4470)",测试注释明示
+> 为登记在案的已知缺陷("以红项形态保留在矩阵里,修复后自然转绿"),6.0.19 同容器同错,两线一致;其余
+> highgo/mysql9/postgresql/dm/sqlserver2025/vastbase/opengauss/oceanbase/tidb 九库全绿。
+> **归因方法论**:每个失败 profile 都用原工程 6.0.19+JDK25 在同容器同时刻跑同套件对照——全绿→本线差异,
+> 同错→环境/已知缺陷;杜绝"环境噪音当回归"。门禁基础设施遗留:run-gate.sh 预检改为 docker port 动态解析宿主
+> 映射端口(容器内端口≠宿主端口,如highgo 5866→5867);后台长任务的 TaskStop 杀不死 mvn 子进程,本轮首次门禁
+> 残留进程与新门禁交叉写同一日志(以 surefire 报告目录聚合为准,日志仅作过程参考)。
 
 ## 同步流程(每个 6.0 release tag 执行一轮)
 
