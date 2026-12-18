@@ -856,6 +856,36 @@ public class IoTDBRealDbSmokeTest {
 				"executeSql 应真实落库");
 	}
 
+	/**
+	 * IoTDB executeUpdate 恒返回0:仅 INSERT 按1行兜底,UPDATE/DELETE/DDL 保留驱动原值0,
+	 * 避免0行匹配的更新/删除及DDL被虚报为1行。用独立临时表,不干扰共享探针表计数。
+	 */
+	@Test
+	public void executeSqlRowCountFallbackOnlyForInsert() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String table = "sqltoy_iotdb_exec_count";
+		lightDao.executeSql("drop table if exists " + table);
+		lightDao.executeSql("create table " + table
+				+ " (time TIMESTAMP TIME, device_id STRING TAG, model STRING ATTRIBUTE, v INT32 FIELD)");
+		try {
+			assertEquals(1L, lightDao.executeSql("insert into " + table
+					+ " (time, device_id, model, v) values ('2026-01-01 00:00:01', 'd1', 'm1', 1)").longValue(),
+					"INSERT 应按1行兜底");
+			assertEquals(0L, lightDao.executeSql(
+					"update " + table + " set model='m2' where device_id='nope'").longValue(),
+					"0行匹配的UPDATE不应虚报为1");
+			assertEquals(0L, lightDao.executeSql(
+					"delete from " + table + " where device_id='nope'").longValue(),
+					"0行匹配的DELETE不应虚报为1");
+			assertEquals(0L, lightDao.executeSql("create table " + table
+					+ "_ddl (time TIMESTAMP TIME, device_id STRING TAG, v INT32 FIELD)").longValue(),
+					"DDL不应虚报为1");
+			lightDao.executeSql("drop table " + table + "_ddl");
+		} finally {
+			lightDao.executeSql("drop table if exists " + table);
+		}
+	}
+
 	@Test
 	public void insertReturnPrimaryKeyIsRejectedForIoTDB() throws Exception {
 		assertTrue(available, "探针环境不可用,跳过");

@@ -3348,6 +3348,11 @@ public class SqlUtil {
 		// update 2026-9-10 truncate语句方言适配(db2须IMMEDIATE/sqlite无truncate语法)
 		realSql = adaptTruncateSql(realSql, dbType);
 		SqlExecuteStat.showSql("execute sql=", realSql, params);
+		// IoTDB JDBC executeUpdate 成功恒返回0(不回传影响行数)。仅 INSERT 路径按1行兜底
+		// (单行插入的成功近似,与save/saveAll口径一致);UPDATE/DELETE/DDL 保留驱动原值,
+		// 避免0行匹配的更新/删除及DDL被虚报为1行,误导调用方按返回值判断是否命中。
+		final boolean iotdbInsertFallback = dbType == DBType.IOTDB
+				&& StringUtil.matches(realSql.trim(), "(?i)^insert\\s+into\\W");
 		boolean hasSetAutoCommit = false;
 		Long updateCounts = null;
 		if (autoCommit != null) {
@@ -3375,8 +3380,8 @@ public class SqlUtil {
 					// 失真为0,实测),executeUpdate返回值各驱动均正确
 					long update = pst.executeUpdate();
 					// update 2026-12-18 IoTDB JDBC executeUpdate 成功时恒返回0(不回传影响行数),
-					// 与批量路径同口径按1行计
-					this.setResult(Long.valueOf(dbType == DBType.IOTDB && update == 0 ? 1L : update));
+					// 仅INSERT按1行兜底,其余语句保留驱动原值(见iotdbInsertFallback)
+					this.setResult(Long.valueOf(iotdbInsertFallback && update == 0 ? 1L : update));
 				}
 			});
 			if (result != null) {
