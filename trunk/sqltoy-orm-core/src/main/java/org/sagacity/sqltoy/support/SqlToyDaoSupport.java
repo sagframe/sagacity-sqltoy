@@ -2486,6 +2486,14 @@ public class SqlToyDaoSupport {
 		if (valueSize > 0) {
 			System.arraycopy(values, 0, realValues, realUpdateValues.size(), valueSize);
 		}
+		// update 2026-12-18 直接 set 字段按 FieldMeta.getType() 传 JDBC 类型(日期/数值文本可走
+		// 既有的类型转换,特殊类型不再只能按运行时值猜 OTHER)。实测 null 的 set 值会被上游内联为
+		// NULL,参数占位符数量随之减少,DialectFactory 的长度守卫会回退自动推断;
+		// where 参数和 field=field+? 表达式无法可靠对应列类型,保持 OTHER。
+		Integer[] paramsTypes = new Integer[realValues.length];
+		for (int i = 0; i < paramsTypes.length; i++) {
+			paramsTypes[i] = JdbcTypes.OTHER;
+		}
 		String[] realNames = null;
 		if (isName) {
 			realNames = new String[realValues.length];
@@ -2529,6 +2537,10 @@ public class SqlToyDaoSupport {
 			}
 			// 保留字处理
 			columnName = ReservedWordsUtil.convertWord(fieldMeta.getColumnName(), dbType);
+			// 直接赋值形态(field=?)按目标字段的 JDBC 类型绑定;表达式右值保持 OTHER。
+			if (fields.length == 1) {
+				paramsTypes[index] = fieldMeta.getType();
+			}
 			if (isName) {
 				if (fields.length > 1) {
 					if (fields[1].contains("?")) {
@@ -2606,7 +2618,7 @@ public class SqlToyDaoSupport {
 		SqlToyConfig sqlToyConfig = sqlToyContext.getSqlToyConfig(queryExecutor, SqlType.update,
 				getDialect(dsDataSource));
 		sqlToyConfig.setSqlType(SqlType.update);
-		return dialectFactory.executeSql(sqlToyContext, sqlToyConfig, queryExecutor, null, null, dsDataSource);
+		return dialectFactory.executeSql(sqlToyContext, sqlToyConfig, queryExecutor, paramsTypes, null, dsDataSource);
 	}
 
 	/**
