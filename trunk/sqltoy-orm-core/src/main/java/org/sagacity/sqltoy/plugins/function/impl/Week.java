@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -42,6 +43,14 @@ public class Week extends IFunction {
 		}
 		String funLow = functionName.toLowerCase(Locale.ROOT);
 		String d = args[0].trim();
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB EXTRACT(DOW)为 ISO 周一=1..周日=7:
+			// MySQL weekday=周一0..周日6 -> DOW-1;dayofweek=周日1..周六7 -> (DOW%7)+1。
+			// week() 的 MySQL mode=0 周编号与 IoTDB EXTRACT(WEEK) 不等价(2026-01-02:1 vs 0),
+			// 本轮只纳入 weekday/dayofweek,week() 保持原样交目标库报错。
+			String converted = IoTDBDialectUtils.weekPart(funLow, d);
+			return converted == null ? super.IGNORE : converted;
+		}
 		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.KINGBASE
 				|| dialect == DBType.OPENGAUSS || dialect == DBType.HIGHGO || dialect == DBType.GAUSSDB
 				|| dialect == DBType.MOGDB || dialect == DBType.VASTBASE || dialect == DBType.STARDB

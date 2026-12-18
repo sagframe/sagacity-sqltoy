@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -46,6 +47,11 @@ public class UnixTimestamp extends IFunction {
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
 				|| dialect == DBType.STARROCKS) {
 			return super.IGNORE;
+		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 时间戳内部为 epoch 毫秒,转 INT64 后除以 1000 得秒;
+			// 入参先归一为 TIMESTAMP,字符串字面量/列/TIMESTAMP 表达式均可消费。
+			return IoTDBDialectUtils.unixTimestamp(hasTs ? args[0] : null);
 		}
 		if (dialect == DBType.DM) {
 			// DM8 的 datediff(second) 在 2038 年溢出，拆为 bigint 天差和日内秒。

@@ -127,6 +127,15 @@ public class Length extends IFunction {
 			}
 			return wrapArgs("length", args);
 		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 2.0 表模型原生 LENGTH 按字符计数(中文实测 length('中文')=2),
+			// 可承接字符语义的 length/char_length/character_length/len;字节语义的
+			// lengthb/datalength 无原生等价物,不降级为字符长度,保持原样交目标库报错。
+			if ("lengthb".equals(funLow) || "datalength".equals(funLow)) {
+				return super.IGNORE;
+			}
+			return wrapArgs("length", args);
+		}
 		// update 2026-9-15
 		// 补hana:hana无lengthb/len/datalength函数(真库实测lengthb原样透传报语法错误),LENGTH为字符数且无字节长度函数,
 		// lengthb/datalength统一映射LENGTH(字节语义降级为字符数:ASCII数据同值,非ASCII存在差异属引擎能力边界)

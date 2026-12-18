@@ -17,6 +17,7 @@ docker compose -f docker/docker-compose.yml ps        # 等各服务 healthy
 |---|---|---|---|---|
 | MySQL 8.4 | sqltoy-mysql | 3307 | root / Sqltoy@2026 | sweep 用例：`3307/sqltoy` |
 | PostgreSQL 17 | sqltoy-postgres | 5433 | postgres / Sqltoy@2026 | sweep 用例：`5433/postgres` |
+| Apache IoTDB 2.0.12 | sqltoy-iotdb | 6667 | root / root | `iotdb-probe.properties`；表模型 URL 带 `sql_dialect=table`，`sqltoy_iotdb_probe` 由 `iotdb-init` 创建 |
 | ClickHouse 25.3 | sqltoy-clickhouse | 8123 / 9000 | sqltoy / Sqltoy@2026 | sweep 用例：`8123/default?user=sqltoy` |
 | Oracle 23 Free | sqltoy-oracle | 1521 | system / Sqltoy@2026 | sweep 用例：`//1521/FREEPDB1` |
 | DB2 11.5.9 | sqltoy-db2 | 50000 | db2inst1 / Sqltoy@2026 | sweep 用例：`50000/SQLTOYDB` |
@@ -24,6 +25,11 @@ docker compose -f docker/docker-compose.yml ps        # 等各服务 healthy
 
 > 口令均为**本地开发容器专用**，不要复用到任何共享/生产环境。
 > DB2 初始化最慢（首次 2–5 分钟），`docker compose ps` 看到 `healthy` 再跑测试。
+> `iotdb-init` 会在 IoTDB healthy 后自动创建 `sqltoy_iotdb_probe` 数据库，成功执行一次后退出属正常（`docker compose ps -a` 可看到 Exited (0)）；它不是常驻服务。若只启动了 `iotdb`，可手工建库：
+>
+> ```bash
+> docker exec sqltoy-iotdb /iotdb/sbin/start-cli.sh -sql_dialect table -e "CREATE DATABASE IF NOT EXISTS sqltoy_iotdb_probe"
+> ```
 
 ## 2. 生成探针配置
 
@@ -83,6 +89,6 @@ docker compose -f docker/docker-compose.yml down -v       # 连数据卷一起�
 | 现象 | 处理 |
 |---|---|
 | 拉镜像 `denied` / 超时 | 用 `REGISTRY_PREFIX=docker.1panel.live/`（或其他可用镜像加速前缀） |
-| `up` 报 port is already allocated | 先 `docker ps` 找出占用 3307/5433/8123/1521/50000/1434 的容器并 `docker stop`（常见于手工起过同名探针容器） |
+| `up` 报 port is already allocated | 先 `docker ps` 找出占用 3307/5433/8123/1521/50000/1434/6667 的容器并 `docker stop`（常见于手工起过同名探针容器） |
 | CI 里容器没起也"绿"了 | 矩阵 sweep 默认缺库即跳过；CI 应加 `-Dsqltoy.realdb.strict=true`，缺库直接失败 |
 | 本机只想跑内嵌库(H2/SQLite) | 不复制 `docker/probe-properties/*` 即可，真库用例全部跳过 |`

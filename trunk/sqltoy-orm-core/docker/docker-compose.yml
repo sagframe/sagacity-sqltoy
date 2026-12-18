@@ -13,7 +13,8 @@
 # 再执行 mvn test;未启动的库对应探针缺失,相关用例自动跳过(见 RealDbProbeSupport)。
 #
 # 端口刻意与仓库内既有真库用例(多库矩阵 sweep)的硬编码 URL 对齐:
-#   mysql 3307 / postgresql 5433 / clickhouse 8123 / oracle 1521 / db2 50000 / sqlserver 1434
+#   mysql 3307 / postgresql 5433 / clickhouse 8123 / oracle 1521 / db2 50000 / sqlserver 1434 / iotdb 6667
+#   iotdb-init 是一次性建库容器，执行成功后退出属正常
 name: sqltoy-realdb
 
 services:
@@ -46,6 +47,34 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+
+  iotdb:
+    image: ${REGISTRY_PREFIX:-}apache/iotdb:2.0.12-standalone
+    container_name: sqltoy-iotdb
+    ports:
+      - "6667:6667"
+    environment:
+      # 表模型冒烟只需小规格；与 Oracle/SQL Server/DB2 同时运行时要限制 IoTDB 堆与堆外内存
+      MEMORY_SIZE: 512M
+      # 镜像默认监听容器内 127.0.0.1，宿主机端口映射需要放开 RPC 监听地址
+      dn_rpc_address: 0.0.0.0
+      dn_rpc_port: 6667
+      dn_internal_address: 0.0.0.0
+      dn_internal_port: 10730
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6667"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  iotdb-init:
+    image: ${REGISTRY_PREFIX:-}apache/iotdb:2.0.12-standalone
+    container_name: sqltoy-iotdb-init
+    depends_on:
+      iotdb:
+        condition: service_healthy
+    restart: "no"
+    command: ["bash", "-lc", "/iotdb/sbin/start-cli.sh -h iotdb -p 6667 -u root -pw root -sql_dialect table -e 'CREATE DATABASE IF NOT EXISTS sqltoy_iotdb_probe'"]
 
   clickhouse:
     image: ${REGISTRY_PREFIX:-}clickhouse/clickhouse-server:25.3

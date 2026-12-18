@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -35,9 +36,10 @@ public class Mod extends IFunction {
 			return super.IGNORE;
 		}
 		// sqlserver无mod函数(真库实测),%运算符承担;其余全库原生透传
-		if (dialect == DBType.SQLSERVER) {
+		if (dialect == DBType.SQLSERVER || dialect == DBType.IOTDB) {
 			// 操作数括号化:mod(9,2+2)裸拼成9%2+2会按优先级静默错值
-			return "((" + args[0].trim() + ") % (" + args[1].trim() + "))";
+			// update 2026-12-18 IoTDB 2.0 表模型无 MOD 函数,原生 % 运算符可用。
+			return IoTDBDialectUtils.mod(args[0], args[1]);
 		}
 		return super.IGNORE;
 	}

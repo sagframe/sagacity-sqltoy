@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.SqlToyConstants;
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -78,6 +79,11 @@ public class ToDate extends IFunction {
 						.replace("%m", "MM").replace("%d", "dd").replace("%H", "hh24").replace("%h", "hh")
 						.replace("%i", "mi").replace("%s", "ss");
 			}
+		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 仅单参标准文本/列走 CAST TIMESTAMP;带格式模型的两参形态
+			// IoTDB 无解析函数,返回 IGNORE 保留原 SQL(由用户改用原生写法)。
+			return args.length == 1 ? IoTDBDialectUtils.toDate(args[0]) : super.IGNORE;
 		}
 		if (dialect == DBType.SQLSERVER) {
 			if (args.length == 1) {

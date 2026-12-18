@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -51,6 +52,11 @@ public class ToNumber extends IFunction {
 		// 带格式模型或nls参数的形态,各库格式模型差异大,不转换原样保留(pg系2参to_number原生支持)
 		if (args.length > 1) {
 			return super.IGNORE;
+		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 无 DECIMAL 精度类型,单参 to_number 以 DOUBLE 承载;
+			// 带格式模型的形态已在上面忽略,避免把精度/格式语义静默改坏。
+			return IoTDBDialectUtils.toNumber(args[0]);
 		}
 		// update 2026-9-14 PG系numeric为任意精度,无损
 		// 补KINGBASE(KingbaseES基于PG,函数语法归PG系)

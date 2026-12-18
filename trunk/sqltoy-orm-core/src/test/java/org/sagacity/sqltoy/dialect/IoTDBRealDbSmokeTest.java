@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.dialect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.SqlToyContext;
+import org.sagacity.sqltoy.callback.StreamResultHandler;
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.annotation.Column;
 import org.sagacity.sqltoy.config.annotation.Entity;
 import org.sagacity.sqltoy.config.annotation.Id;
@@ -297,6 +300,53 @@ public class IoTDBRealDbSmokeTest {
 		QueryExecutor executor = new QueryExecutor(sql).names("deviceId").values("d1");
 		QueryResult result = DialectFactory.getInstance().findByQuery(context, executor, config, null, dataSource);
 		assertEquals(2, result.getRows().size(), "命名参数查询应返回d1的2行");
+	}
+
+	@Test
+	public void fetchStreamReturnsRowsThroughIoTDBPreparedStatementOverload() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		final List<String> deviceIds = new ArrayList<>();
+		final int[] lifecycle = new int[3];
+		String sql = "select device_id, temperature from sqltoy_iotdb_probe "
+				+ "where temperature < ? order by time";
+		lightDao.fetchStream(new QueryExecutor(sql).values(16.0), new StreamResultHandler() {
+			@Override
+			public void start(String[] columnsLabels, String[] columnsTypes) {
+				lifecycle[0]++;
+			}
+
+			@Override
+			public void consume(Object row, int rowIndex) {
+				lifecycle[1]++;
+				deviceIds.add(String.valueOf(((List<?>) row).get(0)));
+			}
+
+			@Override
+			public void end() {
+				lifecycle[2]++;
+			}
+		});
+		assertEquals(1, lifecycle[0], "流式查询 start 应回调1次");
+		assertEquals(5, lifecycle[1], "初始5条低温记录应全部逐行回调");
+		assertEquals(1, lifecycle[2], "流式查询 end 应回调1次");
+		assertEquals(5, deviceIds.size(), "流式查询应返回5行");
+		assertEquals("d2", deviceIds.get(0), "第1行设备应一致");
+		assertEquals("d1", deviceIds.get(1), "第2行设备应一致");
+	}
+
+	@Test
+	public void virtualTableMacroTablelessSelectWorksOnIoTDB() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		String sql = SqlConfigParseUtils
+				.parseSqlToyConfig("select 1 v from @virtualTable() where 1=1", "iotdb",
+						org.sagacity.sqltoy.config.model.SqlType.search)
+				.getSql("iotdb");
+		assertFalse(sql.contains("@virtualTable"), "IoTDB 支持无 FROM 查询,宏应被剔除:" + sql);
+		assertFalse(sql.toLowerCase().contains(" from "), "剔除型方言不应生成伪表:" + sql);
+		QueryResult result = DialectFactory.getInstance().findByQuery(context, new QueryExecutor(sql),
+				new SqlToyConfig("iotdb_virtual_table_probe", sql), null, dataSource);
+		assertEquals(1, result.getRows().size(), "无 FROM 查询应返回1行");
+		assertEquals(1, ((Number) ((List<?>) result.getRows().get(0)).get(0)).intValue(), "无 FROM 查询值应为1");
 	}
 
 	@Test

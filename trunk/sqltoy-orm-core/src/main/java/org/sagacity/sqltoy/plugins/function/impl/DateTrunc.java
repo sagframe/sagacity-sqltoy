@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -81,6 +82,11 @@ public class DateTrunc extends IFunction {
 				return (numeric == null) ? super.IGNORE : numeric;
 			}
 			return super.IGNORE;
+		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB date_bin 需显式时间戳入参和本地零点 origin;week 以
+			// 1969-12-29(周一)为锚点,与其他方言 ISO 周一语义对齐;quarter 用 3mo。
+			return IoTDBDialectUtils.dateTrunc(base, unit);
 		}
 		// PG 的 date_trunc 也接受 interval，只有日期字面量能在解析时直接定型。
 		String originalBase = base;

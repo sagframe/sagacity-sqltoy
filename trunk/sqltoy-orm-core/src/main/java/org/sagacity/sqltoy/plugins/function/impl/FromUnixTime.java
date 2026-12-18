@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -77,6 +78,11 @@ public class FromUnixTime extends IFunction {
 				return super.IGNORE;
 			}
 			return super.IGNORE;
+		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 无 from_unixtime:epoch 秒先升为 DOUBLE 再乘 1000
+			// 转毫秒(直接 int64 相乘会触发 IoTDB 的 int 乘法溢出),最后 CAST 为 TIMESTAMP。
+			return IoTDBDialectUtils.fromUnixTime(n);
 		}
 		// MySQL系/DM原生(from_unixtime源);PG的to_timestamp源在此须转为from_unixtime
 		// update 2026-11-11 DM归原生:dm8自带from_unixtime且会话时区感知正确(真库实测

@@ -4,6 +4,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -94,6 +95,15 @@ public class DateDiff extends IFunction {
 		// update 2026-9-15 单位缩写(YY/MM/DD/WW/HH/MI/SS)前置归一为标准单位,保证各分支幂等处理;
 		// 修正要点:补 MI/SS 映射(原缺失致 MINUTE/SECOND 分支不可达)、'YY'→YEAR(避免漏转走原生语义)
 		unitType = getMatchedType(unitType, UNIT_CONSTRACTS);
+		if (dbType == DBType.IOTDB) {
+			// update 2026-12-18 两参=自然天差(d1-d2);三参= d2-d1(单位差,以下取反)。
+			// 固定单位/年月分量差均可由 date_bin/epoch 毫秒/EXTRACT 表达,未知单位返回 IGNORE。
+			String converted = IoTDBDialectUtils.dateDiff(unitType, realArgs[1], realArgs[2]);
+			if (converted == null) {
+				return super.IGNORE;
+			}
+			return args.length == 3 ? "-(" + converted + ")" : converted;
+		}
 		// update 2026-9-10 TIDB 与 mysql 函数族同构,并入本分支(原生 datediff 仅两参,口径与契约不一致)
 		if (dbType == DBType.MYSQL || dbType == DBType.MYSQL57 || dbType == DBType.DORIS || dbType == DBType.STARROCKS
 				|| dbType == DBType.TIDB) {

@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -118,6 +119,14 @@ public class Truncate extends IFunction {
 	 */
 	public static String numericTrunc(int dialect, String functionName, String num, String scale) {
 		String funLow = functionName.toLowerCase(Locale.ROOT);
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 仅非负整数位数(字面量)可无损用 sign/floor/abs 改写;
+			// 动态位数、负位数及含位置参数 ? 的数值表达式返回 null(调用方 IGNORE)。
+			if (num.indexOf('?') >= 0) {
+				return null;
+			}
+			return IoTDBDialectUtils.numericTruncate(num, scale);
+		}
 		// MySQL 系/CH:truncate 原生;CH 的 trunc 亦原生
 		// update 2026-11-12 OB移出:框架约定dialect=oceanbase即Oracle模式租户,走下方trunc原生分支
 		boolean mysqlFamily = dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB

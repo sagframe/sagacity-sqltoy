@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -62,7 +63,7 @@ public class ConcatWs extends IFunction {
 		// (concat_ws('-','abc',NULL)返回NULL,与mysql跳过null语义漂移),一并转||拼接
 		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.OCEANBASE
 				|| dialect == DBType.DB2 || dialect == DBType.SQLITE || dialect == DBType.HANA
-				|| dialect == DBType.CLICKHOUSE) {
+				|| dialect == DBType.CLICKHOUSE || dialect == DBType.IOTDB) {
 			String split = args[0].replace("\\'", "''");
 			// update 2026-9-15 db2的coalesce(:param,'')会把绑定参数类型推断为''的VARCHAR(0),
 			// 绑定实际值报-302字符串超长(真库实测),兜底空串显式CAST定型;oracle/hana/sqlite
@@ -91,8 +92,12 @@ public class ConcatWs extends IFunction {
 			}
 			// 仅对列引用和裸 NULL 判空。Oracle 的空字符串按 NULL 处理，空分隔符仍直接拼接。
 			// 这里的分隔符可能被重复引用，因此只对无占位符、无副作用的形态加守卫。
-			return (isColumnReference(split) || isNamedParameter(split)) ? nullSeparatorGuard(split, result.toString())
-					: result.toString();
+			boolean guardSeparator = isColumnReference(split) || isNamedParameter(split);
+			if (dialect == DBType.IOTDB) {
+				// IoTDB CASE 的 NULL 分支不能与 STRING 分支混用无类型 NULL,须显式 CAST。
+				return guardSeparator ? IoTDBDialectUtils.nullSeparatorGuard(split, result.toString()) : result.toString();
+			}
+			return guardSeparator ? nullSeparatorGuard(split, result.toString()) : result.toString();
 		} else if (dialect == DBType.DM) {
 			String splitStr = args[0].trim();
 			// dm concat_ws不支持双引号包装分割符号

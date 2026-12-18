@@ -36,6 +36,26 @@ Validated with IoTDB 2.0.12 and `iotdb-jdbc` 2.0.12. Tableless `SELECT` (used by
 - Database-time auto-fill uses `now()` for IoTDB; IoTDB 2.0.12 rejects `current_timestamp`, `current_date` and `current_time` as bare keywords.
 - `LIKE ... ESCAPE '\'` is supported by IoTDB 2.0.12, so SqlToy's LIKE escaping can be used.
 
+## Function auto-adaptation
+
+With the default `functionConverts` enabled, the IoTDB 2.0 table model currently supports the following rewrites. Other default converters are not adapted yet; use IoTDB native functions directly:
+
+- String positions: two-argument `strpos` / `posstr` / `instr` / `locate` / `charindex` / `position` are normalized to `strpos`; three/four-argument forms with a start position or occurrence are not rewritten.
+- Substrings: `substr` / `substring` / `mid` become `substring` for non-negative starts with two or three arguments; negative-start SQL is left unchanged because IoTDB `substring` does not have MySQL's last-n-characters semantics.
+- Left/right extraction: `left(s,n)` becomes `substring(s,1,n)`; `right(s,n)` becomes `substring(s,length(s)-n+1,n)`; literal `n<=0` returns an empty string.
+- Length: `length` / `char_length` / `character_length` / `len` become `length` (character semantics); byte-oriented `lengthb` / `datalength` are not downgraded to a character count.
+- Current time: `now()` / `sysdate` / `getdate()` / `current_timestamp` / `systimestamp` become `now()`; `current_date` / `curdate()` use `date_bin` at local midnight and cast to `DATE`.
+- Null handling: `nvl` / `ifnull` become `coalesce`; `nvl2` becomes `case when`; single-argument `isnull` becomes a null-check `case when`.
+- Date truncation: `date_trunc(unit,ts)` and `trunc(ts,unit)` support year/quarter/month/week/day through `date_bin(1y/3mo/1mo/1week/1d, CAST(ts AS TIMESTAMP), anchor)`; week uses a Monday anchor and the other units use local midnight.
+- Timestamps and formatting: `unix_timestamp(ts)` becomes `CAST(CAST(ts AS TIMESTAMP) AS INT64)/1000` (no argument uses `now()`); single-argument `from_unixtime(epoch)` / `to_timestamp(epoch)` becomes a millisecond `TIMESTAMP`; `date_format` and date-model `to_char` use `format(Java Formatter pattern, ts)` for the supported tokens.
+- Parsing, differences and offsets: single-argument `to_date(ISO text/column)` becomes `CAST(... AS TIMESTAMP)`; `datediff` / `timestampdiff` two-argument day differences and all `DAY/WEEK/HOUR/MINUTE/SECOND/MONTH/YEAR` three-argument units follow the shared contract through `date_bin` / epoch arithmetic / `EXTRACT`; fixed-duration `date_add` / `date_sub` / `dateadd` / `adddate` / `subdate` (day/week/hour/minute/second) use epoch-millisecond arithmetic; `last_day` / `eomonth` use `date_bin` month start plus 31 days and step back to month end.
+- Weekday parts: `weekday` / `dayofweek` are derived from `EXTRACT(DOW ...)`; `week()` is not rewritten because MySQL mode=0 week numbering is not equivalent to IoTDB.
+- Lists and concatenation: `find_in_set` is rewritten with `strpos` / `substring` / `length` / `replace` preserving the element ordinal, NULL and empty-list semantics; `concat_ws` uses `||` / `CASE` / `COALESCE` and skips NULL arguments.
+- Numeric: `mod(a,b)` becomes `(a) % (b)`; single-argument `to_number(expr)` becomes `CAST(expr AS DOUBLE)`; numeric `truncate` / `trunc` with a non-negative integer literal scale from 0 to 9 becomes `SIGN(x)*FLOOR(ABS(x)*10^d)/10^d`; multi-argument format-model forms are not rewritten.
+- Already native or already handled by generic rewrites: `trim`, `concat`, `extract(...)`; `if(...)` / `decode(...)` become `case when`; `year` / `month` / `day` become `EXTRACT(...)`.
+
+The following forms return IGNORE (leaving the original SQL intact rather than silently rewriting it): formatted `to_date` / `str_to_date`, month/year units of `date_add` / `dateadd`, dynamic or negative scales of `truncate/trunc`, `substring_index`, `add_months`, `group_concat`, `uuid`, `pad`, `hour/minute/second` units of `DateTrunc`, and numeric format models of `to_char`.
+
 ## Example
 
 ```java
@@ -60,4 +80,6 @@ CREATE TABLE device_metric (
 
 ## Verification
 
-The `IoTDBRealDbSmokeTest` in `sqltoy-orm-core` covers URL detection, pagination, lock-ignoring reads, `save`/`saveAll`/`load`/`loadAll` (including a composite time+device_id key and same-millisecond devices), rejection of transactions and `saveOrUpdate` (including when the sharding target is IoTDB), and raw DDL/DML. It reads connection settings from `target/iotdb-probe.properties` and is skipped when the file is absent.
+The `IoTDBRealDbSmokeTest` in `sqltoy-orm-core` covers URL detection, pagination, top queries, lock-ignoring reads, `save`/`saveAll`/`load`/`loadAll` (including a composite time+device_id key and same-millisecond devices), rejection of transactions and `saveOrUpdate` (including when the sharding target is IoTDB), and raw DDL/DML. `IoTDBFunctionRealDbSmokeTest` executes default-function-converted SQL on real IoTDB and verifies the returned values of the supported functions. Tests read connection settings from `target/iotdb-probe.properties` and are skipped when the file is absent.
+
+For local reproduction, the default Docker Compose bundle in `sqltoy-orm-core` provides an `iotdb` service using `apache/iotdb:2.0.12-standalone`; `iotdb-init` creates the `sqltoy_iotdb_probe` database. Copy `docker/probe-properties/iotdb-probe.properties` to `target/` and run `mvn -Dtest=IoTDBRealDbSmokeTest test`; see [docker/README.md](../trunk/sqltoy-orm-core/docker/README.md) for the full steps.

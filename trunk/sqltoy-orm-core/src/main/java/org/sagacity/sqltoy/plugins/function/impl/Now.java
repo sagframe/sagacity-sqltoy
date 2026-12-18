@@ -47,6 +47,11 @@ public class Now extends IFunction {
 	@Override
 	public String wrap(int dialect, String functionName, boolean hasArgs, String... args) {
 		String funLow = functionName.toLowerCase(java.util.Locale.ROOT);
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 2.0.12 只接受 now(),不接受 current_timestamp/
+			// current_date/current_time/sysdate/getdate 等裸关键字或函数拼写。
+			return "now()";
+		}
 		// update 2026-10-11
 		// current_timestamp在sqlite为UTC墙钟,与datetime(now)的localtime策略统一转本地;
 		// 其余库走下方既有分支(mysql系now()等价改名/oracle系sysdate等价/pg的now()/db2的CURRENT
