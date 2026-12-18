@@ -1,19 +1,19 @@
-﻿<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>6.0.20</version>
+	<version>6.0.21</version>
 	<name>sagacity-sqltoy-spring-starter</name>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
 	<description>sqltoy springboot starter</description>
 	<url>https://github.com/sagframe/sagacity-sqltoy</url>
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<spring-boot.version>4.2.0</spring-boot.version>
+		<spring-boot.version>4.2.1</spring-boot.version>
 		<!-- 测试:与Spring Boot BOM中的spring-data-redis版本保持一致 -->
-		<spring-data-keyvalue.version>4.2.0</spring-data-keyvalue.version>
+		<spring-data-keyvalue.version>4.2.1</spring-data-keyvalue.version>
 		<mongo.version>5.17.0</mongo.version>
 		<caffeine.version>3.3.1</caffeine.version>
 		<byte-buddy.version>1.18.17</byte-buddy.version>
