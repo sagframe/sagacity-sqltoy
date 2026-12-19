@@ -41,7 +41,7 @@ public class DBTransUtils {
 			// 避免回调已写入后回滚无效(驱动 commit/rollback 不提供回滚语义)
 			if (DataSourceUtils.getDBType(conn) == DataSourceUtils.DBType.IOTDB) {
 				throw new UnsupportedOperationException(
-						"IoTDB 表模型不支持多语句事务,DBTransUtils.doTrans 无法提供回滚;外部事务管理器(如 Spring 声明式事务)同样无法让该库的多语句操作具备回滚语义,请改为单条 SQL 或显式编排!");
+						"IoTDB table model does not support multi-statement transactions; DBTransUtils.doTrans cannot provide rollback, nor can external transaction managers (such as Spring declarative transactions) make multi-statement operations on this database rollback-capable; please use single SQL statements or explicit orchestration!");
 			}
 			conn.setAutoCommit(false);
 			// 将连接放入当前线程，供后续业务通过现场获取连接，参见SimpleConnectFactory里面逻辑

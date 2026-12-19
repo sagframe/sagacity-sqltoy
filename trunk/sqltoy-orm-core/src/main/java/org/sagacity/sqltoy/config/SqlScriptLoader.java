@@ -170,8 +170,8 @@ public class SqlScriptLoader {
 					logger.debug(
 							"if a .sql.xml file is not in the following list, it is probably not in the compile path (bin, classes, etc.), please check carefully!");
 				} else {
-					out.println("总计将加载.sql.xml文件数量为:" + realSqlList.size());
-					out.println("如果.sql.xml文件不在下列清单中,很可能是文件没有在编译路径下(bin、classes等),请仔细检查!");
+					out.println("total number of .sql.xml files to be loaded:" + realSqlList.size());
+					out.println("if a .sql.xml file is not in the following list, it is probably not in the compile path (bin, classes, etc.), please check carefully!");
 				}
 				List<String> repeatSql = new ArrayList<String>();
 				Object sqlFile;
@@ -186,11 +186,11 @@ public class SqlScriptLoader {
 				int repeatSqlSize = repeatSql.size();
 				if (repeatSqlSize > 0) {
 					StringBuilder repeatSqlIds = new StringBuilder();
-					repeatSqlIds.append("\n/*----------- 总计发现:");
+					repeatSqlIds.append("\n/*----------- total found:");
 					repeatSqlIds.append(repeatSqlSize);
-					repeatSqlIds.append(" 个重复的sqlId,请检查处理---------------\n");
+					repeatSqlIds.append(" duplicate sqlIds, please check and resolve---------------\n");
 					if (breakWhenSqlRepeat) {
-						repeatSqlIds.append("/*--提示:设置 spring.sqltoy.breakWhenSqlRepeat=false 可允许sqlId重复并覆盖!-------\n");
+						repeatSqlIds.append("/*--Tip: set spring.sqltoy.breakWhenSqlRepeat=false to allow duplicate sqlIds and override them!-------\n");
 					}
 					for (String repeat : repeatSql) {
 						repeatSqlIds.append("/*--").append(repeat).append("\n");
@@ -210,9 +210,9 @@ public class SqlScriptLoader {
 							"please check whether the config item sqlResourcesDir={} is correct (such as spelling), or the files are not in the compile path (bin, classes, etc.)!",
 							sqlResourcesDir);
 				} else {
-					out.println("总计加载*.sql.xml文件数量为:0 !");
+					out.println("total number of loaded *.sql.xml files is:0 !");
 					out.println(
-							"请检查配置项sqlResourcesDir=[" + sqlResourcesDir + "]是否正确(如:字母拼写),或文件没有在编译路径下(bin、classes等)!");
+							"please check whether the config item sqlResourcesDir=[" + sqlResourcesDir + "] is correct (such as spelling), or the files are not in the compile path (bin, classes, etc.)!");
 				}
 			}
 		} catch (Exception e) {
@@ -239,8 +239,8 @@ public class SqlScriptLoader {
 							"sql file modify check is enabled, checks every:{} seconds automatically, changed files will be reloaded automatically (set spring.sqltoy.scriptCheckIntervalSeconds=-1 to disable it)!",
 							sleepSeconds);
 				} else {
-					out.println("已经开启sql文件变更检测，会自动间隔:" + sleepSeconds
-							+ "秒检测一次,发生变更会自动重新载入(spring.sqltoy.scriptCheckIntervalSeconds=-1可关闭自动检测)!");
+					out.println("sql file modify check is enabled, checks every:" + sleepSeconds
+							+ " seconds automatically, changed files will be reloaded automatically (set spring.sqltoy.scriptCheckIntervalSeconds=-1 to disable it)!");
 				}
 				watcher = new SqlFileModifyWatcher(sqlCache, filesLastModifyMap, checkModifyFileTypeSqlList, dialect,
 						encoding, delayCheckSeconds, sleepSeconds);

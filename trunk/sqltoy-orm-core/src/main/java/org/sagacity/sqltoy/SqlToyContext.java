@@ -574,7 +574,7 @@ public class SqlToyContext {
 			}
 		}
 		if (hasNewValue) {
-			STATIC_LOGGER.warn("JVM级静态配置[{}]已由先初始化的SqlToyContext设置,当前SqlToyContext的同名配置被忽略!", key);
+			STATIC_LOGGER.warn("JVM-level static config [{}] has already been set by an earlier-initialized SqlToyContext; the same config on this SqlToyContext is ignored!", key);
 		}
 		return false;
 	}

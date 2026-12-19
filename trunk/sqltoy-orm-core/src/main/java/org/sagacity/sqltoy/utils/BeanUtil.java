@@ -2626,10 +2626,10 @@ public class BeanUtil {
 		} catch (Exception e) {
 			String errorMsg = "";
 			if (propertyName == null) {
-				errorMsg = "将集合数据映射到类:" + voClass.getName() + " 异常,请检查类是否正确!" + e.getMessage();
+				errorMsg = "error mapping collection data to class:" + voClass.getName() + "; please check the class! " + e.getMessage();
 				logger.error(errorMsg);
 			} else {
-				errorMsg = "将集合数据:[" + cellData + "] 映射到类:" + voClass.getName() + " 的属性:" + propertyName + ":过程异常!"
+				errorMsg = "error mapping collection data:[" + cellData + "] to property:" + propertyName + " of class:" + voClass.getName() + " failed! "
 						+ e.getMessage();
 				logger.error(errorMsg);
 			}
@@ -2769,7 +2769,7 @@ public class BeanUtil {
 				index++;
 			}
 		} catch (Exception e) {
-			String errorMsg = "将集合数据:[" + cellData + "] 映射到Record对象:" + voClass.getName() + " 的过程异常!" + e.getMessage();
+			String errorMsg = "error mapping collection data:[" + cellData + "] to Record:" + voClass.getName() + "! " + e.getMessage();
 			logger.error(errorMsg);
 			throw new RuntimeException(errorMsg, e);
 		}
@@ -2823,10 +2823,10 @@ public class BeanUtil {
 		} catch (Exception e) {
 			String errorMsg = "";
 			if (propertyName == null) {
-				errorMsg = "将集合数据映射到类:" + voClass.getName() + " 异常,请检查类是否正确!" + e.getMessage();
+				errorMsg = "error mapping collection data to class:" + voClass.getName() + "; please check the class! " + e.getMessage();
 				logger.error(errorMsg);
 			} else {
-				errorMsg = "将集合数据:[" + cellData + "] 映射到类:" + voClass.getName() + " 的属性:" + propertyName + ":过程异常!"
+				errorMsg = "error mapping collection data:[" + cellData + "] to property:" + propertyName + " of class:" + voClass.getName() + " failed! "
 						+ e.getMessage();
 				logger.error(errorMsg);
 			}

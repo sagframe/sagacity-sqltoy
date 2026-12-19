@@ -50,7 +50,12 @@ import org.slf4j.LoggerFactory;
 	 *              supported")。</li>
 	 *              <li>单条 save(saveOrUpdate 空主键回退亦同)时主键为空会自动填充当前时间(按主键字段类型
 	 *              Date/Timestamp/LocalDateTime);批量 saveAll 不填充,多条同时间会相互覆盖,须由调用方显式赋值。</li>
- *              <li>子表名(:tb)由驱动内联进 SQL,务必在 service 层做白名单校验防注入。</li>
+	 *              <li><b>服务端时区必须与 JVM 时区对齐</b>——REST 驱动(jdbc:TAOS-RS)按 JVM 时区把 Timestamp
+	 *              渲染成 SQL 文本,服务端按自身时区解析,两端不一致时存入时刻整体偏移(实测差 8 小时,显式赋值与
+	 *              自动填充同样受影响;读回为绝对毫秒值故仍显示偏移后的时刻)。taos-jdbcdriver 3.3.0 的 URL
+	 *              参数 tz 实测对此无效;根治办法是让服务端时区与 JVM 一致:容器部署加 TZ 环境变量或 taos.cfg
+	 *              配 timezone(如 Asia/Shanghai)后重启,实测偏移归零。</li>
+	 *              <li>子表名(:tb)由驱动内联进 SQL,务必在 service 层做白名单校验防注入。</li>
  *              </ul>
  *
  *              <p>
@@ -63,7 +68,8 @@ import org.slf4j.LoggerFactory;
  * @version v1.0,Date:2022-09-13
  * @modify Date:2026-10-28,依据 TDengine 3.3.6.x 实测厘清支持边界:查询/对象插入可用,
  *         读操作忽略行锁,不支持操作改为 TDengine 具体原因说明(原为通用未支持文案)
- * @modify Date:2026-12-19,单条 save 主键(主时间戳)为空时自动填充当前时间
+ * @modify Date:2026-12-19,单条 save 主键(主时间戳)为空时自动填充当前时间;使用约束补充服务端与 JVM
+ *         时区对齐要求(REST 驱动 URL 参数 tz 实测无效,taos.cfg timezone 或容器 TZ 对齐后偏移归零)
  */
 @SuppressWarnings({ "rawtypes" })
 public class TDengineDialect extends DefaultDialect {
@@ -83,7 +89,7 @@ public class TDengineDialect extends DefaultDialect {
 	 */
 	private LockMode ignoreLock(LockMode lockMode, String operate) {
 		if (lockMode != null) {
-			logger.warn("TDengine 不支持行级锁,{} 忽略 LockMode={}(时序库读取无需加锁)", operate, lockMode);
+			logger.warn("TDengine does not support row locks; {} ignores LockMode={} (time-series reads need no lock)", operate, lockMode);
 		}
 		return null;
 	}
@@ -92,7 +98,7 @@ public class TDengineDialect extends DefaultDialect {
 	public boolean isUnique(SqlToyContext sqlToyContext, Serializable entity, String[] paramsNamed, Connection conn,
 			DBProfile profile, String tableName, final Integer queryTimeout) {
 		// TDengine 以时间戳为主键、重复时间戳为覆盖写,无关系库的唯一约束校验语义
-		throw new UnsupportedOperationException("TDengine 无唯一约束校验语义(时序库以时间戳为主键,重复时间戳为覆盖写),isUnique 不适用!");
+		throw new UnsupportedOperationException("TDengine has no unique-constraint semantics (the timestamp is the primary key, duplicate timestamps overwrite); isUnique is not supported!");
 	}
 
 	@Override
@@ -183,14 +189,14 @@ public class TDengineDialect extends DefaultDialect {
 	public Long update(SqlToyContext sqlToyContext, Serializable entity, String[] forceUpdateFields, boolean cascade,
 			Class[] forceCascadeClass, HashMap<Class, String[]> subTableForceUpdateProps, Connection conn,
 			DBProfile profile, String tableName) throws Exception {
-		throw new UnsupportedOperationException("TDengine 无 UPDATE 语句(时序库追加写模型),更新请用相同时间戳重新 INSERT 覆盖(3.x 为列级合并)!");
+		throw new UnsupportedOperationException("TDengine has no UPDATE statement (append-only time-series model); to update, re-INSERT with the same timestamp to overwrite (column merge in 3.x)!");
 	}
 
 	@Override
 	public Serializable updateSaveFetch(SqlToyContext sqlToyContext, Serializable entity,
 			UpdateRowHandler updateRowHandler, int lockWaitTimeout, String[] uniqueProps, Connection conn,
 			DBProfile profile, String tableName) throws Exception {
-		throw new UnsupportedOperationException("TDengine 无 UPDATE 语句且无行级锁,updateSaveFetch 不适用;更新请用相同时间戳重新 INSERT 覆盖!");
+		throw new UnsupportedOperationException("TDengine has no UPDATE statement and no row locks; updateSaveFetch is not supported; to update, re-INSERT with the same timestamp to overwrite!");
 	}
 
 	@Override
@@ -198,15 +204,15 @@ public class TDengineDialect extends DefaultDialect {
 			UpdateRowCallback updateRowCallback, int lockWaitTimeout, String[] uniqueProps, Connection conn,
 			DBProfile profile, String tableName, boolean insertIfAbsent) throws Exception {
 		// update 2026-11-22 按实际调用方给出方法名(updateSaveFetch 也经本9参方法分派,原先一律报updateFetch)
-		throw new UnsupportedOperationException("TDengine 无 UPDATE 语句且无行级锁,"
-				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch") + " 不适用;更新请用相同时间戳重新 INSERT 覆盖!");
+		throw new UnsupportedOperationException("TDengine has no UPDATE statement and no row locks, "
+				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch") + " is not supported; to update, re-INSERT with the same timestamp to overwrite!");
 	}
 
 	@Override
 	public Long updateAll(SqlToyContext sqlToyContext, List<?> entities, int batchSize, String[] uniqueFields,
 			String[] forceUpdateFields, ReflectPropsHandler reflectPropsHandler, Connection conn, DBProfile profile,
 			Boolean autoCommit, String tableName) throws Exception {
-		throw new UnsupportedOperationException("TDengine 无 UPDATE 语句(时序库追加写模型),更新请用相同时间戳重新 INSERT 覆盖(3.x 为列级合并)!");
+		throw new UnsupportedOperationException("TDengine has no UPDATE statement (append-only time-series model); to update, re-INSERT with the same timestamp to overwrite (column merge in 3.x)!");
 	}
 
 	/**
@@ -226,7 +232,7 @@ public class TDengineDialect extends DefaultDialect {
 		Field field = DialectUtils.getDeclaredField(entity.getClass(), ids[0]);
 		Object value = DialectUtils.currentTimeForFieldType(field == null ? null : field.getType());
 		if (value == null) {
-			logger.warn("TDengine 主键字段[{}]不是 Date/Timestamp/LocalDateTime 时间类型,主键为空时不自动填充,请显式赋值!",
+			logger.warn("TDengine primary key field [{}] is not a Date/Timestamp/LocalDateTime type; an empty primary key is not auto-filled, please assign it explicitly!",
 					ids[0]);
 			return false;
 		}
@@ -240,7 +246,7 @@ public class TDengineDialect extends DefaultDialect {
 	@Override
 	public Long saveOrUpdate(SqlToyContext sqlToyContext, Serializable entity, String[] forceUpdateFields,
 			Connection conn, DBProfile profile, Boolean autoCommit, String tableName) throws Exception {
-		throw new UnsupportedOperationException("TDengine 无 UPDATE/UPSERT 语句,saveOrUpdate 不适用;如需覆盖写请用相同时间戳重新 INSERT!");
+		throw new UnsupportedOperationException("TDengine has no UPDATE/UPSERT statement; saveOrUpdate is not supported; to overwrite, re-INSERT with the same timestamp!");
 	}
 
 	@Override
@@ -248,7 +254,7 @@ public class TDengineDialect extends DefaultDialect {
 			ReflectPropsHandler reflectPropsHandler, String[] forceUpdateFields, Connection conn, DBProfile profile,
 			Boolean autoCommit, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"TDengine 无 UPDATE/UPSERT 语句,saveOrUpdateAll 不适用;如需覆盖写请用相同时间戳重新 INSERT!");
+				"TDengine has no UPDATE/UPSERT statement; saveOrUpdateAll is not supported; to overwrite, re-INSERT with the same timestamp!");
 	}
 
 	@Override
@@ -256,35 +262,35 @@ public class TDengineDialect extends DefaultDialect {
 			ReflectPropsHandler reflectPropsHandler, Connection conn, DBProfile profile, Boolean autoCommit,
 			String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"TDengine 无 INSERT IGNORE/ON CONFLICT 语义(重复时间戳即覆盖写),saveAllIgnoreExist 不适用!");
+				"TDengine has no INSERT IGNORE/ON CONFLICT semantics (duplicate timestamps overwrite); saveAllIgnoreExist is not supported!");
 	}
 
 	@Override
 	public Long delete(SqlToyContext sqlToyContext, Serializable entity, Connection conn, DBProfile profile,
 			String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"TDengine 3.x 支持 DELETE(主要按时间范围),但 ORM 按主键删除未启用;数据过期建议用库级 KEEP 策略,或经 sql xml 手写 DELETE!");
+				"TDengine 3.x supports DELETE (mainly by time range) but ORM key-based delete is not enabled; for data expiry prefer the database-level KEEP policy, or hand-write DELETE in sql xml!");
 	}
 
 	@Override
 	public Long deleteAll(SqlToyContext sqlToyContext, List<?> entities, int batchSize, Connection conn,
 			DBProfile profile, Boolean autoCommit, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"TDengine 3.x 支持 DELETE(主要按时间范围),但 ORM 批量按主键删除未启用;数据过期建议用库级 KEEP 策略,或经 sql xml 手写 DELETE!");
+				"TDengine 3.x supports DELETE (mainly by time range) but ORM batch key-based deleteAll is not enabled; for data expiry prefer the database-level KEEP policy, or hand-write DELETE in sql xml!");
 	}
 
 	@Override
 	public QueryResult updateFetch(SqlToyContext sqlToyContext, SqlToyConfig sqlToyConfig, String sql,
 			Object[] paramValues, UpdateRowHandler updateRowHandler, Connection conn, DBProfile profile,
 			LockMode lockMode, int lockWaitTimeout, int fetchSize, int maxRows) throws Exception {
-		throw new UnsupportedOperationException("TDengine 无 UPDATE 语句且无行级锁(SELECT ... FOR UPDATE 报错),updateFetch 不适用!");
+		throw new UnsupportedOperationException("TDengine has no UPDATE statement and no row locks (SELECT ... FOR UPDATE errors); updateFetch is not supported!");
 	}
 
 	@Override
 	public StoreResult executeStore(SqlToyContext sqlToyContext, SqlToyConfig sqlToyConfig, String sql,
 			Object[] inParamsValue, Integer[] outParamsType, final boolean moreResult, Connection conn,
 			DBProfile profile, int fetchSize, final Integer timeout) throws Exception {
-		throw new UnsupportedOperationException("TDengine 无存储过程,executeStore 不适用!");
+		throw new UnsupportedOperationException("TDengine has no stored procedures; executeStore is not supported!");
 	}
 
 }

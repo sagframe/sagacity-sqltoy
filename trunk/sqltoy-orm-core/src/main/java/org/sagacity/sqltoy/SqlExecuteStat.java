@@ -184,9 +184,9 @@ public class SqlExecuteStat {
 			// sql执行超过阀值记录日志为软件优化提供依据
 			if (overTime >= 0) {
 				sqlTrace.setOverTime(true);
-				sqlTrace.addLog("slowSql执行超时", "耗时(毫秒):{} >={} (阀值)!", runTime, printSqlTimeoutMillis);
+				sqlTrace.addLog("slowSql timeout", "elapsed(ms):{} >={} (threshold)!", runTime, printSqlTimeoutMillis);
 			} else {
-				sqlTrace.addLog("执行总时长", "耗时:{} 毫秒 !", runTime);
+				sqlTrace.addLog("total elapsed", "elapsed:{} ms !", runTime);
 			}
 			// 日志输出
 			printLogs(sqlTrace);
@@ -202,14 +202,14 @@ public class SqlExecuteStat {
 	 */
 	private static void printLogs(SqlExecuteTrace sqlTrace) {
 		boolean errorLog = false;
-		String reportStatus = "成功!";
+		String reportStatus = "SUCCESS!";
 		if (sqlTrace.isOverTime()) {
 			errorLog = true;
-			reportStatus = "执行耗时超阀值!";
+			reportStatus = "elapsed exceeds threshold!";
 		}
 		if (sqlTrace.isError()) {
 			errorLog = true;
-			reportStatus = "发生异常错误!";
+			reportStatus = "exception occurred!";
 		}
 		if (!errorLog) {
 			// sql中已经标记了#not_debug# 表示无需输出日志(一般针对缓存检测、缓存加载等,避免这些影响业务日志)
@@ -221,16 +221,16 @@ public class SqlExecuteStat {
 		StringBuilder result = new StringBuilder();
 		int dbType = DataSourceUtils.getDBType(sqlTrace.getDialect());
 		String optType = sqlTrace.getType()
-				+ (sqlTrace.getBatchSize() != null ? "[" + sqlTrace.getBatchSize() + "条记录]" : "");
+				+ (sqlTrace.getBatchSize() != null ? "[" + sqlTrace.getBatchSize() + " rows]" : "");
 		String codeTrace = getFirstTrace();
-		result.append("\n/*|----------------------开始执行报告输出 --------------------------------------------------*/");
-		result.append("\n/*|任 务 ID: " + uid);
-		result.append("\n/*|执行结果: " + reportStatus);
-		result.append("\n/*|数据方言: " + sqlTrace.getDialect());
-		result.append("\n/*|执行类型: " + optType);
-		result.append("\n/*|代码定位: " + codeTrace);
+		result.append("\n/*|----------------------BEGIN EXECUTION REPORT --------------------------------------------------*/");
+		result.append("\n/*|Task ID: " + uid);
+		result.append("\n/*|Result: " + reportStatus);
+		result.append("\n/*|Dialect: " + sqlTrace.getDialect());
+		result.append("\n/*|Operation: " + optType);
+		result.append("\n/*|Code Location: " + codeTrace);
 		if (sqlTrace.getId() != null) {
-			result.append("\n/*|对应sqlId: " + sqlTrace.getId());
+			result.append("\n/*|sqlId: " + sqlTrace.getId());
 		}
 		List<SqlExecuteLog> executeLogs = sqlTrace.getExecuteLogs();
 		int step = 0;
@@ -248,7 +248,7 @@ public class SqlExecuteStat {
 			content = log.getContent();
 			args = log.getArgs();
 			if (logType == 0) {
-				result.append("\n/*|---- 过程: " + step + "," + topic + "----------------");
+				result.append("\n/*|---- Step: " + step + "," + topic + "----------------");
 				plainSql = renderPlainSql(content, args, dbType, sqlTrace.getDialect());
 				sql = highlightSql(plainSql, sqlTrace.getDialect());
 				// 开启格式化/高亮或结果已含换行时,标签后另起一行便于阅读
@@ -258,18 +258,18 @@ public class SqlExecuteStat {
 				if (optType.startsWith("save") || optType.startsWith("deleteAll")
 						|| optType.startsWith("batchUpdate")) {
 					if (prettyLayout) {
-						result.append("\n/*|     内部sql:\n").append(sql);
+						result.append("\n/*|     inner sql:\n").append(sql);
 					} else {
-						result.append("\n/*|     内部sql: ").append(sql);
+						result.append("\n/*|     inner sql: ").append(sql);
 					}
-					result.append("\n/*|     save(All)|saveOrUpdate(All)|deleleAll|batchUpdate等不输出sql执行参数");
+					result.append("\n/*|     save(All)|saveOrUpdate(All)|deleleAll|batchUpdate do not print sql bind params");
 				} else {
 					if (prettyLayout) {
-						result.append("\n/*|     模拟入参后sql:\n").append(sql);
+						result.append("\n/*|     sql with simulated params:\n").append(sql);
 					} else {
-						result.append("\n/*|     模拟入参后sql:").append(sql);
+						result.append("\n/*|     sql with simulated params:").append(sql);
 					}
-					result.append("\n/*|     sql参数: ");
+					result.append("\n/*|     sql params: ");
 					if (args != null && args.length > 0) {
 						StringBuilder paramStr = new StringBuilder();
 						for (int i = 0; i < args.length; i++) {
@@ -288,15 +288,15 @@ public class SqlExecuteStat {
 						}
 						result.append(paramStr);
 					} else {
-						result.append("无参数");
+						result.append("no params");
 					}
 				}
 			} else {
-				result.append("\n/*|---- 过程: " + step + "," + (null == topic ? "" : topic)
+				result.append("\n/*|---- Step: " + step + "," + (null == topic ? "" : topic)
 						+ (null == content ? "" : ":" + StringUtil.fillArgs(content, args)));
 			}
 		}
-		result.append("\n/*|----------------------完成执行报告输出 --------------------------------------------------*/");
+		result.append("\n/*|----------------------END EXECUTION REPORT --------------------------------------------------*/");
 		result.append("\n");
 		if (sqlTrace.isError()) {
 			logger.error(result.toString());
@@ -444,7 +444,7 @@ public class SqlExecuteStat {
 	public static String getFirstTrace() {
 		StackTraceElement[] stackTraceElements = Thread.currentThread().getStackTrace();
 		if (stackTraceElements == null || stackTraceElements.length == 0) {
-			return "未知类.未知方法[代码第:null行]";
+			return "unknown class.unknown method[line:null]";
 		}
 		StackTraceElement traceElement = null;
 		String className = null;
@@ -477,8 +477,8 @@ public class SqlExecuteStat {
 				}
 			}
 		}
-		return traceElement.getClassName() + "." + traceElement.getMethodName() + "[代码第:" + traceElement.getLineNumber()
-				+ " 行]";
+		return traceElement.getClassName() + "." + traceElement.getMethodName() + "[line:" + traceElement.getLineNumber()
+				+ "]";
 	}
 
 	/**

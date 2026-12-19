@@ -1928,8 +1928,8 @@ public class DialectFactory {
 					(conn, profile) -> {
 						Dialect dialect = getDialectSqlWrapper(profile.getDbType());
 						if (checkSaveOrUpdateSupport && !dialect.supportsSaveOrUpdate()) {
-							throw new UnsupportedOperationException("当前数据库方言[" + profile.getDialect()
-									+ "]不支持 saveOrUpdate(UPSERT);主键为空时不会回退为 save,请改用 save 或显式 SQL!");
+							throw new UnsupportedOperationException("current database dialect [" + profile.getDialect()
+									+ "] does not support saveOrUpdate(UPSERT); an empty primary key will not fall back to save; please use save or explicit SQL instead!");
 						}
 						if (dialect.rejectEmptyPKOnSave() && DialectUtils.isEmptyPK(sqlToyContext, entity)) {
 							// 进入本方法前主键策略产号已完成,主键仍为空说明不会再有任何机制为其赋值
@@ -1957,13 +1957,14 @@ public class DialectFactory {
 	private static String rejectEmptyPKMessage(SqlToyContext sqlToyContext, Serializable entity,
 			DBProfile profile) {
 		PKStrategy pkStrategy = sqlToyContext.getEntityMeta(entity.getClass()).getIdStrategy();
-		StringBuilder message = new StringBuilder("当前数据库方言[").append(profile.getDialect()).append("]");
+		StringBuilder message = new StringBuilder("current database dialect [").append(profile.getDialect()).append("]");
 		if (PKStrategy.IDENTITY.equals(pkStrategy) || PKStrategy.SEQUENCE.equals(pkStrategy)) {
-			message.append("不支持 ").append(pkStrategy.getValue()).append(" 主键策略(无自增列与序列,驱动亦不支持取回自增主键)");
+			message.append(" does not support the ").append(pkStrategy.getValue())
+					.append(" primary key strategy (no auto-increment column or sequence, and the driver cannot fetch generated keys)");
 		} else {
-			message.append("不校验主键约束,主键为空且未通过主键策略赋值");
+			message.append("does not enforce primary key constraints; the primary key is empty and was not assigned by any primary key strategy");
 		}
-		return message.append(",不会执行 save(避免写入空主键记录);请对主键赋值或配置主键生成器(generator)!").toString();
+		return message.append("; save is not executed (to avoid writing rows with an empty primary key); please assign the primary key or configure a primary key generator!").toString();
 	}
 
 	/**

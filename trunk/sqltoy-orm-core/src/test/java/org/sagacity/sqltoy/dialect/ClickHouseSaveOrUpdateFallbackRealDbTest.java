@@ -229,7 +229,7 @@ public class ClickHouseSaveOrUpdateFallbackRealDbTest {
 		ChProbe probe = new ChProbe();
 		probe.setName("reject-empty-pk-assign");
 		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.saveOrUpdate(probe));
-		assertTrue(ex.getMessage().contains("主键为空且未通过主键策略赋值"), ex.getMessage());
+		assertTrue(ex.getMessage().contains("was not assigned by any primary key strategy"), ex.getMessage());
 		assertEquals(0L, countNullId(TABLE), "拒绝后不应写入空主键记录");
 	}
 
@@ -242,7 +242,7 @@ public class ClickHouseSaveOrUpdateFallbackRealDbTest {
 		ChProbe probe = new ChProbe();
 		probe.setName("reject-explicit-save");
 		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.save(probe));
-		assertTrue(ex.getMessage().contains("不会执行 save"), ex.getMessage());
+		assertTrue(ex.getMessage().contains("save is not executed"), ex.getMessage());
 		assertEquals(0L, countNullId(TABLE), "拒绝后不应写入空主键记录");
 	}
 
@@ -255,7 +255,7 @@ public class ClickHouseSaveOrUpdateFallbackRealDbTest {
 		ChIdentityProbe probe = new ChIdentityProbe();
 		probe.setName("reject-empty-pk-identity");
 		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.saveOrUpdate(probe));
-		assertTrue(ex.getMessage().contains("不支持 identity 主键策略"), ex.getMessage());
+		assertTrue(ex.getMessage().contains("does not support the identity primary key strategy"), ex.getMessage());
 		assertNull(probe.getId(), "identity 在 ClickHouse 上不会取得主键");
 		assertEquals(0L, rowCount(IDENTITY_TABLE), "拒绝后不应写入数据");
 	}

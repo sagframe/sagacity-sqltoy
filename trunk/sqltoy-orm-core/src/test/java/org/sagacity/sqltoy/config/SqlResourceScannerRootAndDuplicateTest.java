@@ -92,7 +92,7 @@ public class SqlResourceScannerRootAndDuplicateTest {
 			breakLoader.setSqlResourcesDir("classpath*:demo");
 			Exception error = assertThrows(Exception.class,
 					() -> breakLoader.initialize(false, 0, null, true));
-			assertTrue(error.getMessage().contains("重复的sqlId"), "默认重复sqlId应报错:" + error.getMessage());
+			assertTrue(error.getMessage().contains("duplicate sqlIds"), "默认重复sqlId应报错:" + error.getMessage());
 
 			SqlScriptLoader allowLoader = new SqlScriptLoader();
 			allowLoader.setSqlResourcesDir("classpath*:demo");

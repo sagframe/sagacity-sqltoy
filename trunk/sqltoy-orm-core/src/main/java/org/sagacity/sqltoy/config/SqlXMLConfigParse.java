@@ -184,7 +184,7 @@ public class SqlXMLConfigParse {
 					if (isDebug) {
 						logger.debug("sql file:{} was modified, start reparsing!", fileName);
 					} else {
-						out.println("sql文件:" + fileName + " 已经被修改,进行重新解析!");
+						out.println("sql file:" + fileName + " was modified, start reparsing!");
 					}
 					parseSingleFile(sqlFile, filesLastModifyMap, cache, encoding, dialect, true, -1);
 				}
@@ -255,7 +255,7 @@ public class SqlXMLConfigParse {
 								// 重复id校验需同时看缓存与本次已解析结果(同文件内的重复id同样提示覆盖)
 								if (cache.containsKey(sqlToyConfig.getId())
 										|| parsedConfigs.containsKey(sqlToyConfig.getId())) {
-									repeatSql.add(StringUtil.fillArgs("sql文件:{} 中发现重复的SQL语句id={} 已经被覆盖!", sqlFile,
+									repeatSql.add(StringUtil.fillArgs("sql file:{} contains a duplicate SQL id={} which has been overridden!", sqlFile,
 											sqlToyConfig.getId()));
 									// 移除分页优化缓存
 									if (isReload) {
@@ -423,7 +423,7 @@ public class SqlXMLConfigParse {
 			String specDialect = sqlElt.getAttribute("dialect").trim().toLowerCase(Locale.ROOT);
 			if (StringUtil.isNotBlank(specDialect)) {
 				if (DataSourceUtils.getDBType(specDialect) == DataSourceUtils.DBType.UNDEFINE) {
-					logger.warn("sql id={} 的dialect属性[{}]未在sqltoy方言清单中,按全局方言[{}]解析!", id, specDialect, realDialect);
+					logger.warn("sql id={} dialect attribute [{}] is not in the sqltoy dialect list; parsing with the global dialect [{}]!", id, specDialect, realDialect);
 				} else {
 					realDialect = specDialect;
 				}

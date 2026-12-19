@@ -3417,7 +3417,7 @@ public class SqlUtil {
 		// 明确拒绝而非暴露驱动原文
 		if (dbType == DBType.IOTDB) {
 			throw new UnsupportedOperationException(
-					"IoTDB 表模型没有自增/序列主键与生成键回填(INSERT 不自动生成 time 与 TAG 列),insertReturnPrimaryKey 不适用;请用 ASSIGN 主键策略并通过 save/executeSql 写入!");
+					"IoTDB table model has no auto-increment/sequence primary key or generated-key retrieval (INSERT does not auto-generate time or TAG columns); insertReturnPrimaryKey is not supported; please use the ASSIGN strategy and write via save/executeSql!");
 		}
 		// 对sql进行关键词符号替换
 		String realSql = processWord ? ReservedWordsUtil.convertSql(executeSql, dbType) : executeSql;

@@ -67,7 +67,7 @@ public class MacroIfLogic {
 		// 表达式合法性先于空集合短路校验,避免写错的混用表达式被静默剔除
 		if (evalExpression.indexOf("||") != -1 && evalExpression.indexOf("&&") != -1) {
 			throw new IllegalArgumentException(
-					"sqltoy: @if 表达式不支持同时使用 && 与 ||,请拆分或改写表达式: " + evalExpression);
+					"sqltoy: @if expression cannot mix && with ||, please split or rewrite the expression: " + evalExpression);
 		}
 		Object value;
 		for (int i = 0; i < logicParamCnt; i++) {
@@ -234,7 +234,7 @@ public class MacroIfLogic {
 			return "false";
 		} catch (Exception e) {
 			// 表达式或参数不可求值(如日期/数字比较遇到脏值):响亮报错,不静默产出可能错误的 SQL
-			throw new IllegalArgumentException("sqltoy: @if 表达式求值失败,请检查表达式与参数: " + evalExpression, e);
+			throw new IllegalArgumentException("sqltoy: @if expression evaluation failed, please check the expression and params: " + evalExpression, e);
 		}
 	}
 

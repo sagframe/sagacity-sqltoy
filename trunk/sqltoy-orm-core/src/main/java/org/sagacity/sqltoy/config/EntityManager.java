@@ -673,7 +673,7 @@ public class EntityManager {
 			}
 			for (String marked : markedFields) {
 				if (!partitionColumns.contains(marked)) {
-					logger.warn("实体类{}: 字段{}标记了@PartitionKey但不在@Partition的columns中,请检查配置一致性!", entityClass.getName(),
+					logger.warn("entity {}: field {} is annotated with @PartitionKey but missing from @Partition columns; please check configuration consistency!", entityClass.getName(),
 							marked);
 				}
 			}

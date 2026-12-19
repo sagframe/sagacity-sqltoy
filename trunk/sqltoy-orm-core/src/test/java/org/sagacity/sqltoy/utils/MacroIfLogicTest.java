@@ -235,7 +235,7 @@ public class MacroIfLogicTest {
 		params.add(3);
 		IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
 				() -> MacroIfLogic.evalLogic(sql, params, 0, params.size(), 1));
-		assertTrue(e.getMessage().contains("不支持同时使用"), "异常须指明混用原因: " + e.getMessage());
+		assertTrue(e.getMessage().contains("cannot mix"), "异常须指明混用原因: " + e.getMessage());
 	}
 
 	@Test
@@ -262,7 +262,7 @@ public class MacroIfLogicTest {
 		params.add("not-a-date");
 		IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
 				() -> MacroIfLogic.evalLogic(":bizDate>:other+1s", params, 0, params.size(), 1));
-		assertTrue(e.getMessage().contains("求值失败"), "异常须说明求值失败: " + e.getMessage());
+		assertTrue(e.getMessage().contains("evaluation failed"), "异常须说明求值失败: " + e.getMessage());
 		assertTrue(e.getMessage().contains("bizDate") || e.getMessage().contains("other"),
 				"异常须带表达式线索: " + e.getMessage());
 	}

@@ -95,7 +95,7 @@ public class IoTDBDialect extends DefaultDialect {
 	 */
 	private LockMode ignoreLock(LockMode lockMode, String operate) {
 		if (lockMode != null) {
-			logger.warn("IoTDB 不支持行级锁,{} 忽略 LockMode={}(表模型无 SELECT ... FOR UPDATE)", operate, lockMode);
+			logger.warn("IoTDB does not support row locks; {} ignores LockMode={} (table model has no SELECT ... FOR UPDATE)", operate, lockMode);
 		}
 		return null;
 	}
@@ -175,12 +175,12 @@ public class IoTDBDialect extends DefaultDialect {
 			String columnName = (column == null || StringUtil.isBlank(column.name())) ? id : column.name();
 			// 表模型时间列固定为 time,其余主键列即 TAG 列
 			if (!TIME_COLUMN.equalsIgnoreCase(columnName)) {
-				throw new UnsupportedOperationException("IoTDB 表模型主键 TAG 列[" + columnName
-						+ "]为空,无法定位设备,不会执行 save(数据库不拦截,会写出 TAG 为 null 的记录);请先对 TAG 列赋值!");
+				throw new UnsupportedOperationException("IoTDB table model primary key TAG column [" + columnName
+						+ "] is empty; the device cannot be located and save is not executed (the database does not reject it and would write a row with a null TAG); please assign the TAG column first!");
 			}
 			Object value = DialectUtils.currentTimeForFieldType(field == null ? null : field.getType());
 			if (value == null) {
-				logger.warn("IoTDB 时间列[{}]不是 Date/Timestamp/LocalDateTime 时间类型,为空时不自动填充,请显式赋值!",
+				logger.warn("IoTDB time column [{}] is not a Date/Timestamp/LocalDateTime type; an empty value is not auto-filled, please assign it explicitly!",
 						columnName);
 				continue;
 			}
@@ -202,14 +202,14 @@ public class IoTDBDialect extends DefaultDialect {
 	public boolean isUnique(SqlToyContext sqlToyContext, Serializable entity, String[] paramsNamed, Connection conn,
 			DBProfile profile, String tableName, final Integer queryTimeout) {
 		throw new UnsupportedOperationException(
-				"IoTDB 表模型没有唯一约束/唯一键语义(TAG 决定设备、相同 TAG+时间戳重复 INSERT 为覆盖写),isUnique 不适用;请通过查询判断重复!");
+				"IoTDB table model has no unique-constraint semantics (the TAG combination identifies a device, duplicate TAG+time INSERT overwrites); isUnique is not supported; please check duplicates via query!");
 	}
 
 	@Override
 	public QueryResult getRandomResult(SqlToyContext sqlToyContext, SqlToyConfig sqlToyConfig,
 			QueryExecutor queryExecutor, DecryptHandler decryptHandler, Long totalCount, Long randomCount,
 			Connection conn, DBProfile profile, int fetchSize, int maxRows) throws Exception {
-		throw new UnsupportedOperationException("IoTDB 不支持 order by rand() 随机取数,getRandomResult 不适用;请改用带 ORDER BY 的 LIMIT 查询!");
+		throw new UnsupportedOperationException("IoTDB does not support order by rand(); getRandomResult is not supported; please use a LIMIT query with ORDER BY!");
 	}
 
 	@Override
@@ -217,7 +217,7 @@ public class IoTDBDialect extends DefaultDialect {
 			Class[] forceCascadeClass, HashMap<Class, String[]> subTableForceUpdateProps, Connection conn,
 			DBProfile profile, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"IoTDB 表模型仅支持 UPDATE ATTRIBUTE 列(WHERE 仅 TAG/ATTRIBUTE),无法映射通用实体更新;请用 executeSql/XML 手写 UPDATE 或按相同 TAG+时间戳重新 INSERT!");
+				"IoTDB table model only supports UPDATE on ATTRIBUTE columns (WHERE restricted to TAG/ATTRIBUTE); generic entity update cannot be mapped; please hand-write UPDATE via executeSql/XML or re-INSERT with the same TAG+time!");
 	}
 
 	@Override
@@ -225,7 +225,7 @@ public class IoTDBDialect extends DefaultDialect {
 			String[] forceUpdateFields, ReflectPropsHandler reflectPropsHandler, Connection conn, DBProfile profile,
 			Boolean autoCommit, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"IoTDB 表模型仅支持 UPDATE ATTRIBUTE 列(WHERE 仅 TAG/ATTRIBUTE),无法映射通用批量更新;请用 executeSql/XML 手写 UPDATE 或按相同 TAG+时间戳重新 INSERT!");
+				"IoTDB table model only supports UPDATE on ATTRIBUTE columns (WHERE restricted to TAG/ATTRIBUTE); generic batch update cannot be mapped; please hand-write UPDATE via executeSql/XML or re-INSERT with the same TAG+time!");
 	}
 
 	@Override
@@ -233,15 +233,15 @@ public class IoTDBDialect extends DefaultDialect {
 			UpdateRowHandler updateRowHandler, int lockWaitTimeout, String[] uniqueProps, Connection conn,
 			DBProfile profile, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"IoTDB 无行级锁且仅支持 ATTRIBUTE 更新,updateSaveFetch/updateFetch 不适用;请用 SQL 手写编辑流程!");
+				"IoTDB has no row locks and only supports ATTRIBUTE updates; updateSaveFetch/updateFetch is not supported; please hand-write the edit flow in SQL!");
 	}
 
 	@Override
 	public Serializable updateSaveFetch(SqlToyContext sqlToyContext, Serializable entity,
 			UpdateRowCallback updateRowCallback, int lockWaitTimeout, String[] uniqueProps, Connection conn,
 			DBProfile profile, String tableName, boolean insertIfAbsent) throws Exception {
-		throw new UnsupportedOperationException("IoTDB 无行级锁且仅支持 ATTRIBUTE 更新,"
-				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch") + " 不适用;请用 SQL 手写编辑流程!");
+		throw new UnsupportedOperationException("IoTDB has no row locks and only supports ATTRIBUTE updates,"
+				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch") + " is not supported; please hand-write the edit flow in SQL!");
 	}
 
 	// update 2026-12-19 不覆写 supportsSaveOrUpdate()(默认支持):表模型虽无 UPSERT,但主键为空时 saveOrUpdate
@@ -251,7 +251,7 @@ public class IoTDBDialect extends DefaultDialect {
 	public Long saveOrUpdate(SqlToyContext sqlToyContext, Serializable entity, String[] forceUpdateFields,
 			Connection conn, DBProfile profile, Boolean autoCommit, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"IoTDB 表模型无 UPSERT/MERGE 语义(相同 TAG+时间戳重复 INSERT 即覆盖写),saveOrUpdate 不适用;请用 save 或手写 SQL!");
+				"IoTDB table model has no UPSERT/MERGE semantics (duplicate TAG+time INSERT overwrites); saveOrUpdate is not supported; please use save or hand-written SQL!");
 	}
 
 	@Override
@@ -259,7 +259,7 @@ public class IoTDBDialect extends DefaultDialect {
 			ReflectPropsHandler reflectPropsHandler, String[] forceUpdateFields, Connection conn, DBProfile profile,
 			Boolean autoCommit, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"IoTDB 表模型无 UPSERT/MERGE 语义(相同 TAG+时间戳重复 INSERT 即覆盖写),saveOrUpdateAll 不适用;请用 saveAll 或手写 SQL!");
+				"IoTDB table model has no UPSERT/MERGE semantics (duplicate TAG+time INSERT overwrites); saveOrUpdateAll is not supported; please use saveAll or hand-written SQL!");
 	}
 
 	@Override
@@ -267,34 +267,34 @@ public class IoTDBDialect extends DefaultDialect {
 			ReflectPropsHandler reflectPropsHandler, Connection conn, DBProfile profile, Boolean autoCommit,
 			String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"IoTDB 表模型无 INSERT IGNORE/ON CONFLICT 语义(相同 TAG+时间戳重复 INSERT 即覆盖写),saveAllIgnoreExist 不适用!");
+				"IoTDB table model has no INSERT IGNORE/ON CONFLICT semantics (duplicate TAG+time INSERT overwrites); saveAllIgnoreExist is not supported!");
 	}
 
 	@Override
 	public Long delete(SqlToyContext sqlToyContext, Serializable entity, Connection conn, DBProfile profile,
 			String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"为避免通用主键删除只带 time 条件而跨设备误删,IoTDB 表模型不启用按主键 delete;请用显式 WHERE 的 DELETE SQL!");
+				"to avoid cross-device deletes when the generic key-based delete only carries a time condition, key-based delete is disabled on the IoTDB table model; please use DELETE SQL with an explicit WHERE!");
 	}
 
 	@Override
 	public Long deleteAll(SqlToyContext sqlToyContext, List<?> entities, int batchSize, Connection conn,
 			DBProfile profile, Boolean autoCommit, String tableName) throws Exception {
 		throw new UnsupportedOperationException(
-				"为避免通用主键删除只带 time 条件而跨设备误删,IoTDB 表模型不启用按主键 deleteAll;请用显式 WHERE 的 DELETE SQL!");
+				"to avoid cross-device deletes when the generic key-based delete only carries a time condition, key-based deleteAll is disabled on the IoTDB table model; please use DELETE SQL with an explicit WHERE!");
 	}
 
 	@Override
 	public QueryResult updateFetch(SqlToyContext sqlToyContext, SqlToyConfig sqlToyConfig, String sql,
 			Object[] paramValues, UpdateRowHandler updateRowHandler, Connection conn, DBProfile profile,
 			LockMode lockMode, int lockWaitTimeout, int fetchSize, int maxRows) throws Exception {
-		throw new UnsupportedOperationException("IoTDB 无行级锁且 UPDATE 仅支持 ATTRIBUTE 列,updateFetch 不适用!");
+		throw new UnsupportedOperationException("IoTDB has no row locks and UPDATE only supports ATTRIBUTE columns; updateFetch is not supported!");
 	}
 
 	@Override
 	public StoreResult executeStore(SqlToyContext sqlToyContext, SqlToyConfig sqlToyConfig, String sql,
 			Object[] inParamsValue, Integer[] outParamsType, final boolean moreResult, Connection conn,
 			DBProfile profile, int fetchSize, final Integer timeout) throws Exception {
-		throw new UnsupportedOperationException("IoTDB 无存储过程,executeStore 不适用!");
+		throw new UnsupportedOperationException("IoTDB has no stored procedures; executeStore is not supported!");
 	}
 }

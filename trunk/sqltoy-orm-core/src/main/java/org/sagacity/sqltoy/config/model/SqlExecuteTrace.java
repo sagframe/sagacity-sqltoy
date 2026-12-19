@@ -194,7 +194,7 @@ public class SqlExecuteTrace implements Serializable {
 	 */
 	public void setError(String errorMsg) {
 		this.error = true;
-		lazyLogs().add(new SqlExecuteLog(1, "错误信息", errorMsg, null));
+		lazyLogs().add(new SqlExecuteLog(1, "error message", errorMsg, null));
 	}
 
 	/**

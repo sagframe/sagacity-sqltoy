@@ -2534,7 +2534,7 @@ public class DialectUtils {
 		final boolean isIoTDB = (dbType != null && dbType.intValue() == DBType.IOTDB);
 		if (isIoTDB && (isIdentity || isSequence) && !isAssignPK) {
 			throw new UnsupportedOperationException(
-					"IoTDB 表模型没有自增/序列主键(INSERT 不自动生成 time 与 TAG 列),主键须用 ASSIGN 策略由业务赋值;当前实体主键策略为 "
+					"IoTDB table model has no auto-increment/sequence primary key (INSERT does not auto-generate time or TAG columns); the primary key must use the ASSIGN strategy with application-assigned values; current entity primary key strategy is "
 							+ pkStrategy);
 		}
 		PreparedStatement pst = null;
@@ -2680,7 +2680,7 @@ public class DialectUtils {
 		// saveAll 不像 save 那样按主键赋值降级为 ASSIGN,统一明确拒绝
 		if (dbType != null && dbType.intValue() == DBType.IOTDB && (isIdentity || isSequence)) {
 			throw new UnsupportedOperationException(
-					"IoTDB 表模型没有自增/序列主键(INSERT 不自动生成 time 与 TAG 列),saveAll 不支持 identity/sequence 主键策略;请用 ASSIGN 主键策略并由业务赋值!");
+					"IoTDB table model has no auto-increment/sequence primary key (INSERT does not auto-generate time or TAG columns); saveAll does not support identity/sequence primary key strategies; please use the ASSIGN strategy with application-assigned values!");
 		}
 		String[] reflectColumns;
 		if ((isIdentity && !isAssignPK) || (isSequence && !isAssignPK)) {
