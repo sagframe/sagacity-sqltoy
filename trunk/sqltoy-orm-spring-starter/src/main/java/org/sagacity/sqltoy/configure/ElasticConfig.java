@@ -12,52 +12,52 @@ public class ElasticConfig implements Serializable {
 	private static final long serialVersionUID = -5753295867761297803L;
 
 	/**
-	 * 连接赋予的id
+	 * id assigned to the connection
 	 */
 	private String id;
 
 	/**
-	 * 连接url地址
+	 * connection url
 	 */
 	private String url;
 
 	/**
-	 * 用户名
+	 * username
 	 */
 	private String username;
 
 	/**
-	 * 密码
+	 * password
 	 */
 	private String password;
 
 	/**
-	 * 相对路径
+	 * relative path
 	 */
 	private String sqlPath;
 
 	/**
-	 * 是否禁止抢占式身份认证
+	 * disable preemptive authentication
 	 */
 	private boolean authCaching = true;
 
 	/**
-	 * 证书类型
+	 * certificate type
 	 */
 	private String keyStoreType;
 
 	/**
-	 * 证书文件
+	 * certificate file
 	 */
 	private String keyStore;
 
 	/**
-	 * 证书秘钥
+	 * certificate secret
 	 */
 	private String keyStorePass;
 
 	/**
-	 * 证书是否自签名
+	 * whether the certificate is self-signed
 	 */
 	private boolean keyStoreSelfSign = true;
 
@@ -68,7 +68,7 @@ public class ElasticConfig implements Serializable {
 	private Integer socketTimeout;
 
 	/**
-	 * 字符集,默认UTF-8
+	 * charset, default UTF-8
 	 */
 	private String charset;
 

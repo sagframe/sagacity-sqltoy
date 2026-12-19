@@ -13,12 +13,12 @@ public class Elastic implements Serializable {
 	private static final long serialVersionUID = -7130685535362259100L;
 
 	/**
-	 * 使用时默认使用的es集群点
+	 * default Elasticsearch cluster id used
 	 */
 	private String defaultId;
 
 	/**
-	 * 多个es集群配置
+	 * multiple Elasticsearch cluster configurations
 	 */
 	private List<ElasticConfig> endpoints;
 

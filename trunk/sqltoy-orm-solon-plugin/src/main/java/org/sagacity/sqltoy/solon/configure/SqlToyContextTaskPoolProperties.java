@@ -13,46 +13,51 @@ import org.sagacity.sqltoy.SqlToyConstants;
  */
 public class SqlToyContextTaskPoolProperties {
 	/**
-	 * 指定线程池名称，该属性指定后则以指定的线程池作为默认线程池;
-	 * 未配置/空时按参数构建默认线程池,显式none时不建池、回落core的commonPool(与spring starter语义一致)
+	 * name of an existing thread pool to use as the default pool when set;
+	 * when unset/empty a default pool is built from these parameters, an
+	 * explicit "none" builds no pool and falls back to the JDK commonPool
+	 * (same semantics as the spring starter)
 	 */
 	private String targetPoolName;
 
 	/**
-	 * 线程前缀
+	 * thread name prefix
 	 */
 	private String threadNamePrefix = "sqltoyThreadPool";
 
 	/**
-	 * 线程池维护线程的最少数量,核心线程数
+	 * core number of threads maintained by the pool
 	 */
 	private Integer corePoolSize = Runtime.getRuntime().availableProcessors() / 2 + 1;
 
 	/**
-	 * 线程池维护线程的最大数量
+	 * max number of threads maintained by the pool
 	 */
 	private Integer maxPoolSize = Runtime.getRuntime().availableProcessors() * 3;
 
 	/**
-	 * 线程池所使用的缓冲队列
+	 * buffer queue capacity of the pool
 	 */
 	private Integer queueCapacity = 200;
 
 	/**
-	 * 线程池维护线程所允许的空闲时间
+	 * idle time allowed for pool threads
 	 */
 	private Integer keepAliveSeconds = 60;
 	/**
-	 * 决定使用ThreadPool的shutdown()还是shutdownNow()方法来关闭，默认true(不中断执行中任务)
+	 * whether shutdown() (true, tasks in flight are not interrupted) or
+	 * shutdownNow() is used to close the pool, default true
 	 */
 	private Boolean waitForTasksToCompleteOnShutdown = Boolean.TRUE;
 	/**
-	 * 关闭时等待任务结束的秒数,默认 30;<=0 表示不等待;超时或被中断后强制 shutdownNow。
-	 * 与 Spring 侧有意不同:Spring 的 ThreadPoolTaskExecutor 超时仅告警、不中断剩余任务
+	 * seconds to await task termination on shutdown, default 30; <=0 means no
+	 * waiting; forces shutdownNow after timeout/interruption. Deliberately
+	 * different from Spring: Spring's ThreadPoolTaskExecutor only warns on
+	 * timeout and leaves remaining tasks running
 	 */
 	private Integer awaitTerminationSeconds = SqlToyConstants.DEFAULT_AWAIT_TERMINATION_SECONDS;
 	/**
-	 * 拒绝策略
+	 * rejection policy
 	 */
 	private RejectedExecutionHandler rejectedExecutionHandler = new ThreadPoolExecutor.CallerRunsPolicy();
 

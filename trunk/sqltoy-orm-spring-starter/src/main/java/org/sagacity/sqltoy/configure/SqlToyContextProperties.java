@@ -36,97 +36,101 @@ public class SqlToyContextProperties implements Serializable {
 	public static final String NATIVE_TRANSLATE_RESOURCES_RESOURCE = "META-INF/sqltoy/native-translate-resources";
 
 	/**
-	 * 指定sql.xml 文件路径,多个路径用逗号分隔
+	 * sql.xml file locations, separated by commas
 	 */
 	private String sqlResourcesDir;
 
 	/**
-	 * 缓存翻译的配置文件
+	 * translate cache configuration file
 	 */
 	private String translateConfig;
 
 	/**
-	 * 针对不同数据库函数进行转换,非必须属性,close 表示关闭 (update
-	 * 2026-9-5:Object类型无法绑定yml数组/列表写法,会静默为null导致配置失效,改为List;
-	 * yml的数组写法与逗号分隔字符串写法均自动转换,兼容原逗号串配置形式)
+	 * database function conversion profiles; optional, use close to disable (bound
+	 * as a List since 2026-9-5: yml list syntax and comma-separated strings are
+	 * both accepted, compatible with the legacy comma-string form)
 	 */
 	private List<String> functionConverts;
 
 	/**
-	 * 数据库方言，一般无需设置
+	 * database dialect; normally no need to set
 	 */
 	private String dialect;
 
 	/**
-	 * Sqltoy实体Entity包路径,非必须属性
+	 * packages containing sqltoy @Entity classes; optional
 	 */
 	private String[] packagesToScan;
 
 	/**
-	 * 额外注解class类，已经没有必要
+	 * extra annotated classes; no longer necessary
 	 */
 	private String[] annotatedClasses;
 
 	/**
-	 * GraalVM native 构建期人工指定需要注册反射的类全名(如 resultType DTO/VO、SQL按名引用的类);
-	 * 与 packagesToScan 的区别:packagesToScan 只扫描 @Entity,本属性按类名逐个注册,更灵活
+	 * fully-qualified classes to register for reflection at GraalVM native build
+	 * time (e.g. resultType DTO/VOs, classes referenced by name in SQL); unlike
+	 * packagesToScan which only scans @Entity, this registers classes one by one
 	 */
 	private String[] nativeReflectionClasses;
 
 	/**
-	 * GraalVM native 构建期需要批量注册反射的包路径(VO/DTO 较多时使用);包下全部类注册
+	 * packages to bulk-register for reflection at GraalVM native build time
+	 * (useful when there are many VO/DTOs); all classes in the packages are registered
 	 */
 	private String[] nativeReflectionPackages;
 
 	/**
-	 * GraalVM native 构建期为其预生成 EntityResultSetProxy 子类的实体类全名列表;
-	 * 仅使用 updateSaveFetch(entity, EntityUpdateCallback, ...) 的实体需要配置,
-	 * 构建期生成 &lt;实体&gt;$$SqltoyEntityProxy 并打入镜像,运行期直接加载
+	 * entities for which EntityResultSetProxy subclasses are pre-generated at
+	 * GraalVM native build time; only entities used with
+	 * updateSaveFetch(entity, EntityUpdateCallback, ...) need this; the proxy
+	 * class is generated and baked into the image at build time, loaded directly at runtime
 	 */
 	private String[] nativeEntityProxies;
 
 	/**
-	 * 具体的sql.xml 文件资源
+	 * explicit .sql.xml file resources
 	 */
 	private String[] sqlResources;
 
 	/**
-	 * 需要重复执行查询的数据库
+	 * data sources that need query redo for cross-database adaptation
 	 */
 	private String[] redoDataSources;
 
 	/**
-	 * es的配置
+	 * Elasticsearch configuration
 	 */
 	private Elastic elastic;
 
 	/**
-	 * 是否开启debug模式(默认为false)
+	 * enable debug mode (default false)
 	 */
 	private Boolean debug;
 
 	/**
-	 * 批量操作，每批次数量,默认200
+	 * batch size for batch operations, default 200
 	 */
 	private Integer batchSize;
 
 	/**
-	 * 默认查询数据库端提取记录量,一般无需设置
+	 * default JDBC fetch size; normally no need to set
 	 */
 	private int fetchSize = -1;
 
 	/**
-	 * 自动根据POJO创建或更新表
+	 * automatically create or update tables from POJOs
 	 */
 	private Boolean autoDDL = false;
 
 	/**
-	 * 忽略实体上配置的schema(含tableName形如"schema.table"的隐含schema),切库部署时统一依赖连接默认schema
+	 * ignore schemas configured on entities (including implicit schema in a
+	 * tableName like "schema.table") and rely on the connection's default schema
 	 */
 	private Boolean ignoreEntitySchema = false;
 
 	/**
-	 * 翻译缓存拉取失败策略:fail-fast(默认)/warn
+	 * translate cache fetch failure policy: fail-fast (default) / warn
 	 */
 	private String translateFetchFailPolicy;
 
@@ -134,194 +138,200 @@ public class SqlToyContextProperties implements Serializable {
 	private String ddlLowerOrUpper;
 
 	/**
-	 * 分页最大单页数据量(默认是5万)
+	 * max rows per page for pagination (default 50000)
 	 */
 	private Integer pageFetchSizeLimit;
 
 	/**
-	 * 超时打印sql(毫秒,默认8秒)
+	 * print sql to the log when execution exceeds this duration (ms, default 8000)
 	 */
 	private Integer printSqlTimeoutMillis;
 
 	/**
-	 * sql文件脚本变更检测间隔时长(秒)
+	 * interval in seconds for sql file change detection
 	 */
 	private Integer scriptCheckIntervalSeconds;
 
 	/**
-	 * 缓存更新、sql脚本更新 延迟多少秒开始检测
+	 * delay in seconds before starting cache/sql script change detection
 	 */
 	private Integer delayCheckSeconds;
 
 	private String encoding;
 
 	/**
-	 * JSON 处理实现类(org.sagacity.sqltoy.plugins.json.JsonProvider 的实现), 不配置则按
-	 * classpath 自动探测:fastjson2 -> jackson3 -> jackson2
+	 * JSON provider implementation class (org.sagacity.sqltoy.plugins.json.JsonProvider);
+	 * if unset, auto-detected from the classpath: fastjson2 -> jackson3 -> jackson2
 	 */
 	private String jsonProvider;
 
 	/**
-	 * 统一字段处理器
+	 * unify-fields handler implementation
 	 */
 	private String unifyFieldsHandler;
 
 	/**
-	 * 数据库方言参数配置
+	 * database dialect parameter configuration
 	 */
 	private Map<String, String> dialectConfig;
 
 	/**
-	 * 不同数据库方言的映射(OSCAR-->oracle)
+	 * database dialect mapping (e.g. OSCAR-->oracle)
 	 */
 	private Map<String, String> dialectMap;
 
 	/**
-	 * sqltoy默认数据库
+	 * default data source of sqltoy
 	 */
 	private String defaultDataSource;
 
 	/**
-	 * 数据库保留字,用逗号分隔
+	 * database reserved words, comma separated
 	 */
 	private String reservedWords;
 
 	/**
-	 * 缓存管理器
+	 * translate cache manager implementation
 	 */
 	private String translateCacheManager;
 
 	/**
-	 * 字段类型转换器
+	 * field type handler implementation
 	 */
 	private String typeHandler;
 
 	/**
-	 * 自定义数据源选择器
+	 * custom data source selector implementation
 	 */
 	private String dataSourceSelector;
 
 	/**
-	 * 缓存类型，默认ehcache，可选caffeine
+	 * cache type: ehcache (default) or caffeine
 	 */
 	private String cacheType = "ehcache";
 
 	/**
-	 * 当发现有重复sqlId时是否抛出异常，终止程序执行
+	 * throw an exception and abort startup when duplicate sqlIds are found
 	 */
 	private boolean breakWhenSqlRepeat = true;
 
 	/**
-	 * map类型的resultType标题转驼峰模式(默认为true)
+	 * convert Map resultType column labels to camelCase (default true)
 	 */
 	private Boolean humpMapResultTypeLabel;
 
 	/**
-	 * 连接管理的实现扩展定义
+	 * custom connection factory implementation
 	 */
 	private String connectionFactory;
 
 	/**
-	 * 安全私钥
+	 * security private key (RSA)
 	 */
 	private String securePrivateKey;
 
 	/**
-	 * 安全公钥
+	 * security public key (RSA)
 	 */
 	private String securePublicKey;
 
 	/**
-	 * 字段安全加密处理器定义(开发者可以自行扩展，sqltoy默认提供了RSA的实现)
-	 * 接口:org.sagacity.sqltoy.plugins.secure.FieldsSecureProvider
+	 * field encryption/decryption provider (sqltoy provides an RSA implementation
+	 * by default); interface: org.sagacity.sqltoy.plugins.secure.FieldsSecureProvider
 	 */
 	private String fieldsSecureProvider;
 
 	/**
-	 * 字段展示安全脱敏处理器(sqltoy默认提供了实现，此处提供不满足的情况下的自行扩展)
-	 * 接口:org.sagacity.sqltoy.plugins.secure.DesensitizeProvider
+	 * field desensitization (masking) provider for display; sqltoy provides a
+	 * default implementation, configure your own when it does not fit;
+	 * interface: org.sagacity.sqltoy.plugins.secure.DesensitizeProvider
 	 */
 	private String desensitizeProvider;
 
 	/**
-	 * add 2022-4-26 自定义filter处理器(预留备用)
+	 * custom filter handler (reserved)
 	 */
 	private String customFilterHandler;
 
 	/**
-	 * sql执行超时处理器
+	 * handler invoked when sql execution times out
 	 */
 	private String overTimeSqlHandler;
 
 	/**
-	 * 获取MetaData的列标题处理策略：default:不做处理;upper:转大写;lower
+	 * column label strategy from metadata: default (unchanged) / upper / lower
 	 */
 	private String columnLabelUpperOrLower = "default";
 
 	/**
-	 * 自定义sql拦截加工处理器
+	 * custom sql interceptors
 	 */
 	private String[] sqlInterceptors;
 
 	/**
-	 * 拆分merge into 为updateAll 和 saveAllIgnoreExist 两步操作(1、seata分布式事务不支持merge)
+	 * split merge-into into updateAll + saveAllIgnoreExist steps (seata
+	 * distributed transactions do not support merge)
 	 */
 	private boolean splitMergeInto = false;
 
 	/**
-	 * 数据修改提示的记录数量阈值，默认2000条
+	 * row count threshold for update tip logs, default 2000
 	 */
 	private int updateTipCount = 2000;
 
 	/**
-	 * executeSql变更操作型sql执行空白参数是否默认转为null
+	 * whether blank parameters in executeSql change statements are converted to
+	 * null by default
 	 */
 	private boolean executeSqlBlankToNull = true;
 
 	/**
-	 * sqlId方言变体查找优先按连接探测的真实方言(如OB按mysql方言配置而真实库为oceanbase),
-	 * 真实方言变体不存在时回退配置方言查找链,真实方言与配置方言一致时行为不变
+	 * prefer the connection-detected real dialect when looking up sqlId dialect
+	 * variants (e.g. configured as mysql but the real database is oceanbase);
+	 * falls back to the configured dialect chain when no real-dialect variant
+	 * exists; no behavior change when both dialects match
 	 */
 	private boolean realDialectFirst = false;
 
 	/**
-	 * 跳转超出数据页范围回到第一页
+	 * jump back to the first page when the requested page is out of range
 	 */
 	private Boolean overPageToFirst;
 
 	/**
-	 * sql格式化输出器(用于debug sql输出)
+	 * sql formatter (for debug sql output)
 	 */
 	private String sqlFormater;
 
 	/**
-	 * debug sql 是否 ANSI 语法高亮(默认关闭)
+	 * ANSI syntax highlighting for debug sql (default off)
 	 */
 	private Boolean sqlHighlight;
 
 	/**
-	 * 未匹配的数据库类型分页是否是limit ? offset ? 模式还是 limit ?,? 模式
+	 * pagination syntax for unmatched databases: true = limit ? offset ?,
+	 * false = limit ?,?
 	 */
 	private boolean defaultPageOffset = true;
 
 	/**
-	 * 线程池配置参数
+	 * task executor (thread pool) configuration
 	 */
 	private SqlToyContextTaskPoolProperties taskExecutor = new SqlToyContextTaskPoolProperties();
 
 	/**
-	 * 默认一页数据记录数量
+	 * default rows per page
 	 */
 	private int defaultPageSize = 10;
 
 	/**
-	 * 自定义数据库DDL产生器
+	 * custom database DDL generator
 	 */
 	private String dialectDDLGenerator;
 
 	// spring.sqltoy.localDateTimeFormat
 	/**
-	 * sql输出时默认日期格式,可以是:
+	 * default date format for sql output, either:
 	 * <p>
 	 * <li>1、auto</li>
 	 * <li>2、"yyyy-MM-dd HH:mm:ss.SSS"</li>
@@ -333,58 +343,68 @@ public class SqlToyContextProperties implements Serializable {
 
 	// spring.sqltoy.localTimeFormat
 	/**
-	 * 1、auto 2、"HH:mm:ss.SSS" 3、"HH:mm:ss.SSSSSS" 4、"HH:mm:ss.SSSSSSSSS"
+	 * default time format for sql output: 1、auto 2、"HH:mm:ss.SSS"
+	 * 3、"HH:mm:ss.SSSSSS" 4、"HH:mm:ss.SSSSSSSSS"
 	 */
 	private String localTimeFormat = "HH:mm:ss";
 
 	/**
-	 * 业务代码调用点获取
+	 * how to locate the first business code call site in traces
 	 */
 	private String firstBizCodeTrace;
 
 	/**
-	 * 单记录保存采用identity、sequence主键策略，并返回主键值时，字段名称大小写处理(lower/upper)
+	 * column name case handling (lower/upper) for returned primary keys when a
+	 * single-row save uses the identity/sequence primary key strategy
 	 */
 	private HashMap<String, String> dialectReturnPrimaryColumnCase;
 
 	/**
-	 * 动态获取缓存的实现(一般基于redis)
+	 * dynamic cache fetch implementation (usually redis based)
 	 */
 	private String dynamicCacheFetch;
 
 	/**
-	 * sql注入表达式
+	 * sql injection detection regexes
 	 */
 	private String sqlInjectionRegexes[];
 
 	/**
-	 * 分布式id key的缓存天数(一般基于redis，避免长期储存占用空间)，多少天失效
+	 * expire days for distributed id keys (usually redis based) to avoid
+	 * unbounded storage
 	 */
 	private Integer distributeIdCacheExpireDays;
 
 	/**
-	 * 分布式id(redis)计数key的统一命名空间(自动补":"分隔)，多应用/多数据库实例共用同一redis时隔离同名表的计数器。
-	 * 同一逻辑库/表的所有实例须配置相同命名空间，不同命名空间的计数器独立(返回的ID值可能相同，命名空间不进入ID值)
+	 * unified namespace for distributed id (redis) counter keys (a ":" separator
+	 * is appended automatically); isolates counters of same-named tables when
+	 * multiple applications/instances share one redis. All instances of the same
+	 * logical database/table must use the same namespace; counters in different
+	 * namespaces are independent (ids may repeat; the namespace is not part of
+	 * the id value)
 	 */
 	private String distributeIdKeyNamespace;
 
 	/**
-	 * 动态捕获缓存的缓存管理器，框架提供了默认实现
+	 * cache manager for dynamically fetched caches; the framework provides a
+	 * default implementation
 	 */
 	private String dynamicFecthCacheManager;
 
 	/**
-	 * 默认查询超时时长(秒)
+	 * default query timeout in seconds
 	 */
 	private Integer defaultStatementTimeout;
 
 	/**
-	 * like查询ESCAPE子句是否使用双反斜杠(true=ESCAPE '\\',false=ESCAPE '\',null=按数据库方言自动判断)
+	 * whether the LIKE ESCAPE clause uses a double backslash (true =
+	 * ESCAPE '\\\\', false = ESCAPE '\\', null = auto by database dialect)
 	 */
 	private Boolean backslashEscaping;
 
 	/**
-	 * 默认区域设置(如:zh_CN、en-US),影响日期和数字格式化解析的区域符号,为null则使用JVM默认区域
+	 * default locale (e.g. zh_CN, en-US) affecting date/number formatting and
+	 * parsing; null uses the JVM default locale
 	 */
 	private String defaultLocale;
 
@@ -443,8 +463,9 @@ public class SqlToyContextProperties implements Serializable {
 	}
 
 	/**
-	 * functionConverts=close 表示关闭
-	 * (setter参数为List,Binder以setter参数类型为绑定目标;yml数组与逗号分隔字符串两种写法均自动转换)
+	 * functionConverts=close disables conversion
+	 * (the setter takes a List; the binder binds against the setter parameter
+	 * type; both yml list and comma-separated string forms are accepted)
 	 *
 	 * @param functionConverts
 	 */

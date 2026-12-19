@@ -20,26 +20,32 @@ import io.smallrye.config.WithDefault;
 public interface SqlToyBuildTimeConfig {
 
 	/**
-	 * 是否在构建期自动发现实体:扫描 Jandex 索引中带 @Entity/@SqlToyEntity 的类,启动期注册并登记反射(零配置,
-	 * JVM 与 native 行为一致)。关闭后需通过 packages-to-scan / annotated-classes 指定实体
+	 * auto-discover entities at build time: scans the Jandex index for classes
+	 * annotated with @Entity/@SqlToyEntity, registers them at startup and registers
+	 * reflection (zero config, identical JVM and native behavior). When disabled,
+	 * entities must be listed via packages-to-scan / annotated-classes
 	 */
 	@WithDefault("true")
 	boolean entityDiscoveryEnabled();
 
 	/**
-	 * native 专项:按全限定类名登记反射的非实体类(sql 查询的 resultType DTO/VO、被 SQL 按名引用的类等)
+	 * native specific: non-entity classes registered for reflection by fully-qualified
+	 * name (resultType DTO/VOs of sql queries, classes referenced by name in SQL, etc.)
 	 */
 	Optional<List<String>> nativeReflectionClasses();
 
 	/**
-	 * native 专项:按包递归登记反射的非实体类(VO/DTO 较多时按包批量登记)
+	 * native specific: non-entity classes registered for reflection recursively by
+	 * package (bulk-register by package when there are many VO/DTOs)
 	 */
 	Optional<List<String>> nativeReflectionPackages();
 
 	/**
-	 * 为使用 updateSaveFetch(entity, EntityUpdateCallback, ...) 的实体在构建期预生成 EntityResultSetProxy
-	 * 子类(&lt;实体&gt;$$SqltoyEntityProxy,与 Spring/Solon 的 native-entity-proxies 同能力):native 不能运行期
-	 * 动态生成类,未预生成的实体在 native 下调用会抛 IllegalStateException。值为实体类全限定名列表
+	 * pre-generates EntityResultSetProxy subclasses at build time for entities used
+	 * with updateSaveFetch(entity, EntityUpdateCallback, ...) (&lt;entity&gt;$$SqltoyEntityProxy,
+	 * same capability as Spring/Solon native-entity-proxies): native cannot generate
+	 * classes at runtime, calling an entity without a pre-generated proxy throws
+	 * IllegalStateException under native. Value is a list of entity class fully-qualified names
 	 */
 	Optional<List<String>> nativeEntityProxies();
 }
