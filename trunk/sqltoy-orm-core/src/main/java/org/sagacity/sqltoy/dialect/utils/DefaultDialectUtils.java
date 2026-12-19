@@ -173,10 +173,20 @@ public class DefaultDialectUtils {
 		} else {
 			sql.append(innerSql);
 		}
-		sql.append(" limit ");
-		sql.append(isNamed ? ":" + SqlToyConstants.PAGE_FIRST_PARAM_NAME : "?");
-		sql.append(useDefault ? " offset " : " , ");
-		sql.append(isNamed ? ":" + SqlToyConstants.PAGE_LAST_PARAM_NAME : "?");
+		// update 2026-12-15 IoTDB 表模型分页语法为 OFFSET n LIMIT m(OFFSET 在前);
+		// 命名参数按名称绑定可交换书写顺序,位置参数须按 SQL 出现顺序传入 offset/limit
+		boolean offsetFirst = (dbType == DBType.IOTDB);
+		if (offsetFirst) {
+			sql.append(" offset ");
+			sql.append(isNamed ? ":" + SqlToyConstants.PAGE_LAST_PARAM_NAME : "?");
+			sql.append(" limit ");
+			sql.append(isNamed ? ":" + SqlToyConstants.PAGE_FIRST_PARAM_NAME : "?");
+		} else {
+			sql.append(" limit ");
+			sql.append(isNamed ? ":" + SqlToyConstants.PAGE_FIRST_PARAM_NAME : "?");
+			sql.append(useDefault ? " offset " : " , ");
+			sql.append(isNamed ? ":" + SqlToyConstants.PAGE_LAST_PARAM_NAME : "?");
+		}
 		DialectUtils.closeFastWrap(sqlToyConfig, dialect, sql);
 		// 将Long类型尽量转Integer，避免部分数据库setLong不支持(hive)
 		Long startIndex = (pageNo - 1) * pageSize;
@@ -187,6 +197,17 @@ public class DefaultDialectUtils {
 		// limit ? offset ?模式:useDefault时limit参数为pageSize,兼容低版本的limit start,size模式相反
 		Object firstParam = useDefault ? pageSize : start;
 		Object lastParam = useDefault ? start : pageSize;
+		if (offsetFirst) {
+			if (isNamed) {
+				// 命名参数按名称绑定: PAGE_LAST=offset, PAGE_FIRST=limit
+				firstParam = pageSize;
+				lastParam = start;
+			} else {
+				// 位置参数按 SQL 出现顺序: offset 在前
+				firstParam = start;
+				lastParam = pageSize;
+			}
+		}
 		return DialectUtils.executeWrappedQuery(sqlToyContext, sqlToyConfig, queryExecutor, decryptHandler, conn,
 				profile, sql.toString(), firstParam, lastParam,
 				(queryExecutor.getInnerModel().entityClass == null) ? OperateType.page : OperateType.singleTable,

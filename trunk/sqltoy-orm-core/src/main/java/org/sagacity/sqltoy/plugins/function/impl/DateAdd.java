@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -119,6 +120,12 @@ public class DateAdd extends IFunction {
 		String nn = plainNumber(n) ? n : "(" + n + ")";
 		if (sub) {
 			nn = "-" + nn;
+		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 仅固定时长(日/周/时/分/秒)转 epoch 毫秒加减;
+			// 月/年等日历运算没有原生区间能力,返回 IGNORE 保留原 SQL。
+			String converted = IoTDBDialectUtils.dateAdd(base, unit, nn);
+			return converted == null ? super.IGNORE : converted;
 		}
 		// mysql系(含OB/tidb/doris/starrocks):date_add原生;本库原生拼写date_add/adddate透传,
 		// 外来拼写(dateadd)与date_sub/subdate统一归一为DATE_ADD形态。

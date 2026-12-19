@@ -200,6 +200,36 @@
 > 边界,自动脚本按 ours 侧替换会吃掉相邻共享行(SqlConfigParseUtilsTest 首次解决失败,回退后按"ours 内容+上游单行语义"
 > 重建);③后台跑门禁前先确认 shell cwd(本轮首次"全量测试"实际跑在 solon 模块,暴露了 ScanResourcesTest 漏排除)。
 >
+> **第十六轮同步完成(2026-12-19,6.0.21 关键缺陷部分同步,版本 5.6.102.jre8)**:上游 e94a51c3a..309c0acd2 共 7 提交
+> (3 个纯文档 + 1 个模块版本号提交 + 6.0.21 主体 4ce1c7f21/60ff00b41 + 晚间 309c0acd2"日志中译英"批次)。本轮按用户要求
+> **只同步关键缺陷点**,范围取舍与 IoTDB 连带移植决策、309 不跟进的口径见上方排除清单/适配清单新增行。实际进入:
+> ①**updateByQuery paramsTypes JDBC 类型错位修复【数据正确性】**(changelog 条目 1,含 DialectFactory 长度守卫改为
+> "类型数组比最终参数值长才回退自动推断");②**ConcatWs 位置占位符守卫**(条目 5);③**FunctionUtils.isTopLevelCastTo
+> 重复 CAST 收敛**(条目 4,连带移植 IoTDBDialectUtils);④**ClickHouse 空主键保存拒绝【行为变更】**(条目 6,
+> Dialect 新增 rejectEmptyPKOnSave()/supportsSaveOrUpdate() 能力位,DialectFactory saveOrUpdate 空主键回退重构为
+> resolveSharding/saveBySharding);⑤**TDengine 单条 save 主键(主时间戳)为空自动填充当前时间【行为变更】**(条目 10,
+> DialectUtils 补 getDeclaredField/currentTimeForFieldType);⑥Mod 内联重构(条目 8,零行为)+ 20 个函数转换器的
+> isTopLevelCastTo 守卫与 IOTDB 分支。**IoTDB 方言类(IoTDBDialect/IoTDBDialectUtils)随同步拷入**(纯框架代码无驱动
+> 依赖,使 15 个函数转换器与 8 个 IoTDB 分支承载文件与上游逐字节一致;不引入 iotdb-jdbc,无驱动即不可达);
+> **309 中译英批次不跟进**——DialectFactory/TDengineDialect 取 60ff blob 的中文消息形态,涉消息断言的测试取中文形态版本。
+> 做法:A 类整拷 37 main + 12 test(写盘前 ours==base 校验全过,拷后抽样 blob==上游目标全过);B 类三方合并 4 个
+> (FunctionUtils/FindInSet/DialectUtils/SqlUtil,merged-vs-theirs 差异=登记适配,不变量校验通过);DialectUtils 手工补
+> 60ff 的 2 个辅助方法(309 微秒精度方法体+中文 javadoc);新测试仅 ConcatWsParameterSafetyTest/FunctionDuplicateCastRegressionTest
+> 需 List.of→Arrays.asList,其余 jre8-clean。**教训:git merge-file 三方输入必须先统一 LF 行尾**——ours 直接取 CRLF 工作区
+> 文件会与 LF blob 全文失配,4 个文件全部退化成整文件冲突;dos2unix 后重合并即 0 冲突。pom 无上游依赖变更(iotdb-jdbc
+> 不引入);版本 5.6.101.jre8→**5.6.102.jre8**(4 个模块 pom+README/changelog)。
+> 门禁:JDK8 真机 core 全量 **458 类 3578 例**,2 例失败均为 EpochOverflowFixRegressionTest 的"引擎基线缺陷真实性"真库
+> 探针(对在线 DM/mssql 容器断言原生 SQL 报错,容器版本演进后不再报错;2026-12-19 上午 6.0 分支 6.0.21+JDK25 同容器同
+> 2 例同错,属环境漂移既有项非本线回归;第十五轮全绿系当日 DM/mssql 不可达、相关断言按假设跳过——本轮跳过数 141→122
+> 亦由此解释);starter 29 例全绿(2 例 Spring 版本守卫跳过)、solon 8 例全绿、spring 编译通过。
+>
+> **第十六轮真库全栈门禁(2026-12-19)**:verify-jre8 钉版切 5.6.102.jre8 后 `./run-gate.sh` 12 库(JDK8 真机,
+> 跑前 `rm -rf target` 防陈旧报告)——**2011 例与 12-18 基线逐 profile 同数**、红项同 18 例无一增减:highgo 178/
+> mysql9 181/postgresql 181/dm 181/sqlserver2025 181/vastbase 181/opengauss 181/oceanbase 181/tidb 174 九库全绿;
+> oracle 2F+6E(json 列 ORA-40478/JZN-00018 与 Map 读回 byte[],ojdbc8 19.24 驱动线约束,含 RiskProbe 并发同族)、
+> kingbase 9E(KSQLException 连接失败,容器既有环境问题)、db2 1E(UpdateSaveFetch t02NotExistsInsert"已关闭
+> result set",登记缺陷)。**零回归**。证据:gate-jre8-20261219.log 与 gatedetail_*.txt(sync56-jre8/work/round16/)。
+>
 > **第十五轮真库全栈门禁(2026-12-18,新增基础设施)**:复用作者 D:\workspace\sqltoy\sqltoy-verify 多库验证工程,
 > 复制为 `sqltoy-verify-jre8`(原工程保持 6.0.19 线不动)——parent Boot 4.1.2→2.7.18、compiler 17→8、starter 钉
 > 5.6.101.jre8、驱动换 jre8 变体(ojdbc11 23.x→ojdbc8 19.24、mssql 13.4.0.jre11→13.6.3.jre8、h2 2.3.232→2.2.224、
@@ -266,6 +296,8 @@
 | solon/starter 的 AOT 套件(第十五轮起显式登记) | solon `SqltoyRuntimeNativeRegistrar` 族(solon3 aot API)、starter `SqltoyBeanFactoryInitializationAotProcessor`/`SqltoyRuntimeHintsRegistrar`/`aot.factories`/`SqltoyAotHintsTest`/aot fixtures(entity/cascade/dto)与 `aot-nested` 资源 | 不拷入(Boot2/jre8 无 AOT;builder/AutoConfiguration 内的 native 清单烤制分支同样不移植,冲突取本侧) |
 | `SqlToyContextBuilderScanResourcesTest`(solon) | 测试 solon builder 的 scanResources——该方法属上游 AOT 分支,本线 solon builder 无此方法(资源装载走 core 扫描) | 不拷入;starter 侧同族 `SqltoyAutoConfigurationScanResourcesTest`/`ResourceNameTest` 属 JVM 路径(scanResources 在 translateConfig 常态路径),照常移植 |
 | `RELEASE-6.0.x.md` 与 `docker/`(core 根) | 上游发版说明与真库容器冒烟矩阵 | 不拷入(历史各轮均未携带,全景复核归"上游独有");`catalog.xml`(XSD 本地映射)自第十五轮起随同步拷入(纯工具文件) |
+| IoTDB 真库/单元测试 7 个(core src/test,第十六轮登记) | iotdb-jdbc 2.0.12 为 JDK17 线依赖,本线不引入;无驱动则真库用例不可执行 | 不拷入:IoTDBRealDbSmokeTest/IoTDBFunctionRealDbSmokeTest/IoTDBDialectContractTest/IoTDBDialectSaveEmptyKeyTest/IoTDBFunctionDialectTest/NowIotdbParameterSafetyTest/IoTDBCompatTest;core pom 的 iotdb-jdbc(test+optional)与 docker/iotdb 探针同不引入。注意:**IoTDBDialect/IoTDBDialectUtils 方言类本身随同步拷入**(纯框架代码无驱动依赖,使 15 个函数转换器与 DataSourceUtils 常量/URL 探针等共享文件与上游逐字节一致;无 iotdb-jdbc 时 IoTDB 方言不可达,IOTDB 分支为不可达代码) |
+| 上游"日志与异常消息中译英"批次(gitee 309c0acd2,2026-12-19 晚,第十六轮登记) | 国际化行为变更非缺陷;跟进会使约 30 个文件与上游永久分叉(本线消息保持中文) | 不跟进:core 的 SqlExecuteStat/EntityManager/MacroIfLogic/SqlScriptLoader/SqlXMLConfigParse/SqlExecuteTrace/CrossDbAdapter/BeanUtil/SqlToyContext/SqlUtil 等消息改动与 quarkus/solon/starter 三侧配置类及 solon-configuration-metadata.json;涉消息断言的测试取同步前中文形态版本(MacroIfLogicTest/SqlResourceScannerRootAndDuplicateTest/ClickHouseSaveOrUpdateFallbackRealDbTest 的 309 版不拷)。后续轮次如上游继续演进这些文件,冲突一律取本侧中文消息 |
 
 ## 适配清单(定点语法/API 修正)
 
@@ -299,6 +331,8 @@
 | starter `SqltoyAutoConfigurationResourceNameTest`(第十五轮) | jar 目录枚举 2 用例依赖 Spring 6.1 的 UrlResource 相对 URL 修复 | 按 Spring 版本守卫跳过(Spring 5.3 对含空格/?/#/% 的 entry 名/存放路径无法构造 URL);单文件直取形态不受影响照常执行 |
 | starter `SpringRedisIdGeneratorRedisTest`(第十五轮) | jedis-mock 不支持 RESP3,Lettuce 6.x 收 -NOPROTO 不自动回落 | `ClientOptions.protocolVersion(RESP2)` 钉死协议(LettuceConnectionFactory 走 RedisStandaloneConfiguration+LettuceClientConfiguration 构造器) |
 | `DateUtilScenarioTest` | 中文短名期望值按 JDK9+ 的 CLDR 写死(MMM=8月、EEE=周二) | 按运行 JDK 选择期望值:JDK8 用传统 JRE locale 数据(MMM=八月、EEE=星期二),JDK9+ 用 CLDR。**非框架缺陷**(DateUtil 只是按 locale 委托 SimpleDateFormat),全名与英文/日文形态两代一致;断言仍为精确匹配,不放宽为"两者皆可" |
+| `FunctionDuplicateCastRegressionTest`/`ConcatWsParameterSafetyTest`(第十六轮) | `List.of`(JDK9) | `Arrays.asList`(5+3 处) |
+| `DialectFactory`/`TDengineDialect`/ClickHouse 两个真库测试(第十六轮) | 上游 309c0acd2 将新增消息中译英 | 文件取 60ff(60ff00b41)blob 的中文消息形态;测试取 4ce/60ff 断言中文的版本(Guard=4ce,Fallback=60ff),后续轮次上游演进时同惯例处理 |
 
 ## pom 差异基线(5.6 侧 jre8 化规则)
 
@@ -318,6 +352,7 @@
 | 新增驱动(starrocks/mysql/sqlite/hana/kingbase/oceanbase/db2/dm等,test scope) | 随同步引入 | 保持 test 作用域 |
 | 编译配置 | source/target 1.8,移除release | |
 | spring-framework 7.0.11 / spring-boot 4.1.3(6.0.12 升级) | 不跟进 | 本线为 Boot2/javax 生态,模块 pom 维持 5.6 线依赖;6.0.12 自身无 core 依赖变更 |
+| iotdb-jdbc 2.0.12(上游 6.0.21 起 core test+optional,第十六轮登记) | 不引入 | jdk8 线不启用 IoTDB 真库验证;IoTDB 方言类已随同步拷入但无驱动不可达(仅函数转换器的 IOTDB SQL 文本分支经单测覆盖,不涉数据库) |
 
 ## 测试门禁
 

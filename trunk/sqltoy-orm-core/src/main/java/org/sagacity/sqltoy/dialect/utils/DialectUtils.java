@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.dialect.utils;
 
 import java.io.IOException;
 import java.io.Serializable;
+import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.sql.CallableStatement;
 import java.sql.Connection;
@@ -354,7 +355,10 @@ public class DialectUtils {
 		PreparedStatement pst = null;
 		// 常规单查询语句(load 查询extend为null)
 		if (extend == null || !extend.sqlSegment) {
-			pst = conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+			// update 2026-12-15 IoTDB JDBC 仅实现 prepareStatement(String),其余重载直接抛
+			// "Does not support prepareStatement"
+			pst = (dbType == DBType.IOTDB) ? conn.prepareStatement(lastSql)
+					: conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
 			if (fetchSize > 0) {
 				pst.setFetchSize(fetchSize);
 			}
@@ -2525,8 +2529,17 @@ public class DialectUtils {
 		// identity/sequence主键回填改会话级取值:identity用CURRENT_IDENTITY_VALUE()(当前会话最近生成值),
 		// sequence用CURRVAL(当前会话最近nextval值),同连接同会话内取值可靠(SPS08实测)
 		final boolean isHana = (dbType != null && dbType.intValue() == DBType.HANA);
+		// update 2026-12-18 IoTDB JDBC 仅实现 prepareStatement(String),列名数组重载直接抛
+		// "Does not support prepareStatement";表模型也没有自增/序列与生成键回填语义:
+		// 主键列随 INSERT 提交(isAssignPK)时走单参重载且不取生成键,依赖库端生成主键时明确拒绝
+		final boolean isIoTDB = (dbType != null && dbType.intValue() == DBType.IOTDB);
+		if (isIoTDB && (isIdentity || isSequence) && !isAssignPK) {
+			throw new UnsupportedOperationException(
+					"IoTDB 表模型没有自增/序列主键(INSERT 不自动生成 time 与 TAG 列),主键须用 ASSIGN 策略由业务赋值;当前实体主键策略为 "
+							+ pkStrategy);
+		}
 		PreparedStatement pst = null;
-		if ((isIdentity || (isSequence && !isMsSequence)) && !isHana) {
+		if ((isIdentity || (isSequence && !isMsSequence)) && !isHana && !isIoTDB) {
 			// RETURN_GENERATED_KEYS 适合auto_increment,不适合sequence
 			// pst = conn.prepareStatement(realInsertSql, Statement.RETURN_GENERATED_KEYS);
 			pst = conn.prepareStatement(realInsertSql, new String[] { DataSourceUtils
@@ -2565,7 +2578,7 @@ public class DialectUtils {
 							this.setResult(hanaKeyResult.getObject(1));
 						}
 					}
-				} else if (isIdentity || isSequence) {
+				} else if ((isIdentity || isSequence) && !isIoTDB) {
 					// update 2026-9-14 与hana分支同步改try-with-resources:原形态next()抛异常时close()不执行
 					try (ResultSet keyResult = pst.getGeneratedKeys()) {
 						if (keyResult != null) {
@@ -2663,6 +2676,13 @@ public class DialectUtils {
 		Integer dbType = profile.getDbType();
 		boolean isIdentity = pkStrategy != null && PKStrategy.IDENTITY.equals(pkStrategy);
 		boolean isSequence = pkStrategy != null && PKStrategy.SEQUENCE.equals(pkStrategy);
+		// update 2026-12-18 IoTDB 表模型没有自增/序列主键:identity 的 INSERT 不含主键列(实测缺 time 列
+		// 不报错,IoTDB 用当前时间补齐,静默错写);sequence 的主键列用库端 sequence 表达式(IoTDB 语法错误)。
+		// saveAll 不像 save 那样按主键赋值降级为 ASSIGN,统一明确拒绝
+		if (dbType != null && dbType.intValue() == DBType.IOTDB && (isIdentity || isSequence)) {
+			throw new UnsupportedOperationException(
+					"IoTDB 表模型没有自增/序列主键(INSERT 不自动生成 time 与 TAG 列),saveAll 不支持 identity/sequence 主键策略;请用 ASSIGN 主键策略并由业务赋值!");
+		}
 		String[] reflectColumns;
 		if ((isIdentity && !isAssignPK) || (isSequence && !isAssignPK)) {
 			reflectColumns = entityMeta.getRejectIdFieldArray(true);
@@ -4457,5 +4477,47 @@ public class DialectUtils {
 			}
 		}
 		return pkStrategy;
+	}
+
+	/**
+	 * update 2026-12-19 沿父类链查找实体(或其父类)上声明的字段
+	 *
+	 * @param clazz
+	 * @param fieldName
+	 * @return 找不到返回 null
+	 */
+	public static Field getDeclaredField(Class clazz, String fieldName) {
+		for (Class current = clazz; current != null; current = current.getSuperclass()) {
+			try {
+				return current.getDeclaredField(fieldName);
+			} catch (NoSuchFieldException e) {
+				// 继续向父类查找
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * update 2026-12-19 按字段类型给出"当前时间"(时序库主键时间列为空时自动填充用)。
+	 * <p>
+	 * update 2026-12-19 填充值取系统时钟最高精度(通常微秒):毫秒库自动截断,微秒库(TDengine PRECISION
+	 * 'US')可保留亚毫秒;Date 类型受类型上限约束为毫秒。经 TDengine 3.3.6 实测:微秒库上 setTimestamp
+	 * 绑定路径微秒保留;IoTDB 微秒库因驱动毫秒/微秒单位错配不可用,与填充精度无关
+	 * </p>
+	 *
+	 * @param fieldType 主键字段的 Java 类型
+	 * @return Timestamp/Date/LocalDateTime 各自类型的当前时间;其它类型返回 null(表示不支持自动填充)
+	 */
+	public static Object currentTimeForFieldType(Class fieldType) {
+		if (fieldType == java.sql.Timestamp.class) {
+			return java.sql.Timestamp.from(java.time.Instant.now());
+		}
+		if (fieldType == java.util.Date.class) {
+			return new java.util.Date(System.currentTimeMillis());
+		}
+		if (fieldType == java.time.LocalDateTime.class) {
+			return java.time.LocalDateTime.now();
+		}
+		return null;
 	}
 }

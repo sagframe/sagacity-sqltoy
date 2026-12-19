@@ -2398,8 +2398,12 @@ public class SqlUtil {
 			final Integer queryTimeout) throws Exception {
 		ResultSet rs = null;
 		PreparedStatement pst = null;
+		Integer dbType = profile.getDbType();
 		try {
-			pst = conn.prepareStatement(queryStr, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+			// update 2026-12-15 IoTDB JDBC 仅实现 prepareStatement(String),其余重载直接抛
+			// "Does not support prepareStatement"
+			pst = (dbType == DBType.IOTDB) ? conn.prepareStatement(queryStr)
+					: conn.prepareStatement(queryStr, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
 			if (fetchSize > 0) {
 				pst.setFetchSize(fetchSize);
 			}
@@ -2419,7 +2423,6 @@ public class SqlUtil {
 			closeQuietly(pst);
 			throw e;
 		}
-		Integer dbType = profile.getDbType();
 		List result = (List) preparedStatementProcess(null, pst, rs, new PreparedStatementResultHandler() {
 			@Override
 			public void execute(Object obj, PreparedStatement pst, ResultSet rs) throws Exception {
@@ -2708,19 +2711,23 @@ public class SqlUtil {
 						pst.addBatch();
 						if ((meter % realBatchSize) == 0) {
 							int[] updateRows = pst.executeBatch();
-							updateCount = updateCount + sumBatchUpdateCounts(updateRows);
+							updateCount = updateCount + sumBatchUpdateCounts(updateRows, profile);
 							pst.clearBatch();
 						}
 					} // 单条执行
 					else {
-						updateCount = pst.executeUpdate();
+						int update = pst.executeUpdate();
+						// update 2026-12-15 IoTDB JDBC executeUpdate 成功时恒返回0(不回传影响行数),
+						// 单行批量入口(saveAll 只1条时走此路径)按1行计
+						updateCount = (profile != null && profile.getDbType() == DBType.IOTDB && update == 0) ? 1
+								: update;
 					}
 				}
 			}
 			// 集合尾部为null的行不会进入循环体内的批次执行判断，未执行的尾部批次需在循环外补齐执行
 			if (useBatch && (meter % realBatchSize) != 0) {
 				int[] updateRows = pst.executeBatch();
-				updateCount = updateCount + sumBatchUpdateCounts(updateRows);
+				updateCount = updateCount + sumBatchUpdateCounts(updateRows, profile);
 				pst.clearBatch();
 			}
 		} catch (Exception e) {
@@ -2766,6 +2773,23 @@ public class SqlUtil {
 			}
 		}
 		return total;
+	}
+
+	/**
+	 * update 2026-12-15 统计批量执行影响行数(IoTDB 专用口径):
+	 * IoTDB JDBC executeBatch 返回的是 TSStatusCode(成功为 200,重定向建议为其它正数)而非
+	 * 每条语句影响行数,框架每次 addBatch 绑定一行,成功时数组长度即批内行数;若不纠正会
+	 * 把 200 当行数累计(saveAll 返回 200*行数)
+	 *
+	 * @param updateRows executeBatch 返回数组
+	 * @param profile    连接档案
+	 * @return 影响行数
+	 */
+	static long sumBatchUpdateCounts(int[] updateRows, DBProfile profile) {
+		if (profile != null && profile.getDbType() == DBType.IOTDB) {
+			return updateRows.length;
+		}
+		return sumBatchUpdateCounts(updateRows);
 	}
 
 	/**
@@ -3331,6 +3355,11 @@ public class SqlUtil {
 		// update 2026-9-10 truncate语句方言适配(db2须IMMEDIATE/sqlite无truncate语法)
 		realSql = adaptTruncateSql(realSql, dbType);
 		SqlExecuteStat.showSql("execute sql=", realSql, params);
+		// IoTDB JDBC executeUpdate 成功恒返回0(不回传影响行数)。仅 INSERT 路径按1行兜底
+		// (单行插入的成功近似,与save/saveAll口径一致);UPDATE/DELETE/DDL 保留驱动原值,
+		// 避免0行匹配的更新/删除及DDL被虚报为1行,误导调用方按返回值判断是否命中。
+		final boolean iotdbInsertFallback = dbType == DBType.IOTDB
+				&& StringUtil.matches(realSql.trim(), "(?i)^insert\\s+into\\W");
 		boolean hasSetAutoCommit = false;
 		Long updateCounts = null;
 		if (autoCommit != null) {
@@ -3356,7 +3385,10 @@ public class SqlUtil {
 					// 改用executeUpdate返回值(JDBC规范即影响行数):sqlite-jdbc
 					// 的getUpdateCount()恒返回0(驱动实现缺陷,update/delete/executeSql计数全部
 					// 失真为0,实测),executeUpdate返回值各驱动均正确
-					this.setResult(Long.valueOf(pst.executeUpdate()));
+					long update = pst.executeUpdate();
+					// update 2026-12-18 IoTDB JDBC executeUpdate 成功时恒返回0(不回传影响行数),
+					// 仅INSERT按1行兜底,其余语句保留驱动原值(见iotdbInsertFallback)
+					this.setResult(Long.valueOf(iotdbInsertFallback && update == 0 ? 1L : update));
 				}
 			});
 			if (result != null) {
@@ -3387,6 +3419,13 @@ public class SqlUtil {
 			final Integer[] paramsType, final String primaryField, final Connection conn, final DBProfile profile,
 			final Boolean autoCommit, boolean processWord) throws Exception {
 		int dbType = profile.getDbType();
+		// update 2026-12-18 IoTDB 表模型没有自增/序列主键与生成键回填(INSERT 不自动生成 time 与 TAG 列),
+		// 且其 JDBC 仅实现 prepareStatement(String),列名数组重载直接抛 "Does not support prepareStatement";
+		// 明确拒绝而非暴露驱动原文
+		if (dbType == DBType.IOTDB) {
+			throw new UnsupportedOperationException(
+					"IoTDB 表模型没有自增/序列主键与生成键回填(INSERT 不自动生成 time 与 TAG 列),insertReturnPrimaryKey 不适用;请用 ASSIGN 主键策略并通过 save/executeSql 写入!");
+		}
 		// 对sql进行关键词符号替换
 		String realSql = processWord ? ReservedWordsUtil.convertSql(executeSql, dbType) : executeSql;
 		SqlExecuteStat.showSql("execute sql=", realSql, params);
@@ -3961,6 +4000,11 @@ public class SqlUtil {
 		if (createSqlTimeFields.contains(fieldMeta.getFieldName()) && (fieldType == java.sql.Types.DATE
 				|| fieldType == java.sql.Types.TIME || fieldType == java.sql.Types.TIME_WITH_TIMEZONE
 				|| fieldType == java.sql.Types.TIMESTAMP || fieldType == java.sql.Types.TIMESTAMP_WITH_TIMEZONE)) {
+			// update 2026-12-15 IoTDB 2.0.12 实测仅支持 now(),不支持 current_timestamp/
+			// current_date/current_time 关键字
+			if (dbType == DBType.IOTDB) {
+				return "now()";
+			}
 			// 只支持now
 			if (dbType == DBType.CLICKHOUSE) {
 				return "now()";

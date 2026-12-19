@@ -181,7 +181,59 @@ public class FunctionUtils {
 		// 剥离首尾哨兵(replaceFunction的result恒自串首0位构造,首字符必为前导哨兵;
 		// 尾部哨兵用于让串尾裸关键字获得\W后缀,无改写时原样保留)
 		String converted = dialectSql.substring(1);
-		return converted.endsWith(" ") ? converted.substring(0, converted.length() - 1) : converted;
+		converted = converted.endsWith(" ") ? converted.substring(0, converted.length() - 1) : converted;
+		// 嵌套函数由内层转换器后产出: 外层先给原始函数文本套了 TIMESTAMP CAST,内层随后又产出
+		// CAST(... AS TIMESTAMP),单次转换结果便出现相邻同型 CAST。全部转换结束后收敛一次。
+		return dbType == DBType.IOTDB ? collapseRepeatedTimestampCasts(converted, dbType) : converted;
+	}
+
+	private static final Pattern CAST_CALL = Pattern.compile("(?i)(?<![A-Za-z0-9_])CAST\\s*\\(");
+	private static final Pattern TIMESTAMP_CAST = Pattern
+			.compile("(?is)^CAST\\s*\\((.*)\\s+AS\\s+TIMESTAMP\\s*\\)$");
+
+	/**
+	 * 折叠函数适配产出的相邻同型 CAST: CAST(CAST(expr AS TIMESTAMP) AS TIMESTAMP) → CAST(expr AS TIMESTAMP)。
+	 * 只扫描掩码后的 CAST 调用,不触碰字面量/注释中的文本;仅做 expr 本身也是顶层 TIMESTAMP CAST 的情形。
+	 */
+	private static String collapseRepeatedTimestampCasts(String sql, int dbType) {
+		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
+		while (true) {
+			String mask = SqlUtil.maskSqlQuotes(SqlUtil.maskSqlComments(sql, backslashEscape, dbType), backslashEscape,
+					dbType);
+			Matcher matcher = CAST_CALL.matcher(mask);
+			StringBuilder result = null;
+			int appendFrom = 0;
+			int searchFrom = 0;
+			while (matcher.find(searchFrom)) {
+				int open = matcher.end() - 1;
+				int close = StringUtil.getSymMarkIndex("(", ")", mask, open);
+				if (close <= open) {
+					searchFrom = matcher.end();
+					continue;
+				}
+				String outer = sql.substring(matcher.start(), close + 1);
+				Matcher timestamp = TIMESTAMP_CAST.matcher(outer);
+				if (!timestamp.matches()) {
+					searchFrom = matcher.end();
+					continue;
+				}
+				String inner = timestamp.group(1).trim();
+				if (!isTopLevelCastTo(inner, "TIMESTAMP")) {
+					searchFrom = matcher.end();
+					continue;
+				}
+				if (result == null) {
+					result = new StringBuilder(sql.length());
+				}
+				result.append(sql, appendFrom, matcher.start()).append(inner);
+				appendFrom = close + 1;
+				searchFrom = close + 1;
+			}
+			if (result == null) {
+				return sql;
+			}
+			sql = result.append(sql, appendFrom, sql.length()).toString();
+		}
 	}
 
 	/**
@@ -870,6 +922,47 @@ public class FunctionUtils {
 	/** 日期运算同时要求字符串字面量和参数具备明确的日期类型。 */
 	public static String castTimestampArg(String value) {
 		return isQuotedLiteral(value) ? "cast(" + value.trim() + " as timestamp)" : castTimestampParam(value);
+	}
+
+	/**
+	 * 判断 value 是否整个 SQL 片段就是一个顶层 CAST(... AS type) 表达式。
+	 * 用于避免日期函数转换器对已经显式定型的实参再次套同类型 CAST(如
+	 * datediff(day, CAST(ts AS TIMESTAMP), ...) → CAST(CAST(ts AS TIMESTAMP) AS TIMESTAMP)),
+	 * 以及 getDialectSql 二次处理时反复堆叠 CAST。括号/引号不配对或 CAST 只是
+	 * 复合表达式的一部分时保守返回 false。
+	 */
+	public static boolean isTopLevelCastTo(String value, String type) {
+		if (value == null || type == null) {
+			return false;
+		}
+		String expr = value.trim();
+		if (expr.length() < 7 || !expr.regionMatches(true, 0, "cast(", 0, 5) || expr.charAt(expr.length() - 1) != ')') {
+			return false;
+		}
+		int depth = 0;
+		boolean inQuote = false;
+		for (int i = 4; i < expr.length(); i++) {
+			char c = expr.charAt(i);
+			if (c == '\'') {
+				if (inQuote && i + 1 < expr.length() && expr.charAt(i + 1) == '\'') {
+					i++;
+					continue;
+				}
+				inQuote = !inQuote;
+			} else if (!inQuote) {
+				if (c == '(') {
+					depth++;
+				} else if (c == ')' && --depth == 0) {
+					if (i != expr.length() - 1) {
+						return false;
+					}
+					String inner = expr.substring(5, expr.length() - 1).replaceAll("\\s+", " ").trim()
+							.toUpperCase(Locale.ROOT);
+					return inner.endsWith(" AS " + type.trim().toUpperCase(Locale.ROOT));
+				}
+			}
+		}
+		return false;
 	}
 
 	private static final Pattern PG_DATE_ARGUMENT = Pattern.compile("(?i)(?:"

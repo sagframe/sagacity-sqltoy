@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -34,6 +35,13 @@ public class LeftRight extends IFunction {
 			return super.IGNORE;
 		}
 		boolean isLeft = "left".equals(functionName.toLowerCase(Locale.ROOT));
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 2.0 表模型没有 LEFT/RIGHT 函数(left/right 还是关键字),
+			// 用原生 SUBSTRING(1-based) 等价实现;right 的 source/count 都会重复引用,含位置占位符不复制。
+			String converted = IoTDBDialectUtils.leftRight(isLeft, args[0], args[1],
+					hasPositionalArg(dialect, args[0]) || hasPositionalArg(dialect, args[1]));
+			return converted == null ? super.IGNORE : converted;
+		}
 		// oracle/sqlite无left()/right():substr等效(oracle系字面量日期不涉及,此处为字符串参)
 		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.SQLITE) {
 			// update 2026-10-20

@@ -76,7 +76,7 @@ public class Nvl extends IFunction {
 				|| dialect == DBType.OPENGAUSS || dialect == DBType.STARDB || dialect == DBType.OSCAR
 				|| dialect == DBType.GAUSSDB || dialect == DBType.MOGDB || dialect == DBType.VASTBASE
 				|| dialect == DBType.H2 || dialect == DBType.CLICKHOUSE || dialect == DBType.KINGBASE
-				|| dialect == DBType.HIGHGO) {
+				|| dialect == DBType.HIGHGO || dialect == DBType.IOTDB) {
 			return wrapArgs("coalesce", args);
 		}
 		if (dialect == DBType.MYSQL || dialect == DBType.TIDB || dialect == DBType.MYSQL57 || dialect == DBType.DORIS

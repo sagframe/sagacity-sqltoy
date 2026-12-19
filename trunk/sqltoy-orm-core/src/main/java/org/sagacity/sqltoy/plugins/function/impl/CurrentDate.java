@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -34,6 +35,11 @@ public class CurrentDate extends IFunction {
 
 	@Override
 	public String wrap(int dialect, String functionName, boolean hasArgs, String... args) {
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 2.0.12 不接受 CURRENT_DATE 裸关键字/函数;用 date_bin
+			// 以本地日零点为锚点截取 now()(先转 TIMESTAMP,否则 date_bin 的类型检查报错)。
+			return IoTDBDialectUtils.currentDate();
+		}
 		// update 2026-10-4 mysql系两种形态原生(CURDATE()/CURRENT_DATE),同名透传
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
 				|| dialect == DBType.STARROCKS) {

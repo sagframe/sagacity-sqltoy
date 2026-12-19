@@ -29,6 +29,12 @@ public class TDengineDialectContractTest {
 
 	private static final TDengineDialect DIALECT = new TDengineDialect();
 
+	@Test
+	public void saveOrUpdateCapabilityStaysEnabled() {
+		// TDengine 无 UPSERT,但主键为空时 saveOrUpdate 回退 save 属历史行为,方言不得声明为不支持
+		assertTrue(DIALECT.supportsSaveOrUpdate(), "TDengine saveOrUpdate 空主键须保持回退 save 的历史行为");
+	}
+
 	/**
 	 * 11个不支持操作:全部抛UOE且消息含引擎限制说明与替代方案提示,不允许静默错值或裸NPE
 	 */

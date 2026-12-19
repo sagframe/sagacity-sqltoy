@@ -35,8 +35,9 @@ public class Mod extends IFunction {
 			return super.IGNORE;
 		}
 		// sqlserver无mod函数(真库实测),%运算符承担;其余全库原生透传
-		if (dialect == DBType.SQLSERVER) {
-			// 操作数括号化:mod(9,2+2)裸拼成9%2+2会按优先级静默错值
+		if (dialect == DBType.SQLSERVER || dialect == DBType.IOTDB) {
+			// sqlserver/IoTDB 均无 MOD 函数,以原生 % 运算符承载;操作数括号化:
+			// mod(9,2+2)裸拼成9%2+2会按优先级静默错值。该改写为两方言共用,非IoTDB专属,故内联于此。
 			return "((" + args[0].trim() + ") % (" + args[1].trim() + "))";
 		}
 		return super.IGNORE;

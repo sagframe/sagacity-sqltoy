@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -52,6 +53,12 @@ public class DateFormat extends IFunction {
 		args[1] = FunctionUtils.toMySqlFormat(args[1]);
 		String format;
 		switch (dialect) {
+		case DBType.IOTDB: {
+			// update 2026-12-18 IoTDB 用 FORMAT(pattern,ts) 承载日期格式化;格式串需从
+			// MySQL/Oracle token 转成 Java Formatter 的 %1$tX 形态,由 IoTDBDialectUtils 封装。
+			String converted = IoTDBDialectUtils.formatDate(args[0], args[1]);
+			return converted == null ? super.IGNORE : converted;
+		}
 		case DBType.POSTGRESQL:
 		case DBType.POSTGRESQL14:
 		case DBType.ORACLE:

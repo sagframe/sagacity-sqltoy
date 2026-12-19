@@ -4,6 +4,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -94,6 +95,15 @@ public class DateDiff extends IFunction {
 		// update 2026-9-15 单位缩写(YY/MM/DD/WW/HH/MI/SS)前置归一为标准单位,保证各分支幂等处理;
 		// 修正要点:补 MI/SS 映射(原缺失致 MINUTE/SECOND 分支不可达)、'YY'→YEAR(避免漏转走原生语义)
 		unitType = getMatchedType(unitType, UNIT_CONSTRACTS);
+		if (dbType == DBType.IOTDB) {
+			// update 2026-12-18 两参=自然天差(d1-d2);三参= d2-d1(单位差,以下取反)。
+			// 固定单位/年月分量差均可由 date_bin/epoch 毫秒/EXTRACT 表达,未知单位返回 IGNORE。
+			String converted = IoTDBDialectUtils.dateDiff(unitType, realArgs[1], realArgs[2]);
+			if (converted == null) {
+				return super.IGNORE;
+			}
+			return args.length == 3 ? "-(" + converted + ")" : converted;
+		}
 		// update 2026-9-10 TIDB 与 mysql 函数族同构,并入本分支(原生 datediff 仅两参,口径与契约不一致)
 		if (dbType == DBType.MYSQL || dbType == DBType.MYSQL57 || dbType == DBType.DORIS || dbType == DBType.STARROCKS
 				|| dbType == DBType.TIDB) {
@@ -245,15 +255,17 @@ public class DateDiff extends IFunction {
 		if (dbType == DBType.H2) {
 			// H2 不接受字符串日期,参数统一 CAST AS TIMESTAMP/DATE 定型
 			String unit = getMatchedType(unitType, UNIT_CONSTRACTS);
+			String d1 = h2Cast(realArgs[1], "DATE");
+			String d2 = h2Cast(realArgs[2], "DATE");
 			if (unit.equals("DAY") || unitType.equals("DD")) {
-				return "DATEDIFF(DAY,CAST(" + realArgs[1] + " AS DATE),CAST(" + realArgs[2] + " AS DATE))";
+				return "DATEDIFF(DAY," + d1 + "," + d2 + ")";
 			}
 			// update 2026-9-10 WEEK 按自然天差/7 TRUNC 截断(原生按周界计数受周起点影响;整除返回 DECIMAL 须截断)
 			if (unit.equals("WEEK")) {
-				return "TRUNC(DATEDIFF(DAY,CAST(" + realArgs[1] + " AS DATE),CAST(" + realArgs[2] + " AS DATE))/7)";
+				return "TRUNC(DATEDIFF(DAY," + d1 + "," + d2 + ")/7)";
 			}
-			return "DATEDIFF(" + unit + ",CAST(" + realArgs[1] + " AS TIMESTAMP),CAST(" + realArgs[2]
-					+ " AS TIMESTAMP))";
+			return "DATEDIFF(" + unit + "," + h2Cast(realArgs[1], "TIMESTAMP") + ","
+					+ h2Cast(realArgs[2], "TIMESTAMP") + ")";
 		}
 		if (dbType == DBType.DB2) {
 			// update 2026-9-10 DB2 无 DATEDIFF/TIMESTAMPDIFF(SQLCODE=-440),以
@@ -441,11 +453,19 @@ public class DateDiff extends IFunction {
 		if (dbType == DBType.HANA) {
 			diff = "DAYS_BETWEEN(CAST(" + start + " AS DATE),CAST(" + end + " AS DATE))";
 		} else if (dbType == DBType.H2) {
-			diff = "DATEDIFF(DAY,CAST(" + start + " AS TIMESTAMP),CAST(" + end + " AS TIMESTAMP))";
+			diff = "DATEDIFF(DAY," + h2Cast(start, "TIMESTAMP") + "," + h2Cast(end, "TIMESTAMP") + ")";
 		} else {
 			diff = "DATEDIFF(DAY," + start + "," + end + ")";
 		}
 		return keepOrder ? "(-" + diff + ")" : diff;
+	}
+
+	private static String h2Cast(String expr, String type) {
+		String trimmed = expr.trim();
+		if (FunctionUtils.isTopLevelCastTo(trimmed, type)) {
+			return trimmed;
+		}
+		return "CAST(" + trimmed + " AS " + type + ")";
 	}
 
 	/**

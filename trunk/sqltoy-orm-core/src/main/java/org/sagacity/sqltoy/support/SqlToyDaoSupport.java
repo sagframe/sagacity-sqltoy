@@ -61,8 +61,6 @@ import org.sagacity.sqltoy.link.TreeTable;
 import org.sagacity.sqltoy.link.Unique;
 import org.sagacity.sqltoy.link.Update;
 import org.sagacity.sqltoy.model.CacheMatchFilter;
-import org.sagacity.sqltoy.translate.CacheArgExactMatcher;
-import org.sagacity.sqltoy.translate.CacheMatchIndex;
 import org.sagacity.sqltoy.model.ColumnMeta;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.EntityQuery;
@@ -93,6 +91,8 @@ import org.sagacity.sqltoy.model.inner.TranslateExtend;
 import org.sagacity.sqltoy.plugins.IUnifyFieldsHandler;
 import org.sagacity.sqltoy.plugins.datasource.DataSourceSelector;
 import org.sagacity.sqltoy.plugins.id.IdGenerator;
+import org.sagacity.sqltoy.translate.CacheArgExactMatcher;
+import org.sagacity.sqltoy.translate.CacheMatchIndex;
 import org.sagacity.sqltoy.translate.DynamicCacheFetch;
 import org.sagacity.sqltoy.translate.TranslateHandler;
 import org.sagacity.sqltoy.translate.TranslateManager;
@@ -2486,6 +2486,14 @@ public class SqlToyDaoSupport {
 		if (valueSize > 0) {
 			System.arraycopy(values, 0, realValues, realUpdateValues.size(), valueSize);
 		}
+		// update 2026-12-18 直接 set 字段按 FieldMeta.getType() 传 JDBC 类型(日期/数值文本可走
+		// 既有的类型转换,特殊类型不再只能按运行时值猜 OTHER)。实测 null 的 set 值会被上游内联为
+		// NULL,参数占位符数量随之减少,DialectFactory 的长度守卫会回退自动推断;
+		// where 参数和 field=field+? 表达式无法可靠对应列类型,保持 OTHER。
+		Integer[] paramsTypes = new Integer[realValues.length];
+		for (int i = 0; i < paramsTypes.length; i++) {
+			paramsTypes[i] = JdbcTypes.OTHER;
+		}
 		String[] realNames = null;
 		if (isName) {
 			realNames = new String[realValues.length];
@@ -2529,6 +2537,10 @@ public class SqlToyDaoSupport {
 			}
 			// 保留字处理
 			columnName = ReservedWordsUtil.convertWord(fieldMeta.getColumnName(), dbType);
+			// 直接赋值形态(field=?)按目标字段的 JDBC 类型绑定;表达式右值保持 OTHER。
+			if (fields.length == 1) {
+				paramsTypes[index] = fieldMeta.getType();
+			}
 			if (isName) {
 				if (fields.length > 1) {
 					if (fields[1].contains("?")) {
@@ -2579,6 +2591,24 @@ public class SqlToyDaoSupport {
 			}
 			index++;
 		}
+		// paramsTypes 只保留 SET 子句中实际存活参数的 JDBC 类型: SET 位于 WHERE 之前,
+		// WHERE 的 IN 展开/判空只影响尾部参数; null 的 set 值会被 replaceNull 内联为 NULL
+		// 并删除对应参数,其类型也必须一起剔除,否则后续 SET 值与 WHERE 值会整体错位。
+		// 空串/空白串在 blankToNull=true(默认)时同样会被下游转 null 并移除参数,
+		// 但此刻尚未转换(仍是非null字符串),须按同一口径预先剔除其类型。
+		int setParamCount = realUpdateValues.size();
+		boolean blankToNull = (innerModel.blankToNull == null) ? SqlToyConstants.executeSqlBlankToNull
+				: innerModel.blankToNull;
+		List<Integer> typedSetParams = new ArrayList<Integer>(setParamCount);
+		for (int i = 0; i < setParamCount; i++) {
+			Object setValue = realValues[i];
+			boolean removedAsNull = setValue == null
+					|| (blankToNull && setValue instanceof String && StringUtil.isBlank((String) setValue));
+			if (!removedAsNull) {
+				typedSetParams.add(paramsTypes[i]);
+			}
+		}
+		paramsTypes = typedSetParams.isEmpty() ? null : typedSetParams.toArray(new Integer[0]);
 		// 针对独立的sql 时间字段进行赋值更新，update table set field=current_timestamp
 		forceUpdateSqlFields.forEach((sqlField) -> {
 			FieldMeta sqlFieldMeta = entityMeta.getFieldMeta(sqlField);
@@ -2606,7 +2636,7 @@ public class SqlToyDaoSupport {
 		SqlToyConfig sqlToyConfig = sqlToyContext.getSqlToyConfig(queryExecutor, SqlType.update,
 				getDialect(dsDataSource));
 		sqlToyConfig.setSqlType(SqlType.update);
-		return dialectFactory.executeSql(sqlToyContext, sqlToyConfig, queryExecutor, null, null, dsDataSource);
+		return dialectFactory.executeSql(sqlToyContext, sqlToyConfig, queryExecutor, paramsTypes, null, dsDataSource);
 	}
 
 	/**

@@ -37,6 +37,7 @@ import org.sagacity.sqltoy.config.model.EntityMeta;
 import org.sagacity.sqltoy.config.model.FieldMeta;
 import org.sagacity.sqltoy.config.model.OperateType;
 import org.sagacity.sqltoy.config.model.PageOptimize;
+import org.sagacity.sqltoy.config.model.PKStrategy;
 import org.sagacity.sqltoy.config.model.ShardingModel;
 import org.sagacity.sqltoy.config.model.SqlParamsModel;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
@@ -54,6 +55,7 @@ import org.sagacity.sqltoy.dialect.impl.H2Dialect;
 import org.sagacity.sqltoy.dialect.impl.HanaDialect;
 import org.sagacity.sqltoy.dialect.impl.HighgoDialect;
 import org.sagacity.sqltoy.dialect.impl.ImpalaDialect;
+import org.sagacity.sqltoy.dialect.impl.IoTDBDialect;
 import org.sagacity.sqltoy.dialect.impl.KingbaseDialect;
 import org.sagacity.sqltoy.dialect.impl.MogDBDialect;
 import org.sagacity.sqltoy.dialect.impl.MySqlDialect;
@@ -70,9 +72,9 @@ import org.sagacity.sqltoy.dialect.impl.TDengineDialect;
 import org.sagacity.sqltoy.dialect.impl.TidbDialect;
 import org.sagacity.sqltoy.dialect.impl.VastbaseDialect;
 import org.sagacity.sqltoy.dialect.utils.ClickHouseDialectUtils;
+import org.sagacity.sqltoy.dialect.utils.CountSqlUtils;
 import org.sagacity.sqltoy.dialect.utils.DefaultDialectUtils;
 import org.sagacity.sqltoy.dialect.utils.DialectUtils;
-import org.sagacity.sqltoy.dialect.utils.CountSqlUtils;
 import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.model.ColumnMeta;
 import org.sagacity.sqltoy.model.DBProfile;
@@ -281,6 +283,11 @@ public class DialectFactory {
 			// tdengine
 			case DBType.TDENGINE: {
 				dialectSqlWrapper = new TDengineDialect();
+				break;
+			}
+			// update 2026-12-15 Apache IoTDB 2.0 表模型方言
+			case DBType.IOTDB: {
+				dialectSqlWrapper = new IoTDBDialect();
 				break;
 			}
 			// SAP HANA 2.0(2026-9-11增加,语法近oracle:merge into/sequence nextval/dummy虚表,
@@ -522,9 +529,11 @@ public class DialectFactory {
 						// 做sql签名
 						String executeSql = SqlUtilsExt.signSql(SqlUtil.adjustMergeIntoSql(sql, dbType), dbType,
 								realSqlToyConfig);
-						// 2022-3-21 存在类似in (?) ?对应参数为数组，将参数和类型长度变得不一致则去除类型约束
+						// paramsTypes 仅需覆盖 SET 前缀(WHERE 参数继续自动推断); WHERE 的 IN 展开
+						// 会让参数值数组变长,短前缀是合法的(SqlUtil.setParamsValue超过类型长度后按OTHER)。
+						// 只有类型数组比最终值还长时才证明已错位,丢弃全部类型回退自动推断。
 						if (paramsTypes != null && queryParam.getParamsValue() != null
-								&& queryParam.getParamsValue().length != paramsTypes.length) {
+								&& paramsTypes.length > queryParam.getParamsValue().length) {
 							return SqlUtil.executeSql(sqlToyContext.getTypeHandler(), executeSql,
 									queryParam.getParamsValue(), null, conn, profile, autoCommit, false);
 						}
@@ -1611,8 +1620,10 @@ public class DialectFactory {
 		validEntity(sqlToyContext, entity.getClass(), false);
 		// 主键值为空，直接调用save操作
 		if (DialectUtils.isEmptyPK(sqlToyContext, entity)) {
-			logger.debug("the primary key field value is null, so saveOrUpdate falls back to save operation!");
-			save(sqlToyContext, entity, dataSource);
+			// update 2026-12-15 先确定分库目标,再在同一目标连接上按实际方言判断能否回退 save,
+			// 避免默认数据源与目标分片方言不一致时误判或重复路由
+			final ShardingModel shardingModel = resolveSharding(sqlToyContext, entity, dataSource);
+			saveBySharding(sqlToyContext, entity, shardingModel, true);
 			return 1L;
 		}
 		try {
@@ -1877,13 +1888,59 @@ public class DialectFactory {
 			return null;
 		}
 		validEntity(sqlToyContext, entity.getClass(), false);
+		final ShardingModel shardingModel = resolveSharding(sqlToyContext, entity, dataSource);
+		return saveBySharding(sqlToyContext, entity, shardingModel, false);
+	}
+
+	/**
+	 * 解析分库分表目标:异常统一包装为 DataAccessException,供单记录 save/saveOrUpdate 复用。
+	 *
+	 * @param sqlToyContext
+	 * @param entity
+	 * @param dataSource
+	 * @return
+	 */
+	private ShardingModel resolveSharding(final SqlToyContext sqlToyContext, final Serializable entity,
+			final DataSource dataSource) {
+		try {
+			return ShardingUtils.getSharding(sqlToyContext, entity, true, dataSource);
+		} catch (Exception e) {
+			SqlExecuteStat.error(e);
+			throw new DataAccessException(e);
+		}
+	}
+
+	/**
+	 * 已确定分库分表目标的单条保存入口:供 save 与 saveOrUpdate 空主键回退复用,避免重复路由。
+	 *
+	 * @param sqlToyContext
+	 * @param entity
+	 * @param shardingModel 已解析的目标数据源与表名
+	 * @param checkSaveOrUpdateSupport 为 true 时在目标连接上按实际方言核对 UPSERT 能力后再 save
+	 * @return
+	 */
+	private Serializable saveBySharding(final SqlToyContext sqlToyContext, final Serializable entity,
+			final ShardingModel shardingModel, final boolean checkSaveOrUpdateSupport) {
 		try {
 			SqlExecuteStat.start(BeanUtil.getEntityClass(entity.getClass()).getName(), OperateDetailType.save,
 					entity.getClass(), sqlToyContext.isDebug());
-			final ShardingModel shardingModel = ShardingUtils.getSharding(sqlToyContext, entity, true, dataSource);
 			Serializable result = (Serializable) inConnection(sqlToyContext, shardingModel.getDataSource(),
-					(conn, profile) -> getDialectSqlWrapper(profile.getDbType()).save(sqlToyContext, entity, conn,
-							profile, shardingModel.getTableName()));
+					(conn, profile) -> {
+						Dialect dialect = getDialectSqlWrapper(profile.getDbType());
+						if (checkSaveOrUpdateSupport && !dialect.supportsSaveOrUpdate()) {
+							throw new UnsupportedOperationException("当前数据库方言[" + profile.getDialect()
+									+ "]不支持 saveOrUpdate(UPSERT);主键为空时不会回退为 save,请改用 save 或显式 SQL!");
+						}
+						if (dialect.rejectEmptyPKOnSave() && DialectUtils.isEmptyPK(sqlToyContext, entity)) {
+							// 进入本方法前主键策略产号已完成,主键仍为空说明不会再有任何机制为其赋值
+							throw new UnsupportedOperationException(rejectEmptyPKMessage(sqlToyContext, entity, profile));
+						}
+						if (checkSaveOrUpdateSupport) {
+							logger.debug(
+									"the primary key field value is null, so saveOrUpdate falls back to save operation!");
+						}
+						return dialect.save(sqlToyContext, entity, conn, profile, shardingModel.getTableName());
+					});
 			SqlExecuteStat.debug("execution result", "single object save returned primary key:{}", result);
 			return result;
 		} catch (Exception e) {
@@ -1892,6 +1949,21 @@ public class DialectFactory {
 		} finally {
 			SqlExecuteStat.destroy();
 		}
+	}
+
+	/**
+	 * 不校验主键约束的方言在保存前发现主键仍为空时的拒绝原因(按实体主键策略区分)
+	 */
+	private static String rejectEmptyPKMessage(SqlToyContext sqlToyContext, Serializable entity,
+			DBProfile profile) {
+		PKStrategy pkStrategy = sqlToyContext.getEntityMeta(entity.getClass()).getIdStrategy();
+		StringBuilder message = new StringBuilder("当前数据库方言[").append(profile.getDialect()).append("]");
+		if (PKStrategy.IDENTITY.equals(pkStrategy) || PKStrategy.SEQUENCE.equals(pkStrategy)) {
+			message.append("不支持 ").append(pkStrategy.getValue()).append(" 主键策略(无自增列与序列,驱动亦不支持取回自增主键)");
+		} else {
+			message.append("不校验主键约束,主键为空且未通过主键策略赋值");
+		}
+		return message.append(",不会执行 save(避免写入空主键记录);请对主键赋值或配置主键生成器(generator)!").toString();
 	}
 
 	/**
@@ -2429,8 +2501,11 @@ public class DialectFactory {
 						Object[] paramsValue = prepared.queryParam.getParamsValue();
 						// 打印sql
 						SqlExecuteStat.showSql("execute query", lastSql, paramsValue);
-						PreparedStatement pst = conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY,
-								ResultSet.CONCUR_READ_ONLY);
+						// update 2026-12-15 IoTDB JDBC 仅实现 prepareStatement(String),其余重载直接抛
+						// "Does not support prepareStatement"
+						PreparedStatement pst = (dbType == DBType.IOTDB) ? conn.prepareStatement(lastSql)
+								: conn.prepareStatement(lastSql, ResultSet.TYPE_FORWARD_ONLY,
+										ResultSet.CONCUR_READ_ONLY);
 						if (extend.fetchSize != -1) {
 							pst.setFetchSize(extend.fetchSize);
 						} // mysql 有点特殊必须要设置为MIN_VALUE

@@ -64,6 +64,18 @@ public class Instr extends IFunction {
 		} else {
 			realArgs = args;
 		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 2.0 表模型原生只有 STRPOS(字符串,子串),没有 INSTR/LOCATE/
+			// CHARINDEX;STRPOS/POSSTR/INSTR 为 haystack-first,LOCATE/CHARINDEX/POSITION 为
+			// needle-first。仅两参形态有明确等价物,起始位/occurrence 保持原样交目标库报错。
+			if (realArgs.length != 2) {
+				return super.IGNORE;
+			}
+			if ("locate".equals(funLow) || "charindex".equals(funLow) || "position".equals(funLow)) {
+				return wrapArgs("strpos", realArgs[1], realArgs[0]);
+			}
+			return wrapArgs("strpos", realArgs[0], realArgs[1]);
+		}
 		// update 2026-10-20 四参 instr(str,sub,pos,occurrence) 分三类处理:
 		// ①原生四参库(oracle/dm/db2/h2/hana)透传,由下方既有分支处理;
 		// ②有 REGEXP_INSTR

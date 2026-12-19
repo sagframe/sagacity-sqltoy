@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -37,6 +38,14 @@ public class LastDay extends IFunction {
 			return super.IGNORE;
 		}
 		boolean lastDaySpelling = "last_day".equals(functionName.toLowerCase(Locale.ROOT));
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 无 last_day/eomonth:按会话时区的年月日历规则构造月末。
+			// 新表达式会重复引用入参,位置占位符会复制绑定值,直接 IGNORE 交目标库响亮报错。
+			if (hasPositionalArg(dialect, args[0])) {
+				return super.IGNORE;
+			}
+			return IoTDBDialectUtils.lastDay(args[0]);
+		}
 		// last_day原生族:oracle/oracle11(教科书形态)、dm/hana/db2/h2(真库实测)、
 		// openGauss系(og5.0实测last_day原生)、kingbase(实测)、mysql系(含OB/tidb等)
 		boolean lastDayNative = dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB

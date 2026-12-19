@@ -1316,6 +1316,8 @@ public class SqlToyContext {
 			this.dialect = Dialect.IMPALA;
 		} else if (tmp.startsWith(Dialect.TDENGINE)) {
 			this.dialect = Dialect.TDENGINE;
+		} else if (tmp.startsWith(Dialect.IOTDB)) {
+			this.dialect = Dialect.IOTDB;
 		} else if (tmp.startsWith(Dialect.ES)) {
 			this.dialect = Dialect.ES;
 		} else if (tmp.startsWith(Dialect.H2)) {

@@ -52,6 +52,19 @@ public class SubStr extends IFunction {
 				zeroStart = true;
 			}
 		}
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 IoTDB 2.0 表模型原生函数为 SUBSTRING(1-based),没有 SUBSTR/MID;
+			// 非负起点可安全换名。负起点与 IoTDB substring 原生语义(返回整串)和 MySQL 末 n 位
+			// 口径不同,本轮不接管,保留原语句避免静默错值。
+			if (args.length > 3) {
+				return super.IGNORE;
+			}
+			String start = args[1].trim();
+			if (start.startsWith("-") && start.substring(1).matches("\\d+")) {
+				return super.IGNORE;
+			}
+			return wrapArgs("substring", args);
+		}
 		// update 2026-9-14 (真库实测语法错),归下方substr族(原生SUBSTR)
 		// 补KINGBASE(KingbaseES基于PG,函数语法归PG系)
 		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.GAUSSDB

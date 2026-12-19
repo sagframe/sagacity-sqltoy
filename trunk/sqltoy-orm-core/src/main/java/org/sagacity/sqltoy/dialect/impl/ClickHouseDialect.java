@@ -127,7 +127,8 @@ public class ClickHouseDialect implements Dialect {
 		EntityMeta entityMeta = sqlToyContext.getEntityMeta(entity.getClass());
 		// save行为根据主键是否赋值情况调整最终的主键策略
 		PKStrategy pkStrategy = DialectUtils.getSavePKStrategy(entityMeta, entity, profile);
-		// clickhouse 不支持sequence，支持identity自增模式
+		// clickhouse 既不支持 sequence 也不支持 identity(25.3 实测无自增列与序列对象,驱动亦不支持取回自增主键),
+		// 主键须由调用方或主键生成器赋值;主键为空时由 DialectFactory 统一拒绝(见 rejectEmptyPKOnSave)
 		String insertSql = DialectExtUtils.generateInsertSql(sqlToyContext.getUnifyFieldsHandler(), profile, entityMeta,
 				pkStrategy, "NEXTVAL FOR " + entityMeta.getSequence(),
 				ClickHouseDialectUtils.allowAssignPKValue(pkStrategy), tableName);
@@ -139,7 +140,7 @@ public class ClickHouseDialect implements Dialect {
 			ReflectPropsHandler reflectPropsHandler, Connection conn, DBProfile profile, Boolean autoCommit,
 			String tableName) throws Exception {
 		EntityMeta entityMeta = sqlToyContext.getEntityMeta(entities.get(0).getClass());
-		// clickhouse 不支持sequence，支持identity自增模式
+		// clickhouse 既不支持 sequence 也不支持 identity(25.3 实测无自增列与序列对象,驱动亦不支持取回自增主键)
 		String insertSql = DialectExtUtils.generateInsertSql(sqlToyContext.getUnifyFieldsHandler(), profile, entityMeta,
 				entityMeta.getIdStrategy(), "NEXTVAL FOR " + entityMeta.getSequence(),
 				ClickHouseDialectUtils.allowAssignPKValue(entityMeta.getIdStrategy()), tableName);
@@ -160,6 +161,15 @@ public class ClickHouseDialect implements Dialect {
 			Boolean autoCommit, String tableName) throws Exception {
 		return ClickHouseDialectUtils.updateAll(sqlToyContext, entities, batchSize, forceUpdateFields,
 				reflectPropsHandler, conn, profile, autoCommit, tableName, false);
+	}
+
+	// update 2026-12-19 不覆写 supportsSaveOrUpdate()(默认支持):ClickHouse 虽无 UPSERT,
+	// 但主键为空时 saveOrUpdate 回退 save 属历史行为,保持不变(主键非空仍由下方 saveOrUpdate 拒绝)
+
+	@Override
+	public boolean rejectEmptyPKOnSave() {
+		// ClickHouse 不校验主键约束,主键为空会静默写入 NULL/0 主键的记录,必须在执行 save 前拒绝
+		return true;
 	}
 
 	@Override

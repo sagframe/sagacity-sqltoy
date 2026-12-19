@@ -117,7 +117,7 @@ public class FindInSet extends IFunction {
 			return super.IGNORE;
 		}
 		if (isQuotedComma(str)) {
-			position = commaLiteralPosition(list);
+			position = commaLiteralPosition(dialect, list);
 		} else if (!positionalStr) {
 			position = guardPosition(dialect, str, list, position);
 		}
@@ -145,7 +145,7 @@ public class FindInSet extends IFunction {
 			return super.IGNORE;
 		}
 		if (isQuotedComma(str)) {
-			return commaLiteralPosition(list);
+			return commaLiteralPosition(dialect, list);
 		}
 		return guardedOrdinal(dialect, str, list, position);
 	}
@@ -178,7 +178,7 @@ public class FindInSet extends IFunction {
 			haystack = selectFromArgumentValues(paddedList, new String[] { listArg }, listColumn);
 		}
 		String needle = dialect == DBType.SQLSERVER ? "cast((" + str + ") as nvarchar(max))" : "(" + str + ")";
-		String position = isQuotedComma(str) ? commaLiteralPosition(haystack)
+		String position = isQuotedComma(str) ? commaLiteralPosition(dialect, haystack)
 				: "(case when (" + str + ") is null then null else "
 						+ positionExpr(dialect, paddedValue(dialect, needle), haystack) + " end)";
 		return "(" + position + (hit ? ">0)" : "=0)");
@@ -191,11 +191,26 @@ public class FindInSet extends IFunction {
 
 	private String guardedOrdinal(int dialect, String str, String list, String position) {
 		String ordinal = ordinalExpr(dialect, list, position);
+		if (dialect == DBType.IOTDB) {
+			// IoTDB 2.0.12 真库实测:早期把 strpos 放进 CASE 条件/分支的守卫形态会返回 NULL,
+			// 改用纯算术因子消掉 comma 守卫,避免把 strpos 条件与 strpos 分支放进 CASE。
+			String commaGuard = "(1-LEAST(" + commaExpr(dialect, str) + ",1))";
+			String result = "CAST((" + ordinal + ") * " + commaGuard + " AS INT32)";
+			return guardPosition(dialect, str, list, result);
+		}
 		String result = "case when " + commaExpr(dialect, str) + " > 0 then 0 else " + ordinal + " end";
 		return guardPosition(dialect, str, list, result);
 	}
 
 	private String guardPosition(int dialect, String str, String list, String position) {
+		if (dialect == DBType.IOTDB) {
+			// IoTDB 2.0.12 真库实测:早期 CASE/IF 守卫配合 strpos/replace 的表达式会返回 NULL;
+			// 改用纯算术:空列表(补逗号后长度2)用 SIGN(...)=0 归零;str/list 为 NULL 时
+			// length(NULL)=NULL,用 +0*length(...) 传播 NULL 语义(MySQL 的 NULL 入参契约)。
+			String paddedList = paddedValue(dialect, list);
+			return "CAST((" + position + ") * SIGN(length(" + paddedList + ")-2) AS INT32) + 0*length(" + list
+					+ ") + 0*length(" + str + ")";
+		}
 		return "(case when (" + str + ") is null or (" + list + ") is null then null when "
 				+ emptyList(dialect, paddedValue(dialect, list)) + " then 0 else " + position + " end)";
 	}
@@ -223,7 +238,10 @@ public class FindInSet extends IFunction {
 		return lengthFn(dialect) + "(" + paddedList + ")=2";
 	}
 
-	private String commaLiteralPosition(String list) {
+	private String commaLiteralPosition(int dialect, String list) {
+		if (dialect == DBType.IOTDB) {
+			return "(case when (" + list + ") is null then CAST(NULL AS INT32) else CAST(0 AS INT32) end)";
+		}
 		return "(case when (" + list + ") is null then null else 0 end)";
 	}
 
@@ -238,6 +256,15 @@ public class FindInSet extends IFunction {
 	 */
 	private String ordinalExpr(int dialect, String list, String position) {
 		String padded = paddedValue(dialect, list);
+		if (dialect == DBType.IOTDB) {
+			// IoTDB 2.0.12 真库实测:早期 CASE 内重复 strpos 的形态返回 NULL,这里改为纯算术:
+			// 取补逗号串从开头到命中起点(含起点前导逗号)的子串,逗号个数即元素序号;
+			// position=0(未命中)时长度 0 的子串得到 0 个逗号,天然返回 0。
+			String prefix = substringExpr(dialect, padded, position);
+			String prefixLength = ordinalLength(dialect, prefix);
+			String replacedLength = ordinalLength(dialect, replaceExpr(dialect, prefix));
+			return "((" + prefixLength + ")-(" + replacedLength + "))";
+		}
 		// 长度用case钳到>=0:未找到(position=0)或首元素(position=1)时 substring长度0,
 		// 规避sqlserver "Invalid length parameter"、pg负长度等报错
 		String prefixLen = "case when (" + position + ")>1 then (" + position + ")-1 else 0 end";
@@ -251,6 +278,10 @@ public class FindInSet extends IFunction {
 		if (dialect == DBType.SQLSERVER) {
 			// 加后缀让前后两次 LEN 都计入空格，后缀长度在相减时抵消。
 			return "len(concat(cast('' as varchar(max))," + value + ",'.'))";
+		}
+		if (dialect == DBType.IOTDB) {
+			// IoTDB COALESCE 要求各分支严格同型,length('')=0 直接可用,无需 coalesce。
+			return lengthFn(dialect) + "(" + value + ")";
 		}
 		// Oracle 的空子串是 NULL，长度按 0 比较。
 		return "coalesce(" + lengthFn(dialect) + "(" + value + "),0)";
@@ -268,9 +299,9 @@ public class FindInSet extends IFunction {
 	}
 
 	private String substringExpr(int dialect, String source, String lengthExpr) {
-		if (dialect == DBType.SQLSERVER || dialect == DBType.CLICKHOUSE) {
-			return "substring(" + source + ",1," + lengthExpr + ")";
-		}
+			if (dialect == DBType.SQLSERVER || dialect == DBType.CLICKHOUSE || dialect == DBType.IOTDB) {
+				return "substring(" + source + ",1," + lengthExpr + ")";
+			}
 		return "substr(" + source + ",1," + lengthExpr + ")";
 	}
 
@@ -296,7 +327,7 @@ public class FindInSet extends IFunction {
 	 */
 	private String positionExpr(int dialect, String needle, String haystack) {
 		// 精确子串定位，元素中的 % 和 _ 不具有通配符含义。
-		if (isPgFamily(dialect)) {
+		if (isPgFamily(dialect) || dialect == DBType.IOTDB) {
 			return "strpos(" + haystack + ", " + needle + ")";
 		}
 		if (dialect == DBType.H2 || dialect == DBType.DORIS || dialect == DBType.STARROCKS
@@ -323,7 +354,7 @@ public class FindInSet extends IFunction {
 	 * @return 首参是否包含逗号的表达式(整数>0表示含逗号)
 	 */
 	private String commaExpr(int dialect, String str) {
-		if (isPgFamily(dialect)) {
+		if (isPgFamily(dialect) || dialect == DBType.IOTDB) {
 			return "strpos(" + str + ", ',')";
 		}
 		if (dialect == DBType.SQLSERVER) {

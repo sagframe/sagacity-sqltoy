@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.plugins.function.impl;
 
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
@@ -44,6 +45,15 @@ public class ToChar extends IFunction {
 		// java风格HH:mm统一归一为Oracle的hh24:mi,后续各库按Oracle模型分派,mm不再被误当分钟
 		args[1] = FunctionUtils.normalizeJavaTimePattern(args[1]);
 		String format;
+		if (dialect == DBType.IOTDB) {
+			// update 2026-12-18 首轮仅承接日期时间格式模型(转 Java Formatter 的 %1$tX);
+			// Oracle 数值格式(999.99)与 Oracle 自定义字面量片段不转换,保留原 SQL。
+			if (isNumericModel(args[1])) {
+				return super.IGNORE;
+			}
+			String converted = IoTDBDialectUtils.formatDate(args[0], args[1]);
+			return converted == null ? super.IGNORE : converted;
+		}
 		switch (dialect) {
 		case DBType.MYSQL:
 		case DBType.TIDB:
