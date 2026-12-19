@@ -49,7 +49,8 @@ import org.slf4j.LoggerFactory;
 	 *              {@code getGeneratedKeys} 不支持(实测报 "this operation is NOT
 	 *              supported")。</li>
 	 *              <li>单条 save(saveOrUpdate 空主键回退亦同)时主键为空会自动填充当前时间(按主键字段类型
-	 *              Date/Timestamp/LocalDateTime);批量 saveAll 不填充,多条同时间会相互覆盖,须由调用方显式赋值。</li>
+	 *              Date/Timestamp/LocalDateTime,取系统时钟最高精度——通常微秒,毫秒库自动截断,微秒库实测
+	 *              保留;Date 类型上限为毫秒);批量 saveAll 不填充,多条同时间会相互覆盖,须由调用方显式赋值。</li>
 	 *              <li><b>服务端时区必须与 JVM 时区对齐</b>——REST 驱动(jdbc:TAOS-RS)按 JVM 时区把 Timestamp
 	 *              渲染成 SQL 文本,服务端按自身时区解析,两端不一致时存入时刻整体偏移(实测差 8 小时,显式赋值与
 	 *              自动填充同样受影响;读回为绝对毫秒值故仍显示偏移后的时刻)。taos-jdbcdriver 3.3.0 的 URL

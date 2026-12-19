@@ -4497,18 +4497,22 @@ public class DialectUtils {
 	}
 
 	/**
-	 * update 2026-12-19 按字段类型给出"当前时间"(时序库主键时间列为空时自动填充用)
+	 * update 2026-12-19 按字段类型给出"当前时间"(时序库主键时间列为空时自动填充用)。
+	 * <p>
+	 * update 2026-12-19 填充值取系统时钟最高精度(通常微秒):毫秒库自动截断,微秒库(TDengine PRECISION
+	 * 'US')可保留亚毫秒;Date 类型受类型上限约束为毫秒。经 TDengine 3.3.6 实测:微秒库上 setTimestamp
+	 * 绑定路径微秒保留;IoTDB 微秒库因驱动毫秒/微秒单位错配不可用,与填充精度无关
+	 * </p>
 	 *
 	 * @param fieldType 主键字段的 Java 类型
-	 * @return Date/Timestamp/LocalDateTime 各自类型的当前时间;其它类型返回 null(表示不支持自动填充)
+	 * @return Timestamp/Date/LocalDateTime 各自类型的当前时间;其它类型返回 null(表示不支持自动填充)
 	 */
 	public static Object currentTimeForFieldType(Class fieldType) {
-		long now = System.currentTimeMillis();
 		if (fieldType == java.sql.Timestamp.class) {
-			return new java.sql.Timestamp(now);
+			return java.sql.Timestamp.from(java.time.Instant.now());
 		}
 		if (fieldType == java.util.Date.class) {
-			return new java.util.Date(now);
+			return new java.util.Date(System.currentTimeMillis());
 		}
 		if (fieldType == java.time.LocalDateTime.class) {
 			return java.time.LocalDateTime.now();

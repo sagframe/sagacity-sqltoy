@@ -43,8 +43,9 @@ import org.slf4j.LoggerFactory;
  *              宏按剔除型处理;</li>
 	 *              <li><b>对象插入</b>:save/saveAll 生成标准列清单 INSERT,要求目标表已经存在
 	 *              (IoTDB 的 INSERT 不会自动建表);主键用 ASSIGN 策略,不要依赖自增/序列/主键回填;
-	 *              单条 save 时时间列为空自动填充当前时间,TAG 主键列为空直接拒绝(数据库不拦截,
-	 *              会写出 TAG 为 null 的记录);批量 saveAll 不做处理,须由业务赋值;</li>
+	 *              单条 save 时时间列为空自动填充当前时间(取系统时钟最高精度,通常微秒,毫秒库自动截断;
+	 *              IoTDB 微秒精度库受驱动毫秒/微秒单位错配限制,绑定路径不可用),TAG 主键列为空直接拒绝
+	 *              (数据库不拦截,会写出 TAG 为 null 的记录);批量 saveAll 不做处理,须由业务赋值;</li>
  *              <li><b>对象加载</b>:load/loadAll 可按实体主键查询,但 IoTDB 设备由 TAG 组合
  *              唯一标识,实体 @Id 必须完整覆盖 time + 全部 TAG 列,否则可能读回同时间点的
  *              其它设备数据。</li>
