@@ -322,12 +322,24 @@ public interface Dialect {
 	/**
 	 * update 2026-12-15 方言是否支持 saveOrUpdate(UPSERT)语义。
 	 * <p>
-	 * 默认支持。不支持 UPSERT 的方言应覆写返回 false;当前 IoTDB 表模型返回 false,
-	 * 供 DialectFactory 在主键为空准备回退 save 前统一判断,避免绕过方言自身的拒绝逻辑造成意外新增。
+	 * 默认支持。不支持 UPSERT、且不允许主键为空回退 save 的方言可覆写返回 false,
+	 * 供 DialectFactory 在主键为空准备回退 save 前统一判断。内置方言目前均不覆写:时序库主键为空时照常
+	 * 回退 save,主键缺项由各方言的 save 处理(时间为空自动填充当前时间、TAG 为空拒绝)。
 	 * </p>
 	 */
 	default boolean supportsSaveOrUpdate() {
 		return true;
+	}
+
+	/**
+	 * update 2026-12-19 单条保存(save 与 saveOrUpdate 空主键回退)时,主键策略产号后主键仍为空是否拒绝执行。
+	 * <p>
+	 * 默认不拒绝(交由数据库主键约束处理)。不校验主键约束、会静默写入空主键记录的方言(当前 ClickHouse)应覆写返回
+	 * true,供 DialectFactory 在执行 save 前统一判断,避免写入空主键记录。
+	 * </p>
+	 */
+	default boolean rejectEmptyPKOnSave() {
+		return false;
 	}
 
 	/**

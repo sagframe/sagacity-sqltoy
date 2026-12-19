@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.dialect.impl;
 
 import java.io.Serializable;
+import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.util.HashMap;
 import java.util.List;
@@ -10,13 +11,18 @@ import org.sagacity.sqltoy.callback.DecryptHandler;
 import org.sagacity.sqltoy.callback.ReflectPropsHandler;
 import org.sagacity.sqltoy.callback.UpdateRowCallback;
 import org.sagacity.sqltoy.callback.UpdateRowHandler;
+import org.sagacity.sqltoy.config.annotation.Column;
+import org.sagacity.sqltoy.config.model.EntityMeta;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.dialect.utils.DialectUtils;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.LockMode;
 import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.model.QueryResult;
 import org.sagacity.sqltoy.model.StoreResult;
 import org.sagacity.sqltoy.model.inner.QueryExecutorExtend;
+import org.sagacity.sqltoy.utils.BeanUtil;
+import org.sagacity.sqltoy.utils.StringUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,9 +41,10 @@ import org.slf4j.LoggerFactory;
  *              {@code OFFSET n LIMIT m}(OFFSET 在前),由 DefaultDialectUtils 按
  *              DBType.IOTDB 生成。IoTDB 2.0.11+ 支持无 FROM 查询,因此 @virtualTable()
  *              宏按剔除型处理;</li>
- *              <li><b>对象插入</b>:save/saveAll 生成标准列清单 INSERT,要求目标表已经存在
- *              (IoTDB 的 INSERT 不会自动建表);时间列需由业务赋值(ASSIGN 策略),不要依赖
- *              自增/序列/主键回填;</li>
+	 *              <li><b>对象插入</b>:save/saveAll 生成标准列清单 INSERT,要求目标表已经存在
+	 *              (IoTDB 的 INSERT 不会自动建表);主键用 ASSIGN 策略,不要依赖自增/序列/主键回填;
+	 *              单条 save 时时间列为空自动填充当前时间,TAG 主键列为空直接拒绝(数据库不拦截,
+	 *              会写出 TAG 为 null 的记录);批量 saveAll 不做处理,须由业务赋值;</li>
  *              <li><b>对象加载</b>:load/loadAll 可按实体主键查询,但 IoTDB 设备由 TAG 组合
  *              唯一标识,实体 @Id 必须完整覆盖 time + 全部 TAG 列,否则可能读回同时间点的
  *              其它设备数据。</li>
@@ -64,13 +71,20 @@ import org.slf4j.LoggerFactory;
  *              自动建表/DDL 生成不在本方言范围内,表需预建;复杂写入请通过
  *              executeSql/XML 手写 IoTDB 表模型 SQL。
  *
- * @author zhongxuchen
- * @version v1.0,Date:2026-12-15
- */
+	 * @author zhongxuchen
+	 * @version v1.0,Date:2026-12-15
+	 * @modify Date:2026-12-19,单条 save 主键缺项处理:时间为空自动填充当前时间,TAG 为空拒绝;
+	 *         主键为空时 saveOrUpdate 恢复回退 save
+	 */
 @SuppressWarnings({ "rawtypes" })
 public class IoTDBDialect extends DefaultDialect {
 
 	protected final Logger logger = LoggerFactory.getLogger(IoTDBDialect.class);
+
+	/**
+	 * 表模型时间列固定名称
+	 */
+	private static final String TIME_COLUMN = "time";
 
 	/**
 	 * IoTDB 表模型无行级锁:忽略并告警,避免通用路径拼出 " for update" 坏 SQL
@@ -121,11 +135,59 @@ public class IoTDBDialect extends DefaultDialect {
 				lockWaitTimeout, conn, profile, tableName, fetchSize, maxRows, queryTimeout);
 	}
 
+	/**
+	 * 表模型列清单 INSERT:表须预先存在(INSERT 不自动建表),主键须 ASSIGN 策略。
+	 * <p>
+	 * update 2026-12-19 写入前先处理主键缺项:时间列为空自动填充当前时间,TAG 列为空拒绝
+	 * (见 {@link #fillEmptyTimeAndValidateTags});仅单条 save 处理,批量 saveAll 不处理。
+	 * </p>
+	 */
 	@Override
 	public Object save(SqlToyContext sqlToyContext, Serializable entity, Connection conn, DBProfile profile,
 			String tableName) throws Exception {
-		// 表模型列清单 INSERT:表须预先存在(INSERT 不自动建表),主键须 ASSIGN 策略
+		fillEmptyTimeAndValidateTags(sqlToyContext, entity);
 		return super.save(sqlToyContext, entity, conn, profile, tableName);
+	}
+
+	/**
+	 * update 2026-12-19 主键缺项处理(时序库口径,与 TDengine 一致):时间列(time)为空自动填充当前时间;
+	 * 任一 TAG 列为空直接拒绝——IoTDB 对缺 TAG 的 INSERT 不报错(实测会写出 device_id 为 null 的记录),
+	 * 设备标识没有合理默认值,必须在执行前拦下。仅处理单条 save(saveOrUpdate 空主键回退亦经此入口)。
+	 *
+	 * @param sqlToyContext
+	 * @param entity
+	 * @return 是否填充了时间列
+	 */
+	public boolean fillEmptyTimeAndValidateTags(SqlToyContext sqlToyContext, Serializable entity) {
+		EntityMeta entityMeta = sqlToyContext.getEntityMeta(entity.getClass());
+		String[] ids = entityMeta.getIdArray();
+		if (ids == null) {
+			return false;
+		}
+		boolean filled = false;
+		for (String id : ids) {
+			// 已有值的主键列不处理
+			if (BeanUtil.getProperty(entity, id) != null) {
+				continue;
+			}
+			Field field = DialectUtils.getDeclaredField(entity.getClass(), id);
+			Column column = field == null ? null : field.getAnnotation(Column.class);
+			String columnName = (column == null || StringUtil.isBlank(column.name())) ? id : column.name();
+			// 表模型时间列固定为 time,其余主键列即 TAG 列
+			if (!TIME_COLUMN.equalsIgnoreCase(columnName)) {
+				throw new UnsupportedOperationException("IoTDB 表模型主键 TAG 列[" + columnName
+						+ "]为空,无法定位设备,不会执行 save(数据库不拦截,会写出 TAG 为 null 的记录);请先对 TAG 列赋值!");
+			}
+			Object value = DialectUtils.currentTimeForFieldType(field == null ? null : field.getType());
+			if (value == null) {
+				logger.warn("IoTDB 时间列[{}]不是 Date/Timestamp/LocalDateTime 时间类型,为空时不自动填充,请显式赋值!",
+						columnName);
+				continue;
+			}
+			BeanUtil.setProperty(entity, id, value);
+			filled = true;
+		}
+		return filled;
 	}
 
 	@Override
@@ -182,11 +244,8 @@ public class IoTDBDialect extends DefaultDialect {
 				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch") + " 不适用;请用 SQL 手写编辑流程!");
 	}
 
-	@Override
-	public boolean supportsSaveOrUpdate() {
-		// 表模型无 UPSERT,主键为空时的回退 save 也必须由方言能力拦下
-		return false;
-	}
+	// update 2026-12-19 不覆写 supportsSaveOrUpdate()(默认支持):表模型虽无 UPSERT,但主键为空时 saveOrUpdate
+	// 回退 save,由 save 统一处理主键缺项(时间为空自动填充、TAG 为空拒绝),主键非空仍由下方 saveOrUpdate 拒绝
 
 	@Override
 	public Long saveOrUpdate(SqlToyContext sqlToyContext, Serializable entity, String[] forceUpdateFields,

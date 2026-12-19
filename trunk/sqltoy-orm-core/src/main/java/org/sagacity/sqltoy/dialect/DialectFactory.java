@@ -37,6 +37,7 @@ import org.sagacity.sqltoy.config.model.EntityMeta;
 import org.sagacity.sqltoy.config.model.FieldMeta;
 import org.sagacity.sqltoy.config.model.OperateType;
 import org.sagacity.sqltoy.config.model.PageOptimize;
+import org.sagacity.sqltoy.config.model.PKStrategy;
 import org.sagacity.sqltoy.config.model.ShardingModel;
 import org.sagacity.sqltoy.config.model.SqlParamsModel;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
@@ -1930,6 +1931,10 @@ public class DialectFactory {
 							throw new UnsupportedOperationException("当前数据库方言[" + profile.getDialect()
 									+ "]不支持 saveOrUpdate(UPSERT);主键为空时不会回退为 save,请改用 save 或显式 SQL!");
 						}
+						if (dialect.rejectEmptyPKOnSave() && DialectUtils.isEmptyPK(sqlToyContext, entity)) {
+							// 进入本方法前主键策略产号已完成,主键仍为空说明不会再有任何机制为其赋值
+							throw new UnsupportedOperationException(rejectEmptyPKMessage(sqlToyContext, entity, profile));
+						}
 						if (checkSaveOrUpdateSupport) {
 							logger.debug(
 									"the primary key field value is null, so saveOrUpdate falls back to save operation!");
@@ -1944,6 +1949,21 @@ public class DialectFactory {
 		} finally {
 			SqlExecuteStat.destroy();
 		}
+	}
+
+	/**
+	 * 不校验主键约束的方言在保存前发现主键仍为空时的拒绝原因(按实体主键策略区分)
+	 */
+	private static String rejectEmptyPKMessage(SqlToyContext sqlToyContext, Serializable entity,
+			DBProfile profile) {
+		PKStrategy pkStrategy = sqlToyContext.getEntityMeta(entity.getClass()).getIdStrategy();
+		StringBuilder message = new StringBuilder("当前数据库方言[").append(profile.getDialect()).append("]");
+		if (PKStrategy.IDENTITY.equals(pkStrategy) || PKStrategy.SEQUENCE.equals(pkStrategy)) {
+			message.append("不支持 ").append(pkStrategy.getValue()).append(" 主键策略(无自增列与序列,驱动亦不支持取回自增主键)");
+		} else {
+			message.append("不校验主键约束,主键为空且未通过主键策略赋值");
+		}
+		return message.append(",不会执行 save(避免写入空主键记录);请对主键赋值或配置主键生成器(generator)!").toString();
 	}
 
 	/**

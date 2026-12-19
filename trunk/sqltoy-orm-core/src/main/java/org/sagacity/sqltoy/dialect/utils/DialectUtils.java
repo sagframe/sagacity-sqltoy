@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.dialect.utils;
 
 import java.io.IOException;
 import java.io.Serializable;
+import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.sql.CallableStatement;
 import java.sql.Connection;
@@ -4475,5 +4476,43 @@ public class DialectUtils {
 			}
 		}
 		return pkStrategy;
+	}
+
+	/**
+	 * update 2026-12-19 沿父类链查找实体(或其父类)上声明的字段
+	 *
+	 * @param clazz
+	 * @param fieldName
+	 * @return 找不到返回 null
+	 */
+	public static Field getDeclaredField(Class clazz, String fieldName) {
+		for (Class current = clazz; current != null; current = current.getSuperclass()) {
+			try {
+				return current.getDeclaredField(fieldName);
+			} catch (NoSuchFieldException e) {
+				// 继续向父类查找
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * update 2026-12-19 按字段类型给出"当前时间"(时序库主键时间列为空时自动填充用)
+	 *
+	 * @param fieldType 主键字段的 Java 类型
+	 * @return Date/Timestamp/LocalDateTime 各自类型的当前时间;其它类型返回 null(表示不支持自动填充)
+	 */
+	public static Object currentTimeForFieldType(Class fieldType) {
+		long now = System.currentTimeMillis();
+		if (fieldType == java.sql.Timestamp.class) {
+			return new java.sql.Timestamp(now);
+		}
+		if (fieldType == java.util.Date.class) {
+			return new java.util.Date(now);
+		}
+		if (fieldType == java.time.LocalDateTime.class) {
+			return java.time.LocalDateTime.now();
+		}
+		return null;
 	}
 }

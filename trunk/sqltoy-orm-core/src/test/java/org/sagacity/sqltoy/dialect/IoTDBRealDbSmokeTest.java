@@ -66,7 +66,8 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
  * 3. 实体 saveAll 经 JDBC 批写落库;
  * 4. 读操作请求锁时忽略 LockMode,不拼出 IoTDB 不支持的 for update。
  * 5. 实体 save/saveAll/load/loadAll(时间+设备复合主键、同毫秒多设备、毫秒精度);
- * 6. 事务入口 DBTransUtils 与 saveOrUpdate(含分库目标为 IoTDB)在回调和写入前拒绝;
+ * 6. 事务入口 DBTransUtils 在回调前拒绝;saveOrUpdate 主键完整时拒绝、TAG 为空时拒绝、时间为空时自动填充后
+ *    回退 save(含分库目标为 IoTDB);
  * 7. 公共分页路径及 executeSql 原始 DDL/DML。
  *
  * 连接配置从 target/iotdb-probe.properties 读取(不入库),文件不存在时整类跳过:
@@ -645,7 +646,7 @@ public class IoTDBRealDbSmokeTest {
 	}
 
 	@Test
-	public void saveOrUpdateRejectsCompleteAndIncompleteKeys() throws Exception {
+	public void saveOrUpdateRejectsCompleteKeyAndEmptyTag() throws Exception {
 		assertTrue(available, "探针环境不可用,跳过");
 		Timestamp ts = Timestamp.valueOf("2026-03-02 00:00:01");
 		ProbeVO complete = new ProbeVO();
@@ -662,24 +663,36 @@ public class IoTDBRealDbSmokeTest {
 		assertEquals(0L, ((Number) querySingle(
 				"select count(1) from sqltoy_iotdb_probe where device_id = 'su_complete'")).longValue(),
 				"完整主键 saveOrUpdate 不应写入");
-		ProbeVO incomplete = new ProbeVO();
-		incomplete.setTime(ts);
-		incomplete.setDeviceId(null);
-		incomplete.setModel("m9");
-		incomplete.setTemperature(91.0f);
-		incomplete.setHumidity(900.0);
-		DataAccessException exIncomplete = assertThrows(DataAccessException.class,
-				() -> lightDao.saveOrUpdate(incomplete));
-		assertNotNull(exIncomplete.getMessage(), "缺项主键异常消息不得为空");
-		assertTrue(exIncomplete.getMessage().contains("saveOrUpdate"),
-				"缺项主键也应在回退 save 前拒绝:" + exIncomplete.getMessage());
+		// TAG 为空:回退 save 后由 IoTDB 主键缺项规则拒绝,不写出 TAG 为 null 的记录
+		ProbeVO emptyTag = new ProbeVO();
+		emptyTag.setTime(ts);
+		emptyTag.setDeviceId(null);
+		emptyTag.setModel("m9");
+		emptyTag.setTemperature(91.0f);
+		emptyTag.setHumidity(900.0);
+		DataAccessException exEmptyTag = assertThrows(DataAccessException.class,
+				() -> lightDao.saveOrUpdate(emptyTag));
+		assertTrue(exEmptyTag.getMessage().contains("TAG"),
+				"TAG 为空应在回退 save 时拒绝:" + exEmptyTag.getMessage());
 		assertEquals(0L, ((Number) querySingle(
 				"select count(1) from sqltoy_iotdb_probe where temperature = 91.0")).longValue(),
-				"缺项主键 saveOrUpdate 不应写入");
+				"TAG 为空 saveOrUpdate 不应写入");
+		// 时间为空:自动填充当前时间后回退 save 写入
+		ProbeVO emptyTime = new ProbeVO();
+		emptyTime.setTime(null);
+		emptyTime.setDeviceId("su_empty_time");
+		emptyTime.setModel("m9");
+		emptyTime.setTemperature(92.0f);
+		emptyTime.setHumidity(900.0);
+		assertEquals(1L, lightDao.saveOrUpdate(emptyTime).longValue(), "时间为空应自动填充并回退 save");
+		assertNotNull(emptyTime.getTime(), "自动填充的时间应回写到实体");
+		assertEquals(1L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where device_id = 'su_empty_time'")).longValue(),
+				"时间为空 saveOrUpdate 应写入 1 行");
 	}
 
 	@Test
-	public void shardedSaveOrUpdateChecksTargetDialectBeforeFallback() throws Exception {
+	public void shardedSaveOrUpdateAppliesTargetDialectRulesOnFallback() throws Exception {
 		assertTrue(available, "探针环境不可用,跳过");
 		JdbcDataSource h2 = new JdbcDataSource();
 		h2.setURL("jdbc:h2:mem:iotdb_shard_guard;DB_CLOSE_DELAY=-1");
@@ -705,17 +718,47 @@ public class IoTDBRealDbSmokeTest {
 		vo.setHumidity(910.0);
 		DataAccessException ex = assertThrows(DataAccessException.class,
 				() -> DialectFactory.getInstance().saveOrUpdate(shardContext, vo, null, h2));
-		assertTrue(ex.getMessage().contains("saveOrUpdate"), "分片目标方言判断后应拒绝:" + ex.getMessage());
+		// 默认数据源是 H2,但主键缺项规则按实际目标分片(IoTDB)的方言执行:TAG 为空拒绝
+		assertTrue(ex.getMessage().contains("TAG"), "分片目标为 IoTDB 时应按 IoTDB 的 TAG 校验拒绝:" + ex.getMessage());
 		assertEquals(1, strategy.getRouteCalls(), "方言判断与执行应复用同一次分片路由");
 		assertEquals(0L, ((Number) querySingle(
 				"select count(1) from sqltoy_iotdb_probe where temperature = 91.0")).longValue(),
-				"默认 H2 + 实际分片 IoTDB 时不应回退写入 IoTDB");
+				"默认 H2 + 实际分片 IoTDB 时 TAG 为空不应写入 IoTDB");
 		try (Connection h2Conn = h2.getConnection(); Statement st = h2Conn.createStatement();
 				ResultSet rs = st.executeQuery(
 						"select count(*) from sqltoy_iotdb_probe where temperature = 91.0")) {
 			rs.next();
 			assertEquals(0L, rs.getLong(1), "默认 H2 数据源也不应被写入");
 		}
+	}
+
+	@Test
+	public void singleSaveFillsEmptyTimeAndRejectsEmptyTag() throws Exception {
+		assertTrue(available, "探针环境不可用,跳过");
+		// 显式 save:时间为空自动填充当前时间后写入
+		ProbeVO emptyTime = new ProbeVO();
+		emptyTime.setTime(null);
+		emptyTime.setDeviceId("save_empty_time");
+		emptyTime.setModel("m9");
+		emptyTime.setTemperature(93.0f);
+		emptyTime.setHumidity(900.0);
+		lightDao.save(emptyTime);
+		assertNotNull(emptyTime.getTime(), "自动填充的时间应回写到实体");
+		assertEquals(1L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where device_id = 'save_empty_time'")).longValue(),
+				"时间为空的单条 save 应写入 1 行");
+		// 显式 save:TAG 为空拒绝(数据库自身不拦截,会写出 device_id 为 null 的记录)
+		ProbeVO emptyTag = new ProbeVO();
+		emptyTag.setTime(Timestamp.valueOf("2026-03-02 00:00:02"));
+		emptyTag.setDeviceId(null);
+		emptyTag.setModel("m9");
+		emptyTag.setTemperature(94.0f);
+		emptyTag.setHumidity(900.0);
+		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.save(emptyTag));
+		assertTrue(ex.getMessage().contains("TAG"), "TAG 为空的单条 save 应拒绝:" + ex.getMessage());
+		assertEquals(0L, ((Number) querySingle(
+				"select count(1) from sqltoy_iotdb_probe where temperature = 94.0")).longValue(),
+				"TAG 为空的单条 save 不应写入");
 	}
 
 	@Test
@@ -938,12 +981,15 @@ public class IoTDBRealDbSmokeTest {
 		vo.setModel("m14");
 		vo.setTemperature(140.0f);
 		vo.setHumidity(1400.0);
-		// 主键未赋值:sequence 策略在 DefaultDialect 允许主键赋值(isAssignPK=true),不触发拒绝守卫,
-		// 但必须走单参 prepareStatement;IoTDB 无 sequence,最终由引擎报错而非驱动重载不支持
-		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.save(vo));
-		Throwable root = ex.getRootCause() == null ? ex : ex.getRootCause();
-		assertFalse(String.valueOf(root.getMessage()).contains("Does not support prepareStatement"),
-				"不应再暴露驱动不支持的 prepareStatement 重载:" + root.getMessage());
+		// 主键未赋值:时间为空由 IoTDBDialect.save 自动填充当前时间(sequence 策略在 DefaultDialect 允许主键赋值,
+		// 不触发拒绝守卫),随后必须走单参 prepareStatement;驱动不支持的重载一旦被调用会直接抛
+		// "Does not support prepareStatement",因此写入成功即证明未暴露该重载
+		lightDao.save(vo);
+		assertNotNull(vo.getTime(), "时间为空应自动填充当前时间");
+		assertEquals(1L,
+				((Number) querySingle("select count(1) from sqltoy_iotdb_probe where device_id = 'sequencePk'"))
+						.longValue(),
+				"sequence 策略实体时间为空应自动填充后写入");
 	}
 
 	@Test

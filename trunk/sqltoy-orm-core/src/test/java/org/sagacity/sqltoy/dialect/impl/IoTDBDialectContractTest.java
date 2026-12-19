@@ -1,7 +1,6 @@
 package org.sagacity.sqltoy.dialect.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,9 +73,9 @@ public class IoTDBDialectContractTest {
 	}
 
 	@Test
-	public void saveOrUpdateCapabilityIsFalse() {
-		assertFalse(DIALECT.supportsSaveOrUpdate(),
-				"IoTDB 无 UPSERT;能力位用于主键为空回退 save 前拦截,避免绕过方言拒绝");
+	public void saveOrUpdateCapabilityStaysEnabled() {
+		// IoTDB 无 UPSERT,但主键为空时 saveOrUpdate 回退 save,由 save 处理主键缺项(时间为空自动填充、TAG 为空拒绝)
+		assertTrue(DIALECT.supportsSaveOrUpdate(), "IoTDB saveOrUpdate 空主键须保持回退 save");
 	}
 
 	@Test

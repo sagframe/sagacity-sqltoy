@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.dialect.impl;
 
 import java.io.Serializable;
+import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.util.HashMap;
 import java.util.List;
@@ -10,13 +11,16 @@ import org.sagacity.sqltoy.callback.DecryptHandler;
 import org.sagacity.sqltoy.callback.ReflectPropsHandler;
 import org.sagacity.sqltoy.callback.UpdateRowCallback;
 import org.sagacity.sqltoy.callback.UpdateRowHandler;
+import org.sagacity.sqltoy.config.model.EntityMeta;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.dialect.utils.DialectUtils;
 import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.LockMode;
 import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.model.QueryResult;
 import org.sagacity.sqltoy.model.StoreResult;
 import org.sagacity.sqltoy.model.inner.QueryExecutorExtend;
+import org.sagacity.sqltoy.utils.BeanUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,8 +46,10 @@ import org.slf4j.LoggerFactory;
  *              使用约束:
  *              <ul>
  *              <li>实体主键必须是时间戳列且用 <b>ASSIGN</b> 策略——TDengine 无自增/序列,
- *              {@code getGeneratedKeys} 不支持(实测报 "this operation is NOT
- *              supported")。</li>
+	 *              {@code getGeneratedKeys} 不支持(实测报 "this operation is NOT
+	 *              supported")。</li>
+	 *              <li>单条 save(saveOrUpdate 空主键回退亦同)时主键为空会自动填充当前时间(按主键字段类型
+	 *              Date/Timestamp/LocalDateTime);批量 saveAll 不填充,多条同时间会相互覆盖,须由调用方显式赋值。</li>
  *              <li>子表名(:tb)由驱动内联进 SQL,务必在 service 层做白名单校验防注入。</li>
  *              </ul>
  *
@@ -57,6 +63,7 @@ import org.slf4j.LoggerFactory;
  * @version v1.0,Date:2022-09-13
  * @modify Date:2026-10-28,依据 TDengine 3.3.6.x 实测厘清支持边界:查询/对象插入可用,
  *         读操作忽略行锁,不支持操作改为 TDengine 具体原因说明(原为通用未支持文案)
+ * @modify Date:2026-12-19,单条 save 主键(主时间戳)为空时自动填充当前时间
  */
 @SuppressWarnings({ "rawtypes" })
 public class TDengineDialect extends DefaultDialect {
@@ -148,10 +155,19 @@ public class TDengineDialect extends DefaultDialect {
 				lockWaitTimeout, conn, profile, tableName, fetchSize, maxRows, queryTimeout);
 	}
 
+	/**
+	 * 标准单表列清单 insert,写已存在子表/普通表可用;主键须为 ASSIGN 时间戳策略。
+	 * <p>
+	 * update 2026-12-19 主键(主时间戳)为空时自动填充当前时间后再走通用插入。TDengine 主键即首列时间戳且不允许为空,
+	 * 此前为空直接 insert 会被数据库拒绝(0x216: Primary timestamp column should not be null)。
+	 * 仅处理单条 save(saveOrUpdate 空主键回退亦经此入口);批量 saveAll 不做填充——同批多条取同一时间会相互覆盖,
+	 * 须由调用方显式赋值。
+	 * </p>
+	 */
 	@Override
 	public Object save(SqlToyContext sqlToyContext, Serializable entity, Connection conn, DBProfile profile,
 			String tableName) throws Exception {
-		// 标准单表列清单 insert,写已存在子表/普通表可用;主键须为 ASSIGN 时间戳策略
+		fillEmptyPKWithCurrentTime(sqlToyContext, entity);
 		return super.save(sqlToyContext, entity, conn, profile, tableName);
 	}
 
@@ -193,11 +209,33 @@ public class TDengineDialect extends DefaultDialect {
 		throw new UnsupportedOperationException("TDengine 无 UPDATE 语句(时序库追加写模型),更新请用相同时间戳重新 INSERT 覆盖(3.x 为列级合并)!");
 	}
 
-	@Override
-	public boolean supportsSaveOrUpdate() {
-		// 无 UPSERT 语义,主键为空时的回退 save 也必须由方言能力拦下
-		return false;
+	/**
+	 * 主键为空时按主键字段的 Java 类型用当前时间填充
+	 *
+	 * @param sqlToyContext
+	 * @param entity
+	 * @return 是否发生了填充(无主键、联合主键、主键已有值或主键字段不是 Date/Timestamp/LocalDateTime 时不处理)
+	 */
+	public boolean fillEmptyPKWithCurrentTime(SqlToyContext sqlToyContext, Serializable entity) {
+		EntityMeta entityMeta = sqlToyContext.getEntityMeta(entity.getClass());
+		String[] ids = entityMeta.getIdArray();
+		// 仅处理单主键,且当前确实为空
+		if (ids == null || ids.length != 1 || BeanUtil.getProperty(entity, ids[0]) != null) {
+			return false;
+		}
+		Field field = DialectUtils.getDeclaredField(entity.getClass(), ids[0]);
+		Object value = DialectUtils.currentTimeForFieldType(field == null ? null : field.getType());
+		if (value == null) {
+			logger.warn("TDengine 主键字段[{}]不是 Date/Timestamp/LocalDateTime 时间类型,主键为空时不自动填充,请显式赋值!",
+					ids[0]);
+			return false;
+		}
+		BeanUtil.setProperty(entity, ids[0], value);
+		return true;
 	}
+
+	// update 2026-12-19 不覆写 supportsSaveOrUpdate()(默认支持):TDengine 虽无 UPSERT,
+	// 但主键为空时 saveOrUpdate 回退 save 并自动填充主时间戳(见上方 save),主键非空仍由下方 saveOrUpdate 拒绝
 
 	@Override
 	public Long saveOrUpdate(SqlToyContext sqlToyContext, Serializable entity, String[] forceUpdateFields,
