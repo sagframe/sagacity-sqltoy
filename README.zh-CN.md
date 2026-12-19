@@ -1,7 +1,7 @@
 [English](README.md) | 简体中文
 
 <p align="center">
-    <img src="https://img.shields.io/badge/SqlToy-6.0.20-blue" alt="version">
+    <img src="https://img.shields.io/badge/SqlToy-6.0.21-blue" alt="version">
     <a target="_blank" href="LICENSE"><img src="https://img.shields.io/:license-Apache%202.0-blue.svg"></a>
     <a target="_blank" href="https://github.com/sagframe/sagacity-sqltoy"><img src="https://img.shields.io/github/stars/sagframe/sagacity-sqltoy.svg?style=social"/></a>
     <a target="_blank" href="https://gitee.com/sagacity/sagacity-sqltoy"><img src="https://gitee.com/sagacity/sagacity-sqltoy/badge/star.svg?theme=white" /></a>
@@ -36,7 +36,7 @@ SqlToy 是 JPA 式对象操作与 SQL 优先查询的融合体，是简单业务
 
 QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) ｜ [GitHub](https://github.com/sagframe/sagacity-sqltoy) ｜ [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
 
-## 📦 最新版本 6.0.20
+## 📦 最新版本 6.0.21
 
 ```xml
 <dependency>
@@ -45,8 +45,8 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 	<!-- solon 适配版本 <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
 	<!-- 传统spring项目 <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- 单纯sqltoy <artifactId>sagacity-sqltoy</artifactId> -->
-	<!-- jdk8 对应的版本号为：5.6.101.jre8（随 6.0.x 线全量同步，同样支持 quickvo-maven-plugin 插件） -->
-	<version>6.0.20</version>
+	<!-- jdk8 对应的版本号为：5.6.102.jre8（随 6.0.x 线全量同步 + 6.0.21 关键缺陷同步，同样支持 quickvo-maven-plugin 插件） -->
+	<version>6.0.21</version>
 </dependency>
 ```
 
@@ -56,7 +56,7 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-quarkus</artifactId>
-	<version>1.0.4</version>
+	<version>1.0.5</version>
 </dependency>
 ```
 
@@ -64,7 +64,10 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 > 从 5.6.x 升级到 6.0.x 的变更点（`parallQuery→parallelQuery` 更名、连接反调 `DBProfile` 签名、包结构调整等）请参阅[《6.0 升级指南》](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0)。
 
 > [!IMPORTANT]
-> **最新版本 6.0.19 / 6.0.20（升级需注意）**：合并 6.0.19（2026-12-14 已发布）与 6.0.20。亮点：日期函数参数定型经 PG 家族（openGauss/GaussDB/Vastbase/HighGo/Kingbase）/DB2/DM 真库矩阵验证；自定义 count 统一走方言函数适配；Oracle 原生 identity（12c+）主键回取；修复 `instr/charindex/locate(?,?)` 位置参数静默错绑、DM `dateadd` 整数除法、union-all-count 分组分支计数、租户过滤被子查询绕过（安全级）；Spring Redis 分布式 ID 热路径优化。**行为变更**：SQL Server 支持下限提高到 **2016+**（秒/毫秒差返回 Long）；XML `<count-sql>` 与 `QueryExecutor.countSql()` 并存改为抛异常；含 `UNION/INTERSECT/EXCEPT/MINUS` 的租户 SQL 改为抛异常；cache-arg 无效别名响亮报错；Oracle/DM 日期参数须传 `Date/Timestamp` 或显式 `to_date`。Quarkus 扩展 **1.0.4**（基线 4.0.2，mongo 驱动 5.17.0 四件套对齐）。详见 [6.0.19/6.0.20 合并发布公告](announce-6.0.19-6.0.20.md)。
+> **最新版本 6.0.21（2026-12-19，升级需注意）**：`updateByQuery` 直接 set 字段的 JDBC 类型错位修复（恢复按目标字段类型传 paramsTypes，Oracle 11g CLOB ORA-01461 消除）；`ConcatWs` 位置占位符守卫（消除 `?` 被复制导致的绑定错位）；日期转换器不再对已显式 CAST 的实参二次套同型 CAST（H2 DateDiff、Oracle/DB2/DM unix_timestamp）；新增 **Apache IoTDB 2.0 表模型方言**。**行为变更**：ClickHouse 主键为空保存改为拒绝（此前静默写入 NULL/0 主键记录）；TDengine 单条 save 主键（主时间戳）为空自动填充当前时间；core 日志/异常消息中译英（约 60 条）。依赖：httpclient5 5.7、HANA ngdbc 2.31.8、mongo 5.17.0、sqlite 3.55.0.0；starter 基于 spring-boot 4.2.1。Quarkus 扩展 **1.0.5**（基线 4.0.2.1）。详见 [changelog](trunk/sqltoy-orm-core/changelog.md)。
+
+> [!IMPORTANT]
+> **6.0.19 / 6.0.20（升级需注意）**：合并 6.0.19（2026-12-14 已发布）与 6.0.20。亮点：日期函数参数定型经 PG 家族（openGauss/GaussDB/Vastbase/HighGo/Kingbase）/DB2/DM 真库矩阵验证；自定义 count 统一走方言函数适配；Oracle 原生 identity（12c+）主键回取；修复 `instr/charindex/locate(?,?)` 位置参数静默错绑、DM `dateadd` 整数除法、union-all-count 分组分支计数、租户过滤被子查询绕过（安全级）；Spring Redis 分布式 ID 热路径优化。**行为变更**：SQL Server 支持下限提高到 **2016+**（秒/毫秒差返回 Long）；XML `<count-sql>` 与 `QueryExecutor.countSql()` 并存改为抛异常；含 `UNION/INTERSECT/EXCEPT/MINUS` 的租户 SQL 改为抛异常；cache-arg 无效别名响亮报错；Oracle/DM 日期参数须传 `Date/Timestamp` 或显式 `to_date`。Quarkus 扩展 **1.0.4**（基线 4.0.2，mongo 驱动 5.17.0 四件套对齐）。详见 [6.0.19/6.0.20 合并发布公告](announce-6.0.19-6.0.20.md)。
 
 > [!TIP]
 > **6.0.15 新增**：[`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/introduction/db_migration) 切库部署一键忽略实体 schema，统一走连接默认 schema（达梦/金仓/瀚高等国产库与多租户按连接切 schema 场景零改造）；[`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/primarykey/distribute_id_namespace) 为分布式 ID 计数 key 增加命名空间，多应用/多库共用 Redis 时隔离同名表计数器。默认关闭/空，升级零动作。

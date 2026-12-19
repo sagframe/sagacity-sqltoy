@@ -61,14 +61,14 @@ QQ group: **531812227** (Chinese, real-time chat). English questions are welcome
 
 ## 📦 Compatibility & Installation
 
-Latest release: **6.0.20**
+Latest release: **6.0.21**
 
 | Item | Requirement |
 | --- | --- |
-| JDK | **17+** for the 6.0 line; **Java 21+** for the Quarkus extension; JDK 8 projects use `5.6.101.jre8` (the JDK 8 build, core synced with 6.0.20) |
+| JDK | **17+** for the 6.0 line; **Java 21+** for the Quarkus extension; JDK 8 projects use `5.6.102.jre8` (the JDK 8 build, core synced with 6.0.20 + the key 6.0.21 fixes) |
 | Spring Boot | 3.x / 4.x — auto-configuration through `sagacity-sqltoy-spring-starter` |
 | Traditional Spring | `sagacity-sqltoy-spring` (XML or Java config), no Boot required |
-| Quarkus | **Quarkus 4.0.2 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.4; Quarkus 3.x LTS is not adapted) |
+| Quarkus | **Quarkus 4.0.2.1 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.5; Quarkus 3.x LTS is not adapted) |
 | Solon | `sagacity-sqltoy-solon-plugin` |
 | Build tool | Maven 3.6+ or Gradle |
 | Database | Any JDBC database — 26 dialects built in (see [Supported Databases](#supported-databases)) |
@@ -82,8 +82,8 @@ Maven:
 	<!-- solon adapter version <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
 	<!-- traditional Spring project <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- plain sqltoy only <artifactId>sagacity-sqltoy</artifactId> -->
-	<!-- JDK 8: use 5.6.101.jre8 (JDK 8 build, core synced with 6.0.20; works with the quickvo-maven-plugin) -->
-	<version>6.0.20</version>
+	<!-- JDK 8: use 5.6.102.jre8 (JDK 8 build, core synced with 6.0.20 + the key 6.0.21 fixes; works with the quickvo-maven-plugin) -->
+	<version>6.0.21</version>
 </dependency>
 ```
 
@@ -91,20 +91,20 @@ Gradle:
 
 ```groovy
 // Groovy DSL
-implementation 'com.sagframe:sagacity-sqltoy-spring-starter:6.0.20'
+implementation 'com.sagframe:sagacity-sqltoy-spring-starter:6.0.21'
 // Kotlin DSL
-implementation("com.sagframe:sagacity-sqltoy-spring-starter:6.0.20")
+implementation("com.sagframe:sagacity-sqltoy-spring-starter:6.0.21")
 ```
 
 Swap the artifactId for the framework you use: `sagacity-sqltoy-solon-plugin` (Solon), `sagacity-sqltoy-spring` (traditional Spring), `sagacity-sqltoy` (plain Java, no framework).
 
-For Quarkus, use the official extension on its own version line (Quarkus 4.0.2 / Java 21+; apps depend on the runtime artifact only — deployment is resolved automatically by the Quarkus build toolchain):
+For Quarkus, use the official extension on its own version line (Quarkus 4.0.2.1 / Java 21+; apps depend on the runtime artifact only — deployment is resolved automatically by the Quarkus build toolchain):
 
 ```xml
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-quarkus</artifactId>
-	<version>1.0.4</version>
+	<version>1.0.5</version>
 </dependency>
 ```
 
@@ -112,7 +112,10 @@ For Quarkus, use the official extension on its own version line (Quarkus 4.0.2 /
 > For the changes when upgrading from 5.6.x to 6.0.x (the `parallQuery→parallelQuery` rename, the changed `DBProfile` signature of the connection callback, package structure adjustments, etc.), see the [6.0 Upgrade Guide](https://sagframe.github.io/sqltoy-docs/#/en/introduction/upgrade_6.0).
 
 > [!IMPORTANT]
-> **Latest — 6.0.19 / 6.0.20 (upgrade attention)**: combines 6.0.19 (published 2026-12-14) and 6.0.20. Highlights: date-function parameter typing verified across real-DB matrices for the PG family (openGauss/GaussDB/Vastbase/HighGo/Kingbase), DB2 and DM; custom count SQL unified through dialect function adaptation; Oracle native identity (12c+) key retrieval; fixes for `instr/charindex/locate(?,?)` positional silent mis-binding, DM `dateadd` integer division, union-all-count grouped-branch totals, and tenant-filter bypass via subqueries (security-grade); Spring Redis distributed-ID hot-path optimization. **Behavior changes**: SQL Server floor raised to **2016+** (second/millisecond differences return Long); XML `<count-sql>` + `QueryExecutor.countSql()` coexistence now throws; tenant SQL with `UNION/INTERSECT/EXCEPT/MINUS` now throws; invalid cache-arg aliases fail loudly; Oracle/DM date parameters require `Date/Timestamp` or explicit `to_date`. Quarkus extension **1.0.4** (baseline 4.0.2, mongo driver 5.17.0 four-artifact alignment). See the [combined 6.0.19/6.0.20 announcement](announce-6.0.19-6.0.20.en.md) (the [Chinese original](announce-6.0.19-6.0.20.md) has the full item-by-item detail).
+> **Latest — 6.0.21 (2026-12-19, upgrade attention)**: `updateByQuery` direct-set JDBC type misalignment fixed (paramsTypes restored per target field type — Oracle 11g CLOB `ORA-01461` eliminated); `ConcatWs` positional-placeholder guard (no more duplicated-`?` binding misalignment); date converters no longer double-wrap already-typed `CAST` arguments (H2 `datediff`, Oracle/DB2/DM `unix_timestamp`); new **Apache IoTDB 2.0 table-model dialect**. **Behavior changes**: ClickHouse rejects saving with an empty primary key (it used to write NULL/0-PK rows silently); TDengine single save auto-fills an empty primary timestamp with the current time; core log/exception messages are now English (~60 messages). Dependencies: httpclient5 5.7, HANA ngdbc 2.31.8, mongo 5.17.0, sqlite 3.55.0.0; starter on spring-boot 4.2.1. Quarkus extension **1.0.5** (baseline 4.0.2.1). See the [changelog](trunk/sqltoy-orm-core/changelog.md).
+
+> [!IMPORTANT]
+> **6.0.19 / 6.0.20 (upgrade attention)**: combines 6.0.19 (published 2026-12-14) and 6.0.20. Highlights: date-function parameter typing verified across real-DB matrices for the PG family (openGauss/GaussDB/Vastbase/HighGo/Kingbase), DB2 and DM; custom count SQL unified through dialect function adaptation; Oracle native identity (12c+) key retrieval; fixes for `instr/charindex/locate(?,?)` positional silent mis-binding, DM `dateadd` integer division, union-all-count grouped-branch totals, and tenant-filter bypass via subqueries (security-grade); Spring Redis distributed-ID hot-path optimization. **Behavior changes**: SQL Server floor raised to **2016+** (second/millisecond differences return Long); XML `<count-sql>` + `QueryExecutor.countSql()` coexistence now throws; tenant SQL with `UNION/INTERSECT/EXCEPT/MINUS` now throws; invalid cache-arg aliases fail loudly; Oracle/DM date parameters require `Date/Timestamp` or explicit `to_date`. Quarkus extension **1.0.4** (baseline 4.0.2, mongo driver 5.17.0 four-artifact alignment). See the [combined 6.0.19/6.0.20 announcement](announce-6.0.19-6.0.20.en.md) (the [Chinese original](announce-6.0.19-6.0.20.md) has the full item-by-item detail).
 
 > [!TIP]
 > **Introduced in 6.0.15**: [`ignore-entity-schema`](https://sagframe.github.io/sqltoy-docs/#/en/introduction/db_migration) — ignore entity-configured schema for cross-database deployments and multi-tenant per-connection schema switching; [`distribute-id-key-namespace`](https://sagframe.github.io/sqltoy-docs/#/en/primarykey/distribute_id_namespace) — namespace the distributed-ID counter keys to isolate same-named tables when apps/databases share one Redis. Off/empty by default; zero upgrade actions.
