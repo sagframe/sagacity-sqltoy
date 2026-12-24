@@ -3,10 +3,13 @@ package org.sagacity.sqltoy.plugins.function.impl;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.dialect.utils.IoTDBDialectUtils;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 import org.sagacity.sqltoy.plugins.function.IFunction;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
+import org.sagacity.sqltoy.utils.SqlUtil;
+import org.sagacity.sqltoy.utils.StringUtil;
 
 /**
  * @project sagacity-sqltoy
@@ -41,6 +44,32 @@ public class DateTrunc extends IFunction {
 
 	@Override
 	public String wrap(int dialect, String functionName, boolean hasArgs, String... args) {
+		String converted = convertTrunc(dialect, functionName, hasArgs, args);
+		if (converted != null && args != null) {
+			int sourceCount = 0;
+			for (String arg : args) {
+				sourceCount += countPositionalArgs(dialect, arg);
+			}
+			// update 2026-12-24 复制位置占位符会改变JDBC绑定(如week/quarter分支多次引用base),
+			// 无法保持参数个数时保留源函数(与DateDiff/Extract同口径)
+			if (sourceCount > 0 && sourceCount != countPositionalArgs(dialect, converted)) {
+				return super.IGNORE;
+			}
+		}
+		return converted;
+	}
+
+	private static int countPositionalArgs(int dialect, String expression) {
+		if (expression == null || expression.indexOf('?') < 0) {
+			return 0;
+		}
+		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dialect);
+		String masked = SqlConfigParseUtils.maskLiterals(
+				SqlUtil.maskSqlComments(expression, backslashEscape, dialect), backslashEscape);
+		return StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(masked), "\\?");
+	}
+
+	private String convertTrunc(int dialect, String functionName, boolean hasArgs, String... args) {
 		String funLow = functionName.toLowerCase(Locale.ROOT);
 		// 仅适配两参形式，保留单参截断及 PostgreSQL 三参 date_trunc 的显式时区。
 		if (args == null || args.length != 2) {
@@ -172,7 +201,8 @@ public class DateTrunc extends IFunction {
 			default:
 				// update 2026-12-24 MySQL系DATE(base)在KingbaseES V9 MySQL兼容模式报语法错,
 				// 改用两端均支持的标准CAST(已CAST AS DATE/DATE字面量不重复包装)
-				return "FROM_DAYS(TO_DAYS(" + castDateIfNeeded(base) + ") - WEEKDAY(" + base + "))";
+				String dateExpr = castDateIfNeeded(base);
+				return "FROM_DAYS(TO_DAYS(" + dateExpr + ") - WEEKDAY(" + dateExpr + "))";
 			}
 		}
 		// mysql语法族(含tidb/starrocks):组合形态
@@ -244,12 +274,26 @@ public class DateTrunc extends IFunction {
 
 	/**
 	 * MySQL系日期截断入参归一为DATE:CAST(x AS DATE)在MySQL与KingbaseES MySQL兼容模式均可执行
-	 * (Kingbase不接受DATE(x)写法);已是CAST(... AS DATE)或DATE字面量时返回原表达式,不重复包装
+	 * (Kingbase不接受DATE(x)写法);已是CAST(... AS DATE)/DATE字面量(含外层括号包裹)时返回原表达式不重复包装,
+	 * 源写法DATE(x)归一为CAST(x AS DATE),内层已定型时同样不重复CAST
 	 */
 	private static String castDateIfNeeded(String base) {
 		String expr = base.trim();
-		if (FunctionUtils.isTopLevelCastTo(expr, "DATE") || DATE_LITERAL.matcher(expr).find()) {
+		String pivot = expr;
+		// 剥掉整体包裹的括号用于已定型识别(命中时仍返回原表达式,保留原括号语义)
+		while (pivot.startsWith("(")) {
+			int close = StringUtil.getSymMarkIndex("(", ")", pivot, 0);
+			if (close != pivot.length() - 1) {
+				break;
+			}
+			pivot = pivot.substring(1, close).trim();
+		}
+		if (FunctionUtils.isTopLevelCastTo(pivot, "DATE") || DATE_LITERAL.matcher(pivot).find()) {
 			return expr;
+		}
+		if (pivot.length() > 5 && pivot.regionMatches(true, 0, "date(", 0, 5)
+				&& StringUtil.getSymMarkIndex("(", ")", pivot, 4) == pivot.length() - 1) {
+			return castDateIfNeeded(pivot.substring(5, pivot.length() - 1).trim());
 		}
 		return "CAST(" + expr + " AS DATE)";
 	}

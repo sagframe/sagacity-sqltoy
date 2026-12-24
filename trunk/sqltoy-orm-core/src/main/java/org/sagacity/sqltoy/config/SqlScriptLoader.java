@@ -316,7 +316,8 @@ public class SqlScriptLoader {
 				}
 			}
 			// 存在@include("sqlId") 重新组织sql
-			if (result != null && result.isHasIncludeSql()) {
+				if (result != null && result.isHasIncludeSql()) {
+					boolean kingbaseMysqlCache = isKingbaseAsMysqlCache(realDialect);
 				// 替换include的实际sql:取转换前源码(转换产物不可逆,二次适配会错)
 				String sql = result.getSourceSql() == null ? result.getSql() : result.getSourceSql();
 				boolean isParamInclude = StringUtil.matches(sql, SqlToyConstants.INCLUDE_PARAM_PATTERN);
@@ -373,7 +374,7 @@ public class SqlScriptLoader {
 				}
 				// 2023-8-19 增加了@include(:scriptName) 模式，每次都是动态的
 				// 完全是@include(sqlId)模式且 include 不存在方言变体时，下次无需再进行sql拼装，提升性能
-				if (!isParamInclude && !includeDialectSensitive) {
+				if (!isParamInclude && !includeDialectSensitive && !kingbaseMysqlCache) {
 					result.setHasIncludeSql(false);
 					// 按实际命中的缓存key(sqlId或其方言变体)原子替换,保持只解析一次的语义
 					sqlCache.put(hitKey, result);
@@ -382,7 +383,10 @@ public class SqlScriptLoader {
 		} else {
 			// 解析结果包含目标方言、快分页结构和空白参数过滤器,三者均参与缓存key
 			// (原key缺方言:同一代码SQL先按sqlite解析后,postgresql请求命中sqlite产物,跨方言复用错配)
-			String codeSqlKey = realDialect + (char) 0 + sqlType + (char) 0 + (blankToNull ? "1" : "0") + sqlKey;
+				// update 2026-12-24 KingbaseES MySQL兼容模式(dialect=mysql)代码SQL缓存与普通MySQL隔离,
+				// 防止同context多数据源共用缓存时Kingbase兼容产物与MySQL原生产物互相串用
+				String codeSqlDialect = isKingbaseAsMysqlCache(realDialect) ? realDialect.concat("@kingbase") : realDialect;
+				String codeSqlKey = codeSqlDialect + (char) 0 + sqlType + (char) 0 + (blankToNull ? "1" : "0") + sqlKey;
 			result = codeSqlCache.get(codeSqlKey);
 			if (result == null) {
 				boolean hasInclude = StringUtil.matches(sqlKey, SqlToyConstants.INCLUDE_PATTERN);
@@ -428,6 +432,14 @@ public class SqlScriptLoader {
 	 * @param dialect 已小写规整的方言识别名
 	 * @return 命中的方言变体配置,不存在返回null
 	 */
+	private boolean isKingbaseAsMysqlCache(String dialect) {
+		if (!Dialect.MYSQL.equalsIgnoreCase(dialect) && !Dialect.MYSQL57.equalsIgnoreCase(dialect)) {
+			return false;
+		}
+		DBProfile profile = SqlToyThreadDataHolder.getDBProfile();
+		return profile != null && profile.isKingbase();
+	}
+
 	public SqlToyConfig getDialectVariant(String sqlKey, String dialect) {
 		if (StringUtil.isBlank(dialect)) {
 			return null;

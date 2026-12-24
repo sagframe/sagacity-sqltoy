@@ -97,6 +97,47 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 		}
 	}
 
+	/** 开发源写法已带单引号单位/已CAST时,Kingbase连接档案下转换结果不重复加引号/不重复CAST */
+	@Test
+	public void quotedUnitAndCastIdempotenceForKingbaseMysql() {
+		DBProfile previous = SqlToyThreadDataHolder.getDBProfile();
+		SqlToyThreadDataHolder.setDBProfile(effectiveProfile);
+		try {
+			assertEquals("select TIMESTAMPADD('WEEK', (1+0), create_time) from t",
+					FunctionUtils.getDialectSql("select dateadd('week', 1+0, create_time) from t", "mysql"));
+			assertEquals("select DATE_ADD(create_time, INTERVAL '1' DAY) from t",
+					FunctionUtils.getDialectSql("select date_add(create_time, INTERVAL '1' DAY) from t", "mysql"));
+			assertEquals("select timestampdiff('HOUR','2026-03-20 10:30:00','2026-03-21 10:30:00') from t",
+					FunctionUtils.getDialectSql(
+							"select datediff('hour','2026-03-20 10:30:00','2026-03-21 10:30:00') from t", "mysql"));
+			assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(CAST(create_time AS DATE))) from t",
+					FunctionUtils.getDialectSql("select trunc(create_time,'IW') from t", "mysql"));
+			assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(CAST(create_time AS DATE))) from t",
+					FunctionUtils.getDialectSql("select trunc(CAST(create_time AS DATE),'IW') from t", "mysql"));
+			// 位置占位符安全:不复制/颠倒?参数
+			assertEquals("select (-timestampdiff('MICROSECOND',?,?) * 0.000001) from t",
+					FunctionUtils.getDialectSql("select extract(epoch from (? - ?)) from t", "mysql"));
+			assertEquals("select trunc(?, 'IW') from t",
+					FunctionUtils.getDialectSql("select trunc(?, 'IW') from t", "mysql"));
+			assertEquals("select CAST(? AS DATE) from t",
+					FunctionUtils.getDialectSql("select trunc(?, 'DD') from t", "mysql"));
+			assertEquals("select add_months(?, ?) from t",
+					FunctionUtils.getDialectSql("select add_months(?, ?) from t", "mysql"));
+			assertEquals("select date_add(?, INTERVAL ? DAY) from t",
+					FunctionUtils.getDialectSql("select date_add(?, INTERVAL ? DAY) from t", "mysql"));
+			assertEquals("select TIMESTAMPADD('WEEK', (?), ?) from t",
+					FunctionUtils.getDialectSql("select dateadd(week, ?, ?) from t", "mysql"));
+			assertEquals("select timestampdiff('HOUR', ?, ?) from t",
+					FunctionUtils.getDialectSql("select datediff(hour, ?, ?) from t", "mysql"));
+		} finally {
+			if (previous == null) {
+				SqlToyThreadDataHolder.clearDBProfile();
+			} else {
+				SqlToyThreadDataHolder.setDBProfile(previous);
+			}
+		}
+	}
+
 	/** 静态XML SQL(启动期无连接档案解析)在运行期Kingbase连接档案下按sourceSql重适配为Kingbase兼容形态 */
 	@Test
 	public void staticSqlConfigReparseForKingbaseMysql() {

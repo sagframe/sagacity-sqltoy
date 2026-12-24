@@ -236,6 +236,10 @@ public class DDLConvertTypeMatrixTest {
 		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.H2), "h2→CLOB");
 		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.DB2), "db2→CLOB");
 		assertEquals("NCLOB", DDLUtils.convertType(longtext, DBType.HANA), "hana→NCLOB");
+		// update 2026-12-24 Doris/StarRocks文本LOB沿用CLOB/LONGVARCHAR分支的TEXT口径(真库实测:StarRocks建TEXT列
+		// 映射varchar(65533)、Doris映射text,与STRING同映射,均接受TEXT DDL,与binary侧STRING/VARBINARY各自独立口径)
+		assertEquals("TEXT", DDLUtils.convertType(longtext, DBType.DORIS), "doris→TEXT(真库实测可用)");
+		assertEquals("TEXT", DDLUtils.convertType(longtext, DBType.STARROCKS), "starrocks→TEXT(真库实测可用)");
 		// quickvo带长度(如Integer.MAX_VALUE)时不再生成VARCHAR(10485760),仍按LOB
 		ColumnMeta sized = colNative(Types.VARCHAR, "LONGTEXT");
 		sized.setColumnSize(Integer.MAX_VALUE);

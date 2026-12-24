@@ -552,7 +552,7 @@ public class CommonFuncDialectTest {
 				c("select trunc(create_time,'Q') from t", "starrocks"));
 		assertEquals("select CAST(CONCAT(EXTRACT(YEAR FROM create_time),'-',LPAD(FLOOR((EXTRACT(MONTH FROM create_time)-1)/3)*3+1,2,'0'),'-01') AS DATE) from t",
 				c("select trunc(create_time,'Q') from t", "mysql"));
-		assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(create_time)) from t",
+		assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(CAST(create_time AS DATE))) from t",
 				c("select trunc(create_time,'IW') from t", "mysql"));
 		assertEquals("select CAST(create_time AS DATE) from t", c("select trunc(create_time,'DD') from t", "mysql"));
 		// update 2026-12-24 已CAST AS DATE/DATE字面量不重复CAST
@@ -560,6 +560,20 @@ public class CommonFuncDialectTest {
 				c("select trunc(cast(create_time as date),'IW') from t", "mysql"));
 		assertEquals("select CAST(create_time AS DATE) from t",
 				c("select trunc(CAST(create_time AS DATE),'DD') from t", "mysql"));
+		// update 2026-12-24 外层括号包裹的已CAST/ DATE字面量同样不重复CAST; 源DATE(x)归一为CAST避免Kingbase非法函数
+		assertEquals("select (CAST(create_time AS DATE)) from t",
+				c("select trunc((CAST(create_time AS DATE)),'DD') from t", "mysql"));
+		assertEquals("select CAST('2026-03-20' AS DATE) from t",
+				c("select trunc(DATE('2026-03-20'),'DD') from t", "mysql"));
+		assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(CAST(create_time AS DATE))) from t",
+				c("select trunc(DATE(create_time),'IW') from t", "mysql"));
+		// update 2026-12-24 开发源写法已带单引号单位(如dateadd('week',n,x))按目标方言正常转换,不重复加引号
+		assertEquals("select TIMESTAMPADD(WEEK, (1+0), create_time) from t",
+				c("select dateadd('week', 1+0, create_time) from t", "mysql"));
+		assertEquals("select DATE_ADD(create_time, INTERVAL '1' DAY) from t",
+				c("select date_add(create_time, INTERVAL '1' DAY) from t", "mysql"));
+		assertEquals("select timestampdiff(HOUR,'2026-03-20 10:30:00','2026-03-21 10:30:00') from t",
+				c("select datediff('hour','2026-03-20 10:30:00','2026-03-21 10:30:00') from t", "mysql"));
 		// sqlserver:DATEFROMPARTS族
 		assertEquals("select DATEFROMPARTS(YEAR(create_time),MONTH(create_time),1) from t",
 				c("select date_trunc('month', create_time) from t", "sqlserver"));
@@ -579,6 +593,25 @@ public class CommonFuncDialectTest {
 		assertEquals("select trunc(score,2) from t", c("select truncate(score,2) from t", "oracle"));
 	}
 
+
+	@Test
+	public void positionalPlaceholderSafety() {
+		// update 2026-12-24 函数适配转换不得复制/颠倒位置占位符:多次引用base的截断保留源函数;
+		// add_months/date_add/date_sub双占位符避免TIMESTAMPADD参数序颠倒
+		assertEquals("select CAST(? AS DATE) from t", c("select trunc(?, 'DD') from t", "mysql"));
+		assertEquals("select trunc(?, 'IW') from t", c("select trunc(?, 'IW') from t", "mysql"));
+		assertEquals("select trunc(?, 'Q') from t", c("select trunc(?, 'Q') from t", "mysql"));
+		assertEquals("select (-timestampdiff(MICROSECOND,?,?) * 0.000001) from t",
+				c("select extract(epoch from (? - ?)) from t", "mysql"));
+		assertEquals("select DATE_ADD(?, INTERVAL ? MONTH) from t", c("select add_months(?, ?) from t", "mysql"));
+		assertEquals("select date_add(?, INTERVAL ? DAY) from t",
+				c("select date_add(?, INTERVAL ? DAY) from t", "mysql"));
+		assertEquals("select date_sub(?, INTERVAL ? DAY) from t",
+				c("select date_sub(?, INTERVAL ? DAY) from t", "mysql"));
+		assertEquals("select TIMESTAMPADD(WEEK, (?), ?) from t", c("select dateadd(week, ?, ?) from t", "mysql"));
+		assertEquals("select timestampdiff(HOUR, ?, ?) from t",
+				c("select datediff(hour, ?, ?) from t", "mysql"));
+	}
 
 	@Test
 	public void modConversions() {
