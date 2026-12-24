@@ -65,7 +65,7 @@ Latest release: **6.0.22**
 
 | Item | Requirement |
 | --- | --- |
-| JDK | **17+** for the 6.0 line; **Java 21+** for the Quarkus extension; JDK 8 projects use `5.6.102.jre8` (the JDK 8 build, maintained on its own branch) |
+| JDK | **17+** for the 6.0 line; **Java 21+** for the Quarkus extension; JDK 8 projects use `5.6.103.jre8` (the JDK 8 build, maintained on its own branch) |
 | Spring Boot | 3.x / 4.x — auto-configuration through `sagacity-sqltoy-spring-starter` |
 | Traditional Spring | `sagacity-sqltoy-spring` (XML or Java config), no Boot required |
 | Quarkus | **Quarkus 4.0.2.1 / Java 21+** through the official extension `sagacity-sqltoy-quarkus` (independent version line, currently 1.0.6; Quarkus 3.x LTS is not adapted) |
@@ -82,7 +82,7 @@ Maven:
 	<!-- solon adapter version <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
 	<!-- traditional Spring project <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- plain sqltoy only <artifactId>sagacity-sqltoy</artifactId> -->
-	<!-- JDK 8: use 5.6.102.jre8 (JDK 8 build, maintained on its own branch; works with the quickvo-maven-plugin) -->
+	<!-- JDK 8: use 5.6.103.jre8 (JDK 8 build, maintained on its own branch; works with the quickvo-maven-plugin) -->
 	<version>6.0.22</version>
 </dependency>
 ```

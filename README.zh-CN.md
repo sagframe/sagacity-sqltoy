@@ -45,7 +45,7 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 	<!-- solon 适配版本 <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
 	<!-- 传统spring项目 <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- 单纯sqltoy <artifactId>sagacity-sqltoy</artifactId> -->
-	<!-- jdk8 对应版本号为：5.6.102.jre8（独立分支维护，同样支持 quickvo-maven-plugin 插件） -->
+	<!-- jdk8 对应版本号为：5.6.103.jre8（独立分支维护，同样支持 quickvo-maven-plugin 插件） -->
 	<version>6.0.22</version>
 </dependency>
 ```
