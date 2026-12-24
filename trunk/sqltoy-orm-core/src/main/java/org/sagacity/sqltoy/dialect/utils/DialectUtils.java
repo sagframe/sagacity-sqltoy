@@ -76,6 +76,7 @@ import org.sagacity.sqltoy.utils.CollectionUtil;
 import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 import org.sagacity.sqltoy.utils.DateUtil;
+import org.sagacity.sqltoy.utils.NativeTypeUtils;
 import org.sagacity.sqltoy.utils.ReservedWordsUtil;
 import org.sagacity.sqltoy.utils.ResultUtils;
 import org.sagacity.sqltoy.utils.SqlUtil;
@@ -956,7 +957,8 @@ public class DialectUtils {
 			realParams = CollectionUtil.arrayToList(sqlToyResult.getParamsValue());
 		}
 		SqlExecuteStat.showSql("execute saveOrUpdate sql", realSql, null);
-		final Integer[] updateTypes = entityMeta.getFieldsTypeArray(true);
+		final Integer[] updateTypes = resolveOracleLobBindTypes(entityMeta, entityMeta.getFieldsArray(true),
+				entityMeta.getFieldsTypeArray(true), dbType);
 		InsertRowCallbackHandler bindHandler = null;
 		// update 2026-9-5
 		// sqlserver的timestamp(rowversion)列不能赋值,merge/insert语句生成时已排除该列,绑定时同步跳过对应参数保持占位符对齐
@@ -1140,6 +1142,17 @@ public class DialectUtils {
 					// update 2026-11-22 hana merge using select裸?被推断VARCHAR,与BOOLEAN列冲突
 					// ([266]inconsistent datatype VARCHAR incompatible BOOLEAN,真库实证);显式cast定型
 					sql.append("cast(? as BOOLEAN)");
+				} else if ((DBType.ORACLE == dbType || DBType.ORACLE11 == dbType)
+						&& NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), extType)) {
+					// update 2026-12-23 Oracle文本LOB仅NCLOB需SQL定型:绑定阶段已按字段元数据切CLOB/NCLOB,
+					// CLOB绑定下裸?的null/超长文本/merge两端同型均通过(11g/23ai真库实证),无需to_clob。
+					// NCLOB在Oracle23ai的NULL参数即使setNull(NCLOB),裸?的nvl仍报ORA-12704,须保留to_nclob(?);
+					// 非空NCLOB绑定与CLOB路径均正常。
+					if (NativeTypeUtils.isNationalTextLob(fieldMeta.getNativeType(), extType)) {
+						sql.append("to_nclob(?)");
+					} else {
+						sql.append("?");
+					}
 				} else {
 					sql.append("?");
 				}
@@ -1783,7 +1796,8 @@ public class DialectUtils {
 							sql.append("?");
 						}
 					} else if (fieldMeta.getType() == java.sql.Types.BOOLEAN
-							&& (dbType == DBType.VASTBASE || dbType == DBType.HANA)) {
+							&& (dbType == DBType.VASTBASE || dbType == DBType.HANA || dbType == DBType.OPENGAUSS
+									|| dbType == DBType.GAUSSDB || dbType == DBType.MOGDB || dbType == DBType.STARDB)) {
 						// update 2026-11-22 vastbase
 						// boolean:驱动setBoolean发smallint拒收,绑定setObject(文本,OTHER)(见SqlUtil),
 						// update以cast(? as
@@ -1792,7 +1806,27 @@ public class DialectUtils {
 						// [266]inconsistent datatype VARCHAR incompatible BOOLEAN(真库实证);cast(? as
 						// boolean)
 						// 后coalesce两端同型通过(merge路径的同类cast由DialectUtils merge分支承担)
+						// update 2026-12-23 openGauss系(OPENGAUSS/GAUSSDB/MOGDB/STARDB):coalesce(?,flag)
+						// 裸?按smallint(setBoolean)/varchar(setString)定型,报COALESCE types smallint and
+						// boolean cannot be matched(真库实证);cast(? as boolean)定型后各绑定均通过
 						sql.append("cast(? as boolean)");
+					} else if (dbType == DBType.DM && DMDialectUtils.isTextLobField(fieldMeta)) {
+						// update 2026-12-23 DM TEXT/CLOB列弹性修改:null参数被定型为VARCHAR后coalesce结果类型退化为
+						// VARCHAR(32767),列中已有数据超长时报"-6108 字符串截断"(setNull(CLOB)同样失败,且结果类型
+						// 随该SQL首次执行的参数类型而定,行为不稳定;真库实证);cast(? as CLOB)定型后两端同型,
+						// null保持原值/非null赋值(setString/setClob)均正常
+						sql.append("cast(? as CLOB)");
+					} else if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
+							&& NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), fieldMeta.getType())) {
+						// update 2026-12-23 Oracle文本LOB仅NCLOB需SQL定型:绑定阶段已按字段元数据切CLOB/NCLOB,
+						// CLOB绑定下裸?的null保留/超长文本(60000字节)在11g/23ai均通过,无需to_clob。
+						// NCLOB列在Oracle23ai的NULL参数即使setNull(NCLOB),裸?的nvl仍报ORA-12704,须保留to_nclob(?);
+						// 非空NCLOB绑定与CLOB路径均正常。
+						if (NativeTypeUtils.isNationalTextLob(fieldMeta.getNativeType(), fieldMeta.getType())) {
+							sql.append("to_nclob(?)");
+						} else {
+							sql.append("?");
+						}
 					} else {
 						// 解决sqlserver decimal 类型小数位丢失问题
 						if (isMSsql && fieldMeta.getType() == java.sql.Types.DECIMAL) {
@@ -2491,7 +2525,8 @@ public class DialectUtils {
 		// 保持占位符与参数严格1:1(自SqlServerDialectUtils.save迁入;identity/sequence场景参数按rejectId反射,
 		// 类型与参数必须同源,不能直接用fieldsTypeArray)
 		Object[] rowBindValues = paramValues;
-		Integer[] rowBindTypes = entityMeta.getFieldsTypeArray(true);
+		Integer[] rowBindTypes = resolveOracleLobBindTypes(entityMeta, reflectColumns,
+				entityMeta.getFieldsTypeArray(true), dbType);
 		if (dbType != null && dbType.intValue() == DBType.SQLSERVER) {
 			int[] keepIndex = new int[reflectColumns.length];
 			int keepCnt = 0;
@@ -2771,7 +2806,8 @@ public class DialectUtils {
 		// sqlserver的rowversion列在insert语句生成时已排除,绑定参数行与类型数组需按reflectColumns平行剔除,
 		// 保持占位符与参数严格1:1(自SqlServerDialectUtils.saveAll迁入;identity/sequence场景参数本就按rejectId反射,
 		// 类型必须与参数同源,不能直接用fieldsTypeArray)
-		Integer[] bindTypes = entityMeta.getFieldsTypeArray(true);
+		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, reflectColumns,
+				entityMeta.getFieldsTypeArray(true), dbType);
 		List<Object[]> bindParams = realParams;
 		if (dbType != null && dbType.intValue() == DBType.SQLSERVER) {
 			int[] keepIndex = new int[reflectColumns.length];
@@ -2894,7 +2930,8 @@ public class DialectUtils {
 		// update 2026-9-6
 		// sqlserver的rowversion列在merge/insert语句生成时已按校准判据排除,绑定参数行与类型数组需同步剔除该列,
 		// 保持占位符与参数严格1:1(此前saveAllIgnoreExist路径遗漏)
-		Integer[] bindTypes = entityMeta.getFieldsTypeArray(true);
+		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, entityMeta.getFieldsArray(true),
+				entityMeta.getFieldsTypeArray(true), dbType);
 		if (dbType != null && dbType.intValue() == DBType.SQLSERVER) {
 			String[] fields = entityMeta.getFieldsArray(true);
 			int rejectCnt = 0;
@@ -2929,6 +2966,47 @@ public class DialectUtils {
 		}
 		return SqlUtil.batchUpdateForPOJO(sqlToyContext.getTypeHandler(), realSql, realParams, bindTypes, batchSize,
 				autoCommit, conn, profile);
+	}
+
+	/**
+	 * Oracle LOB字段绑定兼容:文本LOB字段声明jdbcType=VARCHAR/OTHER+nativeType=LONGTEXT/NCLOB时,
+	 * 若绑定类型仍沿用jdbcType会走setString;Oracle 11g对超过4000字节的setString按LONG发送报ORA-01461
+	 * (真库实证),而绑定切CLOB/NCLOB后走setClob/setNClob正常。切换后CLOB的裸?无需to_clob(11g/23ai实证),
+	 * NCLOB在Oracle23ai的NULL参数裸?仍报ORA-12704,SQL继续用to_nclob(?)。文本LOB切换见NativeTypeUtils。
+	 * 同理非BLOB映射的二进制LOB字段绑定仍按BINARY/VARBINARY(RAW(2000))定型,裸 nvl(?,列) 对BLOB列
+	 * 已有数据>2000字节报ORA-22835(真库实证),须切BLOB走setBlob/setNull(BLOB)两端同型。
+	 * 字段元数据已能确认实际是LOB,故仅将这些字段的绑定类型切换为CLOB/NCLOB/BLOB(不按值长度猜测,
+	 * 不影响普通标量字段及原生LOB映射);返回副本,不修改EntityMeta共享类型数组。
+	 */
+	private static Integer[] resolveOracleLobBindTypes(EntityMeta entityMeta, String[] fields, Integer[] types,
+			Integer dbType) {
+		// update 2026-12-23 IDENTITY/SEQUENCE 的 save/saveAll 传入 fields=rejectId(去主键)、types=含主键全量,
+		// 主键排末尾(EntityManager fieldList 非主键先入、ID 最后追加),故 types 前 fields.length 项与 fields
+		// 前缀对齐;原 types.length!=fields.length 直接返回会整段跳过 LOB 绑定适配(大文本仍按 VARCHAR 绑定,
+		// 旧 ojdbc 有 ORA-01461 风险)。改为仅 types 短于 fields 才退回,调整时按 fields 长度建数组与绑定值
+		// (reflectColumns 同源)严格对齐;匹配案(fields.length==types.length)arraycopy 全量等价原 clone,行为不变
+		if (types == null || fields == null || types.length < fields.length || dbType == null
+				|| (dbType.intValue() != DBType.ORACLE && dbType.intValue() != DBType.ORACLE11)) {
+			return types;
+		}
+		Integer[] adjusted = null;
+		FieldMeta fieldMeta;
+		Integer bindType;
+		for (int i = 0; i < fields.length; i++) {
+			fieldMeta = entityMeta.getFieldMeta(fields[i]);
+			if (fieldMeta == null) {
+				continue;
+			}
+			bindType = NativeTypeUtils.getLobBindType(fieldMeta.getNativeType(), fieldMeta.getType());
+			if (bindType != null && !bindType.equals(types[i])) {
+				if (adjusted == null) {
+					adjusted = new Integer[fields.length];
+					System.arraycopy(types, 0, adjusted, 0, fields.length);
+				}
+				adjusted[i] = bindType;
+			}
+		}
+		return adjusted == null ? types : adjusted;
 	}
 
 	/**
@@ -2986,7 +3064,8 @@ public class DialectUtils {
 				BeanUtil.getUnifyFieldIndex(sqlToyContext.getUnifyFieldsHandler(), paramsName, 2), fieldsValues);
 		// update 2026-9-5 sqlserver的rowversion列在update set生成时被排除,绑定的参数数组需同步剔除,保持占位符对齐
 		Object[] bindValues = fieldsValues;
-		Integer[] bindTypes = entityMeta.getFieldsTypeArray(true);
+		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, paramsName,
+				entityMeta.getFieldsTypeArray(true), dbType);
 		if (dbType != null && dbType.intValue() == DBType.SQLSERVER) {
 			String[] fields = entityMeta.getFieldsArray(true);
 			List<String> tmpNames = new ArrayList<String>();
@@ -3374,7 +3453,8 @@ public class DialectUtils {
 		}
 		SqlExecuteStat.showSql("batch update [" + realParams.size() + "] rows", realSql, null);
 		// update 2026-9-5 sqlserver的rowversion列在update set生成时被排除,绑定的参数需同步剔除,保持占位符对齐
-		Integer[] bindTypes = entityMeta.getFieldsTypeArray(true);
+		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, entityMeta.getFieldsArray(true),
+				entityMeta.getFieldsTypeArray(true), dbType);
 		if (dbType != null && dbType.intValue() == DBType.SQLSERVER) {
 			String[] fields = entityMeta.getFieldsArray(true);
 			boolean hasRowVersion = false;

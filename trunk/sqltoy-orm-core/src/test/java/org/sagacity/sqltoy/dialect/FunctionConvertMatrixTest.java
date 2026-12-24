@@ -97,7 +97,7 @@ public class FunctionConvertMatrixTest {
 	@Test
 	public void substrSqlServerTwoArgs() {
 		String converted = convert("select substr(name,2) from t", "sqlserver");
-		assertTrue(converted.contains("substring(name,2,len(name))"), "sqlserver两参substr应补长度: " + converted);
+		assertTrue(converted.contains("substring(name,2,2147483647)"), "sqlserver两参substr应补长度: " + converted);
 	}
 
 	@Test
@@ -196,18 +196,18 @@ public class FunctionConvertMatrixTest {
 		// update 2026-10-4 负起点字面量:mysql惯用substr(s,-n)取末n位,原仅sqlserver两参转RIGHT,
 		// pg系substring(s,-n)按"串首之前偏移"返回整串静默错值、db2报SQL0138
 		String pg = convert("select substr(name,-2) from t", "postgresql");
-		assertTrue(pg.contains("RIGHT(name,2)") && pg.contains("else '' end"),
+		assertTrue(pg.contains("RIGHT(name,2)") && pg.contains("length(name)<2 then ''"),
 				"pg两参负起点应转RIGHT且短串(|n|>串长)返回空串(mysql契约): " + pg);
 		String db2 = convert("select substr(name,-2) from t", "db2");
 		assertTrue(db2.contains("RIGHT(name,2)") && db2.contains("else '' end"),
 				"db2两参负起点应转RIGHT且短串返回空串: " + db2);
 		String mssql = convert("select substr(name,-3) from t", "sqlserver");
-		assertTrue(mssql.contains("RIGHT(name,3)") && mssql.contains("else '' end"),
+		assertTrue(mssql.contains("RIGHT(name,3)") && mssql.contains("len(name)<3 then ''"),
 				"sqlserver两参负起点应转RIGHT且短串返回空串: " + mssql);
 		// 三参负起点转case守卫形态(update 2026-10-9 短串分支对齐mysql返回空串,
 		// 原substring(name,1,1)在串长不足n时与mysql的''偏离)
 		String threeArg = convert("select substr(name,-2,1) from t", "postgresql");
-		assertTrue(threeArg.contains("case when length(name)<2 then '' else substring(name,length(name)-2+1,1) end"),
+		assertTrue(threeArg.contains("substring(case when length(name)<2 then '' else RIGHT(name,2) end,1,1)"),
 				"三参负起点应转case守卫形态且短串返回空串: " + threeArg);
 		// H2端到端:两参取末2位、三参起点为串长-n+1
 		assertEquals("in", querySingle(convert("select substr(name,-2) from t_func where id=1", "h2")));
@@ -396,13 +396,13 @@ public class FunctionConvertMatrixTest {
 		// 正则收窄:mysql原生date()不再被误伤(to_date仅匹配自身)
 		assertEquals("select date(create_time) from t", convert("select date(create_time) from t", "mysql"),
 				"mysql原生date()应原样保留");
-		// mysql:1参DATE()取日期;2参STR_TO_DATE+格式token互换
+		// mysql:1参DATE()取日期;2参ISO格式转CAST(Kingbase mysql模式无STR_TO_DATE),非ISO仍STR_TO_DATE
 		String mysql1 = convert("select to_date(create_time) from t", "mysql");
 		assertEquals("select DATE(create_time) from t", mysql1.replaceAll("\\s+", " ").trim(),
 				"mysql 1参to_date应转DATE()");
 		String mysql2 = convert("select to_date(create_time,'yyyy-MM-dd') from t", "mysql");
-		assertTrue(mysql2.contains("STR_TO_DATE(create_time,'%Y-%m-%d')"),
-				"mysql 2参应转STR_TO_DATE且格式token互换: " + mysql2);
+		assertEquals("select CAST(create_time AS DATE) from t", mysql2.replaceAll("\\s+", " ").trim(),
+				"mysql 2参ISO日期应转CAST AS DATE: " + mysql2);
 		// pg:2参to_date(text,text)原生保留;1参转CAST AS date
 		String pg2 = convert("select to_date(create_time,'yyyy-MM-dd') from t", "postgresql");
 		assertEquals("select to_date(create_time,'yyyy-MM-dd') from t", pg2, "pg 2参to_date原生应保留");
@@ -521,10 +521,12 @@ public class FunctionConvertMatrixTest {
 					"mysql三参datediff(day)应转DATEDIFF");
 			// 年/月为年月分量差
 			String mysqlYear = convert("select datediff(year,start_time,end_time) from t", "mysql");
-			assertEquals("select (YEAR(end_time) - YEAR(start_time)) from t",
-					mysqlYear.replaceAll("\\s+", " ").trim(), "mysql年差应为年分量差");
+			assertEquals(
+					"select (EXTRACT(YEAR FROM CAST(end_time AS DATE)) - EXTRACT(YEAR FROM CAST(start_time AS DATE))) from t",
+					mysqlYear.replaceAll("\\s+", " ").trim(), "mysql年差应为年分量差(EXTRACT+CAST兼容Kingbase mysql模式)");
 			String mysqlMonth = convert("select datediff(month,start_time,end_time) from t", "mysql");
-			assertEquals("select ((YEAR(end_time) - YEAR(start_time))*12 + MONTH(end_time) - MONTH(start_time)) from t",
+			assertEquals(
+					"select ((EXTRACT(YEAR FROM CAST(end_time AS DATE)) - EXTRACT(YEAR FROM CAST(start_time AS DATE)))*12 + EXTRACT(MONTH FROM CAST(end_time AS DATE)) - EXTRACT(MONTH FROM CAST(start_time AS DATE))) from t",
 					mysqlMonth.replaceAll("\\s+", " ").trim(), "mysql月差应为年月分量差");
 			// pg系:两参/三参day用::date自然天差值(规避date_part应用于date相减整数报错)
 			String pg2 = convert("select datediff(end_time,start_time) from t", "postgresql");

@@ -1,6 +1,9 @@
 package org.sagacity.sqltoy.utils;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
@@ -52,7 +55,137 @@ public class NativeTypeUtils {
 	/** uuid族(pg源的uuid列,java承载String) */
 	public static final String FAMILY_UUID = "uuid";
 
+	/** 文本LOB族nativeType基础名(quickvo按源库元数据生成实体时带入) */
+	private static final Set<String> TEXT_LOB_NATIVE_TYPES = new HashSet<String>(
+			Arrays.asList("text", "longtext", "mediumtext", "tinytext", "clob", "nclob", "longvarchar", "longnvarchar"));
+
+	/** 二进制LOB族nativeType基础名(quickvo按源库元数据生成实体时带入) */
+	private static final Set<String> BINARY_LOB_NATIVE_TYPES = new HashSet<String>(
+			Arrays.asList("blob", "longblob", "mediumblob", "tinyblob"));
+
 	private NativeTypeUtils() {
+	}
+
+	/**
+	 * 是否文本LOB字段(达梦/Oracle的TEXT/CLOB列):jdbcType属于CLOB族(CLOB/NCLOB/LONGVARCHAR/LONGNVARCHAR),
+	 * 或nativeType(去掉括号长度等修饰、大小写无关)属于文本LOB基础名——quickvo按源库元数据生成实体时
+	 * 常为 @Column(type=VARCHAR, nativeType=LONGTEXT/TEXT),而目标库实际列为TEXT/CLOB
+	 *
+	 * @param nativeType @Column(nativeType=..)原值,可null
+	 * @param jdbcType   @Column(type=..),可null
+	 * @return true表示文本LOB字段
+	 */
+	public static boolean isTextLob(String nativeType, Integer jdbcType) {
+		if (jdbcType != null) {
+			int jt = jdbcType.intValue();
+			if (jt == java.sql.Types.CLOB || jt == java.sql.Types.NCLOB || jt == java.sql.Types.LONGVARCHAR
+					|| jt == java.sql.Types.LONGNVARCHAR) {
+				return true;
+			}
+		}
+		if (StringUtil.isBlank(nativeType)) {
+			return false;
+		}
+		int bracket = nativeType.indexOf('(');
+		String baseType = (bracket > 0 ? nativeType.substring(0, bracket) : nativeType).trim().toLowerCase(Locale.ROOT);
+		return TEXT_LOB_NATIVE_TYPES.contains(baseType);
+	}
+
+	/**
+	 * 是否国家字符集文本LOB(NCLOB/LONGNVARCHAR)。Oracle的NCLOB与CLOB分属不同字符集,
+	 * nvl/tv列两端必须使用同一族(CLOB参数进入NCLOB列会报ORA-12704):
+	 * 源端为NCLOB/LONGNVARCHAR时须用to_nclob/DDL NCLOB,不能统一按CLOB处理。
+	 *
+	 * @param nativeType @Column(nativeType=..)原值,可null
+	 * @param jdbcType   @Column(type=..),可null
+	 * @return true表示NCLOB族文本LOB
+	 */
+	public static boolean isNationalTextLob(String nativeType, Integer jdbcType) {
+		if (jdbcType != null) {
+			int jt = jdbcType.intValue();
+			if (jt == java.sql.Types.NCLOB || jt == java.sql.Types.LONGNVARCHAR) {
+				return true;
+			}
+		}
+		if (StringUtil.isBlank(nativeType)) {
+			return false;
+		}
+		int bracket = nativeType.indexOf('(');
+		String baseType = (bracket > 0 ? nativeType.substring(0, bracket) : nativeType).trim().toLowerCase(Locale.ROOT);
+		return "nclob".equals(baseType) || "longnvarchar".equals(baseType);
+	}
+
+	/**
+	 * 文本LOB字段的JDBC绑定类型:声明jdbcType=VARCHAR/OTHER/LONGVARCHAR但实际为CLOB/NCLOB列时,
+	 * 按字段元数据切换为CLOB/NCLOB绑定。Oracle 11g对超4000字节的setString按LONG发送并报
+	 * ORA-01461(真库实证),setClob/setNClob正常(CLOB裸?无需to_clob;NCLOB的Oracle23ai NULL仍须to_nclob)。
+	 * 非文本LOB字段与原本已声明CLOB/NCLOB的字段保持原类型。
+	 *
+	 * @param nativeType @Column(nativeType=..)原值,可null
+	 * @param jdbcType   @Column(type=..)原绑定类型,可null
+	 * @return 适配后的绑定类型
+	 */
+	public static Integer getTextLobBindType(String nativeType, Integer jdbcType) {
+		if (jdbcType == null || !isTextLob(nativeType, jdbcType)) {
+			return jdbcType;
+		}
+		int jt = jdbcType.intValue();
+		if (jt == java.sql.Types.CLOB || jt == java.sql.Types.NCLOB) {
+			return jdbcType;
+		}
+		return isNationalTextLob(nativeType, jdbcType) ? Integer.valueOf(java.sql.Types.NCLOB)
+				: Integer.valueOf(java.sql.Types.CLOB);
+	}
+
+	/**
+	 * 是否二进制LOB字段:jdbcType属于二进制族(BINARY/VARBINARY/LONGVARBINARY/BLOB),或nativeType
+	 * (去括号、大小写无关)为blob族基础名。Oracle的BLOB列在参数按RAW/VARBINARY绑定时,nvl(?,列)会把
+	 * BLOB值转RAW(上限2000)报ORA-22835(null与setBytes均报),须将绑定类型切为BLOB(见
+	 * getBinaryLobBindType);DDL侧用于保留mysql源blob精度及跨库翻译。
+	 *
+	 * @param nativeType @Column(nativeType=..)原值,可null
+	 * @param jdbcType   @Column(type=..),可null
+	 * @return true表示二进制LOB字段
+	 */
+	public static boolean isBinaryLob(String nativeType, Integer jdbcType) {
+		if (jdbcType != null) {
+			int jt = jdbcType.intValue();
+			if (jt == java.sql.Types.BINARY || jt == java.sql.Types.VARBINARY || jt == java.sql.Types.LONGVARBINARY
+					|| jt == java.sql.Types.BLOB) {
+				return true;
+			}
+		}
+		if (StringUtil.isBlank(nativeType)) {
+			return false;
+		}
+		int bracket = nativeType.indexOf('(');
+		String baseType = (bracket > 0 ? nativeType.substring(0, bracket) : nativeType).trim().toLowerCase(Locale.ROOT);
+		return BINARY_LOB_NATIVE_TYPES.contains(baseType);
+	}
+
+	/**
+	 * 二进制LOB字段的JDBC绑定类型:声明jdbcType=BINARY/VARBINARY/LONGVARBINARY/OTHER但实际为BLOB列时,
+	 * 绑定切为BLOB(走createBlob/setBlob)。非BLOB绑定按RAW(2000)定型,裸 nvl(?,列) 对BLOB列已有数据
+	 * &gt;2000字节报ORA-22835(null与setBytes均报);切BLOB后两端同型;Oracle的BINARY/VARBINARY DDL族
+	 * 本就映射BLOB,语义一致。
+	 *
+	 * @param nativeType @Column(nativeType=..)原值,可null
+	 * @param jdbcType   @Column(type=..)原绑定类型,可null
+	 * @return 适配后的绑定类型
+	 */
+	public static Integer getBinaryLobBindType(String nativeType, Integer jdbcType) {
+		if (jdbcType == null || !isBinaryLob(nativeType, jdbcType)) {
+			return jdbcType;
+		}
+		return Integer.valueOf(java.sql.Types.BLOB);
+	}
+
+	/** 文本/二进制LOB字段的JDBC绑定类型(非LOB字段原样返回) */
+	public static Integer getLobBindType(String nativeType, Integer jdbcType) {
+		if (isTextLob(nativeType, jdbcType)) {
+			return getTextLobBindType(nativeType, jdbcType);
+		}
+		return getBinaryLobBindType(nativeType, jdbcType);
 	}
 
 	/**

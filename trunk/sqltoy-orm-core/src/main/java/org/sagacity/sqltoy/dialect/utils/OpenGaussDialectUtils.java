@@ -91,6 +91,10 @@ public class OpenGaussDialectUtils {
 						fieldMeta.getNativeType());
 		if (StringUtil.isNotBlank(specialCast)) {
 			sql.append("cast(? as " + specialCast + ")");
+		} else if (NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), jdbcType)) {
+			// update 2026-12-23 文本LOB(尤其jdbcType=OTHER+nativeType=LONGTEXT/TEXT)按DDL→TEXT同口径
+			// 定型,避免落else原样cast(? as LONGTEXT)报type不存在
+			sql.append("cast(? as text)");
 		} else if (jdbcType == java.sql.Types.VARCHAR || jdbcType == java.sql.Types.NVARCHAR
 				|| jdbcType == java.sql.Types.LONGVARCHAR || jdbcType == java.sql.Types.LONGNVARCHAR) {
 			sql.append("?");
@@ -125,13 +129,14 @@ public class OpenGaussDialectUtils {
 			sql.append("cast(? as real)");
 		} else if (jdbcType == java.sql.Types.TIME) {
 			sql.append("cast(? as time)");
-		} else if (jdbcType == java.sql.Types.CLOB) {
-			sql.append("cast(? as text)");
 		} else if (jdbcType == java.sql.Types.BOOLEAN) {
 			sql.append("cast(? as boolean)");
 		} else if (jdbcType == java.sql.Types.BINARY) {
 			sql.append("cast(? as bytea)");
-		} else if (jdbcType == java.sql.Types.BLOB) {
+		} else if (jdbcType == java.sql.Types.BLOB
+				|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
+			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY/LONGVARBINARY)与BLOB同族按bytea
+			// 定型,与DDL→BYTEA同口径;否则落else原样cast(? as LONGBLOB)报type不存在(真库实证)
 			sql.append("cast(? as bytea)");
 		} else if (jdbcType == JdbcTypes.JSON || jdbcType == JdbcTypes.JSONB) {
 			// update 2026-9-10

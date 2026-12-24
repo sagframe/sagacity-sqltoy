@@ -127,11 +127,43 @@ public class DateAdd extends IFunction {
 			String converted = IoTDBDialectUtils.dateAdd(base, unit, nn);
 			return converted == null ? super.IGNORE : converted;
 		}
+		// update 2026-12-22 mysql/mysql57字面量区间加引号并规避KingbaseES V9 mysql兼容模式的两处限制:
+		// ① INTERVAL 裸数字报语法错,须 INTERVAL 'n' UNIT(真库实测;MySQL对字符串字面量同样兼容);
+		// ② interval WEEK单位不被支持,按7天折算为DAY;
+		// update 2026-12-23 表达式实参:Kingbase mysql模式同样拒绝 INTERVAL 后接列/表达式/括号(真库实测
+		// date_add(dt,INTERVAL n DAY)/DATE_ADD(dt,INTERVAL (n) WEEK)均语法错),改通用TIMESTAMPADD(unit,expr,base);
+		// 已实测Kingbase mysql模式与MySQL 8.4对日/周/月/时及负数表达式同值,且避免WEEK单位限制
+		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
+			// 同时识别已带引号的数值区间(AddMonths产物/DATE_ADD源写法二次转换),保持幂等:
+			// DATE_ADD(x, INTERVAL '2' MONTH)再次进入时应原样保留,不能当表达式改TIMESTAMPADD
+			String numeric = mysqlNumericLiteral(n);
+			if (numeric != null) {
+				boolean negative = sub;
+				String magnitude = numeric;
+				if (magnitude.startsWith("-")) {
+					negative = !negative;
+					magnitude = magnitude.substring(1);
+				} else if (magnitude.startsWith("+")) {
+					magnitude = magnitude.substring(1);
+				}
+				if ("WEEK".equals(unit)) {
+					try {
+						magnitude = new java.math.BigDecimal(magnitude).multiply(new java.math.BigDecimal(7))
+								.stripTrailingZeros().toPlainString();
+						unit = "DAY";
+					} catch (NumberFormatException e) {
+						// mysqlNumericLiteral仅接受数字串,正常不可达;兜底保持WEEK原样交由数据库判定
+					}
+				}
+				return "DATE_ADD(" + base + ", INTERVAL '" + (negative ? "-" : "") + magnitude + "' " + unit + ")";
+			}
+			return "TIMESTAMPADD(" + unit + ", " + nn + ", " + base + ")";
+		}
 		// mysql系(含OB/tidb/doris/starrocks):date_add原生;本库原生拼写date_add/adddate透传,
 		// 外来拼写(dateadd)与date_sub/subdate统一归一为DATE_ADD形态。
 		// 纯数字interval裸拼(如-30而非-(30)):MySQL兼容库(Kingbase mysql模式)拒绝带括号的-(30)(真库实测)
-		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
-				|| dialect == DBType.STARROCKS || dialect == DBType.OCEANBASE) {
+		if (dialect == DBType.TIDB || dialect == DBType.DORIS || dialect == DBType.STARROCKS
+				|| dialect == DBType.OCEANBASE) {
 			if ("date_add".equals(funLow) || "adddate".equals(funLow)) {
 				return super.IGNORE;
 			}
@@ -244,6 +276,21 @@ public class DateAdd extends IFunction {
 
 	private static boolean plainNumber(String n) {
 		return n != null && PLAIN_NUMBER.matcher(n).matches();
+	}
+
+	/**
+	 * mysql区间数值字面量(可来自原生INTERVAL 'n'或AddMonths生成产物),返回去掉外层单引号后的数字串;
+	 * 非数值返回null(交由TIMESTAMPADD的表达式路径处理)
+	 */
+	private static String mysqlNumericLiteral(String n) {
+		if (n == null) {
+			return null;
+		}
+		String value = n.trim();
+		if (value.length() >= 2 && value.charAt(0) == '\'' && value.charAt(value.length() - 1) == '\'') {
+			value = value.substring(1, value.length() - 1).trim();
+		}
+		return value.matches("[-+]?\\d+(\\.\\d+)?") ? value : null;
 	}
 
 	/**

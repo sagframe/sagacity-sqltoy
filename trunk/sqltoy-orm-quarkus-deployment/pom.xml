@@ -4,14 +4,14 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.sagframe</groupId>
-	<version>1.0.5</version>
+	<version>1.0.6</version>
 	<name>sagacity-sqltoy-quarkus-deployment</name>
 	<artifactId>sagacity-sqltoy-quarkus-deployment</artifactId>
 	<description>sqltoy quarkus extension deployment: build steps (entity discovery, native reflection/resources)</description>
 	<url>https://github.com/sagframe/sagacity-sqltoy</url>
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<quarkus.version>4.0.2</quarkus.version>
+		<quarkus.version>4.0.2.1</quarkus.version>
 		<lettuce.version>7.9.0.RELEASE</lettuce.version>
 		<jedis-mock.version>1.1.22</jedis-mock.version>
 		<!-- 测试:与 core 同版本的 ES 低阶客户端(core 的 elastic 查询统一走 Rest5Client,应用使用 ES 需引入同依赖) -->

@@ -78,15 +78,15 @@ public class FunctionRetestProbeTest {
 	public void negativeStartSubstrEmptyStringContract() {
 		// update 2026-10-9 负起点|n|超串长对齐mysql返回空串:两参RIGHT/三参substring均包CASE守卫
 		// pg系两参(length函数形态)
-		assertEquals("select case when length(name)>=2 then RIGHT(name,2) else '' end from t",
+		assertEquals("select case when length(name)<2 then '' else RIGHT(name,2) end from t",
 				FunctionUtils.getDialectSql("select substr(name,-2) from t", "postgresql"),
 				"pg两参负起点应为守卫RIGHT形态");
 		// pg系三参:短串分支返回空串,否则起点=串长-n+1
-		assertEquals("select case when length(name)<5 then '' else substring(name,length(name)-5+1,3) end from t",
+		assertEquals("select substring(case when length(name)<5 then '' else RIGHT(name,5) end,1,3) from t",
 				FunctionUtils.getDialectSql("select substr(name,-5,3) from t", "postgresql"),
 				"pg三参负起点短串分支应为空串");
 		// sqlserver(len函数形态)
-		assertEquals("select case when len(name)>=2 then RIGHT(name,2) else '' end from t",
+		assertEquals("select case when len(name)<2 then '' else RIGHT(name,2) end from t",
 				FunctionUtils.getDialectSql("select substr(name,-2) from t", "sqlserver"),
 				"sqlserver两参负起点应为len守卫形态");
 		// db2/hana同契约(db2产物中的length会被Length转换器按db2字符语义二次转为char_length)

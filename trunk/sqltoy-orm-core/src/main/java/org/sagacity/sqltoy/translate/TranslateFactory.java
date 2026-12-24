@@ -1,6 +1,9 @@
 package org.sagacity.sqltoy.translate;
 
+import java.lang.reflect.Method;
 import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -15,6 +18,7 @@ import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.config.model.SqlType;
 import org.sagacity.sqltoy.dialect.DialectFactory;
+import org.sagacity.sqltoy.integration.AppContext;
 import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.model.QueryResult;
 import org.sagacity.sqltoy.plugins.datasource.DataSourceSelector;
@@ -125,8 +129,63 @@ public class TranslateFactory {
 	 */
 	private static List doServiceCheck(final SqlToyContext sqlToyContext, final CheckerConfigModel checkerConfig,
 			Timestamp preCheckTime) throws Exception {
+		Object checkTime = resolveServiceCheckTime(sqlToyContext, checkerConfig, preCheckTime);
 		return (List) sqlToyContext.getServiceData(checkerConfig.getService(), checkerConfig.getMethod(),
-				new Object[] { preCheckTime });
+				new Object[] { checkTime });
+	}
+
+	/**
+	 * 按目标 service 方法形参类型适配检测时间入参。
+	 * <p>
+	 * 存量实现接收 java.util.Date/Timestamp,直接传 Timestamp;若目标方法声明为
+	 * java.time.LocalDateTime/LocalDate(java.time 迁移后的常见写法),反射调用会因
+	 * Timestamp 与 java.time 无继承关系抛 argument type mismatch,这里按形参类型转换。
+	 * 其它类型或解析失败保持存量 Timestamp 直传,由 getServiceData 统一走原有失败策略。
+	 * </p>
+	 */
+	private static Object resolveServiceCheckTime(final SqlToyContext sqlToyContext,
+			final CheckerConfigModel checkerConfig, final Timestamp preCheckTime) {
+		if (preCheckTime == null) {
+			return null;
+		}
+		Class<?> paramType = resolveServiceFirstParamType(sqlToyContext, checkerConfig);
+		if (LocalDateTime.class.equals(paramType)) {
+			return preCheckTime.toLocalDateTime();
+		}
+		if (LocalDate.class.equals(paramType)) {
+			return preCheckTime.toLocalDateTime().toLocalDate();
+		}
+		return preCheckTime;
+	}
+
+	/**
+	 * 解析 service 回调方法第一个形参类型(仅解析失败/找不到时返回 null,由调用方保持存量语义)。
+	 */
+	private static Class<?> resolveServiceFirstParamType(final SqlToyContext sqlToyContext,
+			final CheckerConfigModel checkerConfig) {
+		try {
+			AppContext appContext = sqlToyContext.getAppContext();
+			String service = checkerConfig.getService();
+			if (appContext == null || StringUtil.isBlank(service)) {
+				return null;
+			}
+			Object bean = null;
+			if (appContext.containsBean(service)) {
+				bean = appContext.getBean(service);
+			} else if (service.indexOf(".") > 0) {
+				bean = appContext.getBean(BeanUtil.loadClass(service, null));
+			}
+			if (bean == null) {
+				return null;
+			}
+			Method target = BeanUtil.getMethod(bean.getClass(), checkerConfig.getMethod(), 1);
+			if (target == null || target.getParameterTypes().length == 0) {
+				return null;
+			}
+			return target.getParameterTypes()[0];
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	/**
