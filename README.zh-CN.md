@@ -121,12 +121,9 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 ### 支持的数据库
 * 常规的mysql、oracle、db2、postgresql、 sqlserver、dm、kingbase、hana、sqlite、h2、 oceanBase、polardb、gaussdb、tidb、oscar(神通)、瀚高、mogdb、vastbase、stardb
 * 支持分布式olap数据库: clickhouse、doris、StarRocks、greenplum、impala(kudu)
-* 支持时序数据库: TDengine、Apache IoTDB(2.0 表模型,JDBC URL 必须带 `sql_dialect=table`,见 [IoTDB 说明](docs/iotdb-table-model.md))
+* 支持时序数据库: TDengine、Apache IoTDB(2.0 表模型,见 [IoTDB 说明](docs/iotdb-table-model.md))
 * 支持elasticsearch、mongodb
 * 所有基于sql和jdbc 各类数据库查询
-
-> [!NOTE]
-> Apache IoTDB 仅支持 **2.0 表模型**:JDBC URL 必须包含 `sql_dialect=table`;实体操作不提供更新、UPSERT、删除、行锁、事务和自动 DDL。完整能力边界见 [IoTDB 2.0 表模型支持](docs/iotdb-table-model.md)。
 
 ## 🚀 快速上手
 
