@@ -1444,8 +1444,9 @@ public class DateUtil {
 	}
 
 	/**
-	 * 两日期差值(带符号):end - start,按 unit 取整,与 timestampdiff/三参datediff(d2-d1)同向。
-	 * DAYS/MONTHS/YEARS 按自然日历(日期部分)计,时分秒以下按完整时刻计;start/end 任一null返回0。
+	 * 两日期差值(带符号):end - start,与 sqltoy 三参datediff/timestampdiff(d2-d1)同向同口径。
+	 * MONTHS/YEARS 按日历分量差((年2-年1)*12+月2-月1 / 年2-年1,与DateDiff一致,非完整单位);
+	 * DAYS 按自然天(日期部分);HOURS/MINUTES/SECONDS/MILLISECONDS 按完整时刻;start/end 任一null返回0。
 	 * 时区用框架配置时区(sqltoy.default_zone),与全局口径一致。
 	 *
 	 * @param startDate 起(减数)
@@ -1465,9 +1466,10 @@ public class DateUtil {
 		TimeUnit u = (unit == null) ? TimeUnit.DAYS : unit;
 		switch (u) {
 		case MONTHS:
-			return ChronoUnit.MONTHS.between(s.toLocalDate(), e.toLocalDate());
+			// 日历分量差,与DateDiff的YEAR/MONTH口径一致(2026-01-15→2026-02-10=1,非完整月0)
+			return (e.getYear() - s.getYear()) * 12L + (e.getMonthValue() - s.getMonthValue());
 		case YEARS:
-			return ChronoUnit.YEARS.between(s.toLocalDate(), e.toLocalDate());
+			return e.getYear() - s.getYear();
 		case HOURS:
 			return ChronoUnit.HOURS.between(s, e);
 		case MINUTES:

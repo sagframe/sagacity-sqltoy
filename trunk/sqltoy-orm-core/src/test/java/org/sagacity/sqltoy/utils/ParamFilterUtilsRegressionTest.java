@@ -19,6 +19,7 @@ import org.sagacity.sqltoy.model.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.config.model.ParamFilterModel;
+import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.ParamFilterProcessor;
 
 /**
@@ -207,6 +208,43 @@ public class ParamFilterUtilsRegressionTest {
 		assertThrows(IllegalArgumentException.class, () -> ParamFilterProcessor.filterValue(null,
 				new String[] { "beginDate", "endDate" }, new Object[] { "2026-03-20", "2026-05-20" },
 				Collections.singletonList(dateDiffFilter("days", "beginDate", "endDate", null))));
+	}
+
+	@Test
+	public void dateDiffMonthsYearsUseCalendarComponentDiff() {
+		String[] args = { "beginDate", "endDate", "diff" };
+		// MONTHS 分量差(与DateDiff一致):2026-01-15→2026-02-10=1(非完整月0)
+		Object[] result = ParamFilterProcessor.filterValue(null, args,
+				new Object[] { "2026-01-15", "2026-02-10", null },
+				Collections.singletonList(dateDiffFilter("diff", "beginDate", "endDate", TimeUnit.MONTHS)));
+		assertEquals(1L, ((Number) result[2]).longValue());
+		// YEARS 分量差:2026-12-31→2027-01-01=1(非完整年0)
+		result = ParamFilterProcessor.filterValue(null, args,
+				new Object[] { "2026-12-31", "2027-01-01", null },
+				Collections.singletonList(dateDiffFilter("diff", "beginDate", "endDate", TimeUnit.YEARS)));
+		assertEquals(1L, ((Number) result[2]).longValue());
+		// 负向分量差
+		result = ParamFilterProcessor.filterValue(null, args,
+				new Object[] { "2026-02-10", "2026-01-15", null },
+				Collections.singletonList(dateDiffFilter("diff", "beginDate", "endDate", TimeUnit.MONTHS)));
+		assertEquals(-1L, ((Number) result[2]).longValue());
+	}
+
+	@Test
+	public void dateDiffSourceParamsMergedIntoFullParamNames() {
+		// 缺陷1回归:sql只声明:days,源beginDate/endDate由调用方传入,
+		// getFullParamNames必须并入源+目标,否则装配丢弃源值致filterDateDiff报错
+		SqlToyConfig config = new SqlToyConfig("mysql");
+		config.setParamsName(new String[] { "days" });
+		config.addFilter(dateDiffFilter("days", "beginDate", "endDate", null));
+		String[] full = config.getFullParamNames();
+		List<String> lower = new ArrayList<>();
+		for (String s : full) {
+			lower.add(s.toLowerCase());
+		}
+		assertTrue(lower.contains("days"), "target merged");
+		assertTrue(lower.contains("begindate"), "source1 merged");
+		assertTrue(lower.contains("enddate"), "source2 merged");
 	}
 
 	@Test
