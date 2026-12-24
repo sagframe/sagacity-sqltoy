@@ -167,6 +167,30 @@ public class ParamFilterUtilsRegressionTest {
 	}
 
 	@Test
+	public void defaultFilterQuarterKeywords() {
+		// default filter的parseDateStr路径补季度关键字(相对now),与to-date口径一致;
+		// 期望值按运行当日独立推算,避免硬编码日期
+		LocalDate today = LocalDate.now();
+		int qFirstMonth = ((today.getMonthValue() - 1) / 3) * 3 + 1;
+		LocalDate qFirst = LocalDate.of(today.getYear(), qFirstMonth, 1);
+		LocalDate qLast = qFirst.plusMonths(3).minusDays(1);
+
+		ParamFilterModel filter = new ParamFilterModel();
+		filter.setFilterType("default");
+		filter.setParams(new String[] { "d" });
+		filter.setDataType("localdate");
+		filter.setValues(new Object[] { "first_of_quarter" });
+		Object[] result = ParamFilterProcessor.filterValue(null, new String[] { "d" }, new Object[] { null },
+				Collections.singletonList(filter));
+		assertEquals(qFirst, result[0], "default first_of_quarter");
+
+		filter.setValues(new Object[] { "last_of_quarter" });
+		result = ParamFilterProcessor.filterValue(null, new String[] { "d" }, new Object[] { null },
+				Collections.singletonList(filter));
+		assertEquals(qLast, result[0], "default last_of_quarter");
+	}
+
+	@Test
 	@SuppressWarnings("unchecked")
 	public void nullElementWithFirstOfWeekNoNpe() {
 		// 2026-08-26是周三,所在周周一为2026-08-24
