@@ -174,6 +174,8 @@
 > 其上仅公告文档提交;6.0.19 为 quarkus 扩展发版号)。上游 tag 序列:6.0.14(2026-11-24)→6.0.16(12-06)→6.0.17(12-07)
 > →6.0.18(12-08)→6.0.20(12-17)。下一轮 anchor = gitee 6.0 分支 e94a51c3a(即 6.0.20 内容+公告文档)。
 >
+> **(2026-12-24 补)**:5.6.102.jre8 已发布;第十七轮同步后 **5.6.103.jre8 的内容等同上游 6.0.22**(6.0.22 tag c2c06eb25,其上 9ad602042 仅新增 release-6.0.22.md)。本轮同时补回第十六轮遗漏的 core pom 依赖升级:httpclient5 5.6.6→5.7、HANA ngdbc 2.30.12→2.31.8(上游 6.0.21 条目9;均为 class 52 兼容版本,详见 pom 差异基线),上游 spring-framework 7.1.1/spring-boot 4.2.1/quarkus 1.0.6 不适用本线仍不跟进。下一轮 anchor = gitee 6.0 分支 9ad602042(6.0.22 内容+发布说明)。
+>
 > **第十五轮同步完成(2026-12-18,6.0.14→6.0.20 一次跨六版,版本 5.6.101.jre8)**:上游 ac90f3021..e94a51c3a 共 241 提交,
 > 四模块 288 文件(+28369/-2958);本轮为 6.0.14(=6.0.13 内容发版号化,src 零差异)之后 6.0.16/6.0.17/6.0.18/6.0.19/6.0.20
 > 的全部内容(6.0.19 为 quarkus 扩展发版号,核心无变更;6.0.20 tag 之上仅发布公告文档提交,故同步目标即 6.0.20 tag 内容)。
@@ -248,6 +250,10 @@
 > 同错→环境/已知缺陷;杜绝"环境噪音当回归"。门禁基础设施遗留:run-gate.sh 预检改为 docker port 动态解析宿主
 > 映射端口(容器内端口≠宿主端口,如highgo 5866→5867);后台长任务的 TaskStop 杀不死 mvn 子进程,本轮首次门禁
 > 残留进程与新门禁交叉写同一日志(以 surefire 报告目录聚合为准,日志仅作过程参考)。
+
+> **第十七轮同步完成(2026-12-24,6.0.22 同步,版本 5.6.103.jre8)**:上游 156d10dcb(6.0.21 tag)..c2c06eb25(6.0.22 tag)共 38 提交(6.0.22 tag 之上 9ad602042 仅新增 release-6.0.22.md;ad71236db 仅 docs/helloworld.md),四模块 53 文件(18 main+30 test+4 pom+changelog;核心 src 48 文件 +5478/-120)。内容:①**extract/date_part 补 EPOCH 分量**(跨库耗时秒数)——按"两时间相减折秒"统一改写,覆盖达梦/Oracle(含OceanBase Oracle模式)/MySQL系/TiDB/Doris/StarRocks/SQLServer/H2/SQLite/DB2/ClickHouse/HANA等,DB2用BIGINT防2038溢出;pg内核系(含og族/kingbase/vastbase/瀚高/OSCAR)原生保留且裸字符串字面量补::timestamp定型;兼容from(紧凑写法/多行参数,二次转换幂等;②**KingbaseES V9 MySQL兼容模式函数适配增强**——mysql/mysql57的date_add/date_sub/add_months动态区间改TIMESTAMPADD、datediff年月分量改EXTRACT+CAST、周差改DIV、date_trunc季/周改跨兼容形态、to_date的ISO格式改CAST、year(timestamp)改EXTRACT(YEAR FROM ...)、uuid外来拼写改CAST(SYS_GUID() AS VARCHAR2(32));③**负起点substr修复**——MySQL系负起点字面量转char_length+RIGHT/CASE守卫(规避Kingbase mysql模式按PG语义返回整串),PG系/SQLServer/H2统一单绑定(含位置?实参经values/select派生表单次求值),SQLServer两参改常量长度substring(s,n,2147483647)(消除?复制),DB2含位置?原生透传;④**Oracle/DM文本及二进制LOB修复**——VARCHAR/OTHER+nativeType=LONGTEXT/TEXT/CLOB/NCLOB/LONGBLOB等映射按目标CLOB/NCLOB/BLOB绑定(新增NativeTypeUtils LOB族判定与DialectUtils.resolveOracleLobBindTypes,覆盖Oracle IDENTITY/SEQUENCE的save/saveAll/update/updateAll/saveOrUpdate全路径),DM/Oracle弹性更新与merge cast用cast(? as CLOB)/to_nclob(?),DDL按目标库输出CLOB/TEXT/NCLOB/BLOB/BYTEA/STRING等(MySQL保留LOB精度并剔除非法长度修饰);⑤**openGauss系(OPENGAUSS/GAUSSDB/MOGDB/STARDB)boolean弹性更新**改cast(? as boolean)定型;⑥**TranslateFactory**检测service回调第一参支持LocalDate/LocalDateTime(存量Date/Timestamp行为不变);⑦测试:新增ExtractEpochDialectTest/FunctionMatrixInvariantTest/TextLobMergeCastTest/BinaryLobMergeCastTest/OpenGaussBooleanUpdateTest/OracleLobUpdateRealDbTest/OracleIdentityLobSaveTest/DmLobUpdateRealDbTest/SqlServerSubstrTwoArgRealDbTest/KingbaseMysqlModeRealDbSmokeTest/TranslateServiceCheckTimeArgTest等11类,更新FunctionConvertMatrixTest/FunctionDialectFullMatrixTest/CommonFuncDialectTest/FunctionDefectRegressionTest等;全量函数适配矩阵(60模板x26方言)不变量门禁进入。做法:blob 三方分类 A 37(26 刷新+11 新增,写盘前校验 ours==base、拷后校验 blob==target)/B 11 三方合并(DialectUtils/PostgreSqlDialectUtils 保留登记适配与中文消息,9 个测试文件保留 jre8 适配;两条不变量校验通过)/D 0/C 无新增遗漏差异。
+> **第十六轮遗漏审计**:逐文件核对 6.0.21 范围 e94a51c3a..156d10dcb 后确认——关键缺陷批次主代码均已进入,遗留差异全部命中登记项:309c0acd2 中译英不跟进(主代码保持 60ff 中文形态或本侧已等价,测试取中文断言版)、IoTDB 测试 7 类不拷入(方言类已拷入)、solon/starter 配置 javadoc 中文(不跟进翻译)。**发现并补回一处遗漏**:上游 6.0.21 条目9的 core 依赖升级 httpclient5 5.6.6→5.7、HANA ngdbc 2.30.12→2.31.8(第十六轮记录"pom 无上游依赖变更"有误);已核验 jre8 兼容(httpclient5 5.7 全 626 类 major 52;ngdbc 2.31.8 基础 594 类 major 52,META-INF/versions 多版本内容 JDK8 忽略)并随本轮补入。
+> **jre8 适配(本轮新增 3 行,见适配清单)**:SqlServerSubstrTwoArgRealDbTest 的 List.of→Arrays.asList;TextLobMergeCastTest 的 String.repeat→repeatText 循环拼接;MysqlRealDbSmokeTest 两个新增真库用例补 assumeTrue(available) 守卫(上游缺守卫,无 target/mysql-probe.properties 时 conn 为 null 抛 NPE,与同文件其余用例对齐)。其余 main 文件与 6.0.22 逐字节一致(18 个 main 中 16 个 A 类逐字节一致,2 个 B 类合并差异仅登记适配/中文消息)。门禁:JDK8 真机(E:\jdk1.8,1.8.0_513)core clean 全量 **469 类 3637 例 0 失败 0 错误,188 例环境性跳过**(较上轮 458 类 3578 例 +11 类 +59 例:新增 11 个测试类并对既有函数/DDL/真库测试类增补用例;跳过数 122→188 系本轮 clean 后 target 无 mysql/oracle 等真库探针配置,target 由探针恢复时按原语义执行);starter 29 例全绿(2 例 Spring 版本守卫跳过)、solon 8 例全绿、spring 模块编译安装通过。**教训**:第十六轮 pom 依赖遗漏说明"pom 无上游依赖变更"不能只凭印象,须逐属性 diff 上游 pom;本轮已把 6.0.21 与 6.0.22 的 pom 变更逐项核对。
 
 ## 同步流程(每个 6.0 release tag 执行一轮)
 
@@ -332,6 +338,9 @@
 | starter `SpringRedisIdGeneratorRedisTest`(第十五轮) | jedis-mock 不支持 RESP3,Lettuce 6.x 收 -NOPROTO 不自动回落 | `ClientOptions.protocolVersion(RESP2)` 钉死协议(LettuceConnectionFactory 走 RedisStandaloneConfiguration+LettuceClientConfiguration 构造器) |
 | `DateUtilScenarioTest` | 中文短名期望值按 JDK9+ 的 CLDR 写死(MMM=8月、EEE=周二) | 按运行 JDK 选择期望值:JDK8 用传统 JRE locale 数据(MMM=八月、EEE=星期二),JDK9+ 用 CLDR。**非框架缺陷**(DateUtil 只是按 locale 委托 SimpleDateFormat),全名与英文/日文形态两代一致;断言仍为精确匹配,不放宽为"两者皆可" |
 | `FunctionDuplicateCastRegressionTest`/`ConcatWsParameterSafetyTest`(第十六轮) | `List.of`(JDK9) | `Arrays.asList`(5+3 处) |
+| `SqlServerSubstrTwoArgRealDbTest`(第十七轮) | `List.of`(JDK9) | `Arrays.asList` |
+| `TextLobMergeCastTest`(第十七轮) | `String.repeat()`(JDK11,3 处) | `repeatText` 循环拼接 |
+| `MysqlRealDbSmokeTest` 新增 2 个真库用例(第十七轮) | 上游 `negativeSubstrUsesCharacterLengthAndKeepsPlaceholderBinding`/`dynamicDateExpressionsExecute` 缺 `assumeTrue(available)` 守卫,无 `target/mysql-probe.properties` 时 `conn` 为 null 抛 NPE | 补 `assumeTrue(available, "mysql探针环境不可用,跳过")`(与同文件其余用例一致;有探针时照常执行) |
 | `DialectFactory`/`TDengineDialect`/ClickHouse 两个真库测试(第十六轮) | 上游 309c0acd2 将新增消息中译英 | 文件取 60ff(60ff00b41)blob 的中文消息形态;测试取 4ce/60ff 断言中文的版本(Guard=4ce,Fallback=60ff),后续轮次上游演进时同惯例处理 |
 
 ## pom 差异基线(5.6 侧 jre8 化规则)
@@ -340,13 +349,13 @@
 |---|---|---|
 | ojdbc11 23.26.4 | ojdbc8 19.24.0.0 | jre8 兼容线 |
 | jackson3 + jackson3-annotations | 剔除 | JDK17 生态 |
-| httpclient5 5.6.5→5.6.6(第十五轮跟进) | 保留 | class 52 验证通过 |
+| httpclient5 5.6.5→5.6.6(第十五轮跟进)→5.7(第十七轮补回) | 保留 | class 52 验证通过(httpclient5 5.7 全部 626 类均为 major 52);上游 6.0.21 条目9的升级第十六轮记录为"无上游依赖变更"系遗漏,第十七轮补入 |
 | elasticsearch-rest5-client 9.5.6 | → elasticsearch-rest-client 8.17.4 + httpclient4 4.5.14 + httpcore 4.4.16 | ES栈整体保留5.6形态 |
 | h2 2.5.252 | **2.2.224** | 最后一个 jre8 兼容版;2.2.224与2.1.214均有链式CTE参数绑定限制(该用例按版本守卫跳过);第十五轮新增"CTE经派生表包装"同族守卫 |
 | ehcache 3.12.0 | **3.10.8** | 3.12为JDK17字节码;3.10.8为最后jre8版 |
 | sqlserver 13.6.2→13.6.3.jre11 | **13.6.3.jre8**(第十五轮纠正) | 原记 12.8.1.jre8 在镜像不可用且本地仓库缺失;13.6.3.jre8 为上游同版本族的 jre8 变体 |
 | clickhouse-jdbc 0.11.1→0.11.3 | **0.10.0** | 0.11.x的jdbc-v2/client-v2传递依赖不可解析;0.10.0的all jar完整且为class 52 |
-| mongo 5.14.0→5.17.0 / jackson2 2.23.1 / postgresql 42.7.15 / sqlite 3.55.0.0 / hana 2.30.12(第十五轮跟进) | 同步升级 | 均为 class 52 兼容版本 |
+| mongo 5.14.0→5.17.0 / jackson2 2.23.1 / postgresql 42.7.15 / sqlite 3.55.0.0 / hana 2.30.12(第十五轮跟进)→2.31.8(第十七轮补回,上游 6.0.21 条目9) | 同步升级 | 均为 class 52 兼容版本(ngdbc 2.31.8 基础类 594 个均为 major 52,META-INF/versions 11/18/20 为多版本 jar 内容,JDK8 忽略) |
 | starter 测试新依赖(第十五轮):jedis-mock 1.1.22 / lettuce-core(BOM) / spring-data-keyvalue 2.7.18 | 随测试引入 | jedis-mock 支持 RESP3 HELLO 与否无关——测试已钉 RESP2;starter 另锚定 mongo driver-core/bson 整套同版本(bson-record-codec 为 JDK16+ 不引入) |
 | junit 6.1.3 | 5.11.4/1.11.4 | JUnit 6 需 JDK17 |
 | 新增驱动(starrocks/mysql/sqlite/hana/kingbase/oceanbase/db2/dm等,test scope) | 随同步引入 | 保持 test 作用域 |

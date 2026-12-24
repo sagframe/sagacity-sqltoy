@@ -31,7 +31,7 @@ public class FunctionPaginationRegressionRealDbTest {
 	static void initialize() throws Exception {
 		FunctionUtils.setFunctionConverts(Arrays.asList("default"));
 		pg = connect("org.postgresql.Driver", "jdbc:postgresql://localhost:5433/postgres", "postgres", "Sqltoy@2026");
-		kingbase = connect("com.kingbase8.Driver", "jdbc:kingbase8://[::1]:54321/kingbase", "system", "Sqltoy@2026");
+		kingbase = connect("com.kingbase8.Driver", "jdbc:kingbase8://[::1]:54321/kingbase", "system", "12345678ab");
 		db2 = connect("com.ibm.db2.jcc.DB2Driver", "jdbc:db2://localhost:50000/SQLTOYDB", "db2inst1",
 				"Sqltoy@2026");
 		oracle = connect("oracle.jdbc.OracleDriver", "jdbc:oracle:thin:@//localhost:1521/FREEPDB1", "system",

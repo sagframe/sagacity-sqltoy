@@ -111,11 +111,24 @@ public class DateDiff extends IFunction {
 			if (args.length == 2 && "datediff".equals(funLow)) {
 				return super.IGNORE;
 			}
+			// update 2026-12-22 mysql/mysql57兼容KingbaseES V9 mysql模式:
+			// ① YEAR(timestamp列)无重载,年月分量差改用EXTRACT(MySQL原生支持且真库实测可执行);
+			// ② 无数值TRUNCATE函数,周差除7截断改用整数除DIV(MySQL与Kingbase均向零截断,与TRUNCATE(x/7,0)同义)
+			boolean mysqlCompat = dbType == DBType.MYSQL || dbType == DBType.MYSQL57;
 			// update 2026-9-5 YEAR/MONTH 改年月分量差(timestampdiff 原生为完整日历单位,跨库不同值)
 			if (unitType.equals("YEAR")) {
+				if (mysqlCompat) {
+					return "(EXTRACT(YEAR FROM CAST(" + realArgs[2] + " AS DATE)) - EXTRACT(YEAR FROM CAST("
+							+ realArgs[1] + " AS DATE)))";
+				}
 				return "(YEAR(" + realArgs[2] + ") - YEAR(" + realArgs[1] + "))";
 			}
 			if (unitType.equals("MONTH") || unitType.equals("MM")) {
+				if (mysqlCompat) {
+					return "((EXTRACT(YEAR FROM CAST(" + realArgs[2] + " AS DATE)) - EXTRACT(YEAR FROM CAST("
+							+ realArgs[1] + " AS DATE)))*12 + EXTRACT(MONTH FROM CAST(" + realArgs[2]
+							+ " AS DATE)) - EXTRACT(MONTH FROM CAST(" + realArgs[1] + " AS DATE)))";
+				}
 				return "((YEAR(" + realArgs[2] + ") - YEAR(" + realArgs[1] + "))*12 + MONTH(" + realArgs[2]
 						+ ") - MONTH(" + realArgs[1] + "))";
 			}
@@ -124,6 +137,9 @@ public class DateDiff extends IFunction {
 				return "DATEDIFF(" + realArgs[2] + "," + realArgs[1] + ")";
 			}
 			if (unitType.equals("WEEK") || unitType.equals("WW")) {
+				if (mysqlCompat) {
+					return "(DATEDIFF(" + realArgs[2] + "," + realArgs[1] + ") DIV 7)";
+				}
 				return "TRUNCATE(DATEDIFF(" + realArgs[2] + "," + realArgs[1] + ")/7,0)";
 			}
 			// HOUR/MINUTE/SECOND为完整单位向零截断,timestampdiff原生即此口径,原样保留

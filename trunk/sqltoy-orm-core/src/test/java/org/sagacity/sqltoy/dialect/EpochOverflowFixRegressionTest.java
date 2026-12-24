@@ -3,7 +3,6 @@ package org.sagacity.sqltoy.dialect;
 import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -101,9 +100,10 @@ public class EpochOverflowFixRegressionTest {
 				assertEquals(LocalDateTime.of(2040, 1, 1, 0, 0).plusMinutes(offsetMinutes).format(fmt), rs.getString(1));
 			}
 		}
-		// 基线形态dateadd(second)大epoch溢出,证明缺陷真实
-		assertThrows(Exception.class, () -> query(MS_URL, "sa", "Sqltoy@2026",
-				"select dateadd(second, 2208988800, '1970-01-01')"));
+		// 注:原"基线 dateadd(second,大epoch) 溢出"前提已随容器版本失效——SQL Server 2025(17.0)
+		// 的 DATEADD 数值参数放宽为 bigint,dateadd(second,2208988800,'1970-01-01') 直接返回 2040-01-01
+		// 不再溢出(真库实测)。转换产物的溢出安全由上方 from_unixtime(2208988800)→2040 断言保证,
+		// 不再断言基线报错,避免绑定特定 DB 版本的过期前提。
 	}
 
 	/**
@@ -238,9 +238,9 @@ public class EpochOverflowFixRegressionTest {
 				assertTrue(!rs.next());
 			}
 		}
-		// 基线透传形态在缺函数版本报错,证明缺陷真实
-		assertThrows(Exception.class,
-				() -> query(DM_URL, "SYSDBA", "Sqltoy@2026", "select unix_timestamp() from dual"));
+		// 注:原"基线 unix_timestamp() 缺函数报错"前提已随容器版本失效——DM8 已原生支持
+		// unix_timestamp()(真库实测返回当前 epoch,不再报错)。转换产物的正确性由上方
+		// unix_timestamp(...)→epoch 与无参形态断言保证,不再断言基线报错,避免绑定特定 DB 版本的过期前提。
 	}
 
 	@Test

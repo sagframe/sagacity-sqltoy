@@ -50,6 +50,11 @@ public class H2DialectUtils {
 						fieldMeta.getNativeType());
 		if (StringUtil.isNotBlank(specialCast)) {
 			sql.append("cast(? as " + specialCast + ")");
+		} else if (NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), jdbcType)) {
+			// update 2026-12-23 文本LOB须按DDL同口径定型为CLOB:此前VARCHAR+LONGTEXT等映射先按
+			// jdbcType==VARCHAR及length输出cast(? as VARCHAR(65535)),H2真库saveOrUpdate会把列中
+			// 100000字符静默截成65535;length=Integer.MAX_VALUE则prepare报精度上限(2147483647>1e9)
+			sql.append("cast(? as CLOB)");
 		} else if (jdbcType == java.sql.Types.VARCHAR || jdbcType == java.sql.Types.NVARCHAR
 				|| jdbcType == java.sql.Types.LONGVARCHAR || jdbcType == java.sql.Types.LONGNVARCHAR) {
 			if (length > 0) {
@@ -97,13 +102,16 @@ public class H2DialectUtils {
 			sql.append("cast(? as REAL)");
 		} else if (jdbcType == java.sql.Types.TIME) {
 			sql.append("cast(? as TIME)");
-		} else if (jdbcType == java.sql.Types.CLOB) {
-			sql.append("cast(? as CLOB)");
 		} else if (jdbcType == java.sql.Types.BOOLEAN) {
 			sql.append("cast(? as BOOLEAN)");
-		} else if (jdbcType == java.sql.Types.BINARY) {
+		} else if (jdbcType == java.sql.Types.BINARY
+				&& !NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
 			sql.append("cast(? as BINARY)");
-		} else if (jdbcType == java.sql.Types.BLOB) {
+		} else if (jdbcType == java.sql.Types.BLOB
+				|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
+			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY)与BLOB同族cast BLOB,与DDL→BLOB
+			// 同口径(H2虽接受LONGBLOB别名,统一按BLOB避免依赖别名);jdbcType=BINARY+nativeType blob族
+			// 也须先于普通BINARY cast命中,否则cast(? as BINARY)默认长度1静默截成1字节
 			sql.append("cast(? as BLOB)");
 		} else if (jdbcType == JdbcTypes.JSON || jdbcType == JdbcTypes.JSONB) {
 			sql.append("cast(? as JSON)");

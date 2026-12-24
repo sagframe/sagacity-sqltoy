@@ -146,9 +146,10 @@ public class DmRealDbSmokeTest {
 		assumeTrue(conn != null, "DM probe absent");
 		String timestamp = "timestamp '2026-01-02 09:13:14.625'";
 		String datepart = "select datepart(second," + timestamp + ") from dual";
-		assertEquals(14, querySingle(convert(datepart, "dm")));
+		// DM的DATEPART/EXTRACT秒分量经JDBC返回BigDecimal(14/14.625),按数值比较而非对象类型
+		assertEquals(14.0, ((Number) querySingle(convert(datepart, "dm"))).doubleValue(), 0.000001);
 		String extract = convert("select extract(second from " + timestamp + ") from dual", "dm");
-		assertEquals(14.625, querySingle(extract));
+		assertEquals(14.625, ((Number) querySingle(extract)).doubleValue(), 0.000001);
 		assertEquals(extract, convert(extract, "dm"));
 		String cast = "select EXTRACT(SECOND FROM cast(" + timestamp + " as timestamp(6))) from dual";
 		assertEquals(cast, convert(cast, "dm"));

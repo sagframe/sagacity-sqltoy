@@ -53,8 +53,8 @@ public class FunctionAuditProbeTest {
 		assertEquals("select FORMAT(create_time,'yyyy-MM-dd HH:mm:ss') from t",
 				FunctionUtils.getDialectSql(sql, "sqlserver"), "sqlserver目标保持正确");
 
-		// to_date的大写oracle模型(STR_TO_DATE格式)
-		assertEquals("select STR_TO_DATE(create_time,'%Y-%m-%d %H:%i:%s') from t",
+		// to_date的大写oracle模型(ISO日期时间转CAST DATETIME,兼容Kingbase mysql模式)
+		assertEquals("select CAST(create_time AS DATETIME) from t",
 				FunctionUtils.getDialectSql("select to_date(create_time,'YYYY-MM-DD HH24:MI:SS') from t", "mysql"),
 				"to_date大写模型应完整映射");
 

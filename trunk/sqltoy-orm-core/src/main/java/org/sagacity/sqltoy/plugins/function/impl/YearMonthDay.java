@@ -48,6 +48,11 @@ public class YearMonthDay extends IFunction {
 				return functionName + "(" + typed + ")";
 			}
 		}
+		// update 2026-12-22 KingbaseES V9 mysql兼容模式无year(timestamp)函数重载(month/day/hour/quarter正常),
+		// mysql/mysql57的year改EXTRACT(YEAR FROM ...):MySQL原生支持且Kingbase mysql模式真库实测可执行
+		if ((dialect == DBType.MYSQL || dialect == DBType.MYSQL57) && "year".equals(part)) {
+			return "EXTRACT(YEAR FROM " + args[0] + ")";
+		}
 		// update 2026-10-12
 		// mysql系(含OB)全部分量原生;db2/h2/ch全部分量原生(YEAR/MONTH/DAY/DAYOFMONTH/HOUR/MINUTE/SECOND均原生);dm的year/month/day原生(10-11真库实测dm.year)
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS

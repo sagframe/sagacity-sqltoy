@@ -85,6 +85,51 @@ public class KingbaseRealDbSmokeTest {
 		return FunctionUtils.getDialectSql(sql, "kingbase");
 	}
 
+	private String convert(String sql, String dialect) {
+		return FunctionUtils.getDialectSql(sql, dialect);
+	}
+
+	/** update 2026-12-22 extract/date_part的EPOCH分量适配在Kingbase oracle模式/默认方言上的执行语义 */
+	@Test
+	public void extractEpochConversions() throws Exception {
+		String diff = "select extract(epoch from (timestamp '2026-12-21 10:00:37.25' - timestamp '2026-12-21 10:00:00'))";
+		// 默认(kingbase):pg系原生保留,小数秒完整
+		assertEquals(37.25, ((Number) querySingle(convert(diff))).doubleValue(), 0.0001, "kingbase默认方言epoch差值");
+		assertEquals(37.25,
+				((Number) querySingle(convert("select extract(epoch from(timestamp '2026-12-21 10:00:37.25'"
+						+ " - timestamp '2026-12-21 10:00:00'))"))).doubleValue(), 0.0001, "紧凑from写法epoch差值");
+		assertEquals(37.25,
+				((Number) querySingle(convert("select date_part('epoch', timestamp '2026-12-21 10:00:37.25'"
+						+ " - timestamp '2026-12-21 10:00:00')"))).doubleValue(), 0.0001, "date_part源epoch差值");
+		assertEquals(1797847200d,
+				((Number) querySingle(convert("select extract(epoch from timestamp '2026-12-21 10:00:00')")))
+						.doubleValue(), 0.01, "kingbase默认方言单时间戳epoch");
+		// oracle方言链:CAST AS DATE相减=整秒(与Oracle同口径),CAST(SYS_GUID())两库通吃
+		assertEquals(37d, ((Number) querySingle(convert(diff, "oracle"))).doubleValue(), 0.0001,
+				"oracle方言epoch差值为整秒");
+		assertEquals(37d,
+				((Number) querySingle(convert("select extract(epoch from (timestamp '2026-12-21 10:00:37.25'"
+						+ " - timestamp '2026-12-21 10:00:00')) from dual", "oracle"))).doubleValue(), 0.0001,
+				"oracle方言from dual形态epoch差值");
+	}
+
+	/** update 2026-12-22 kingbase按oracle方言映射:uuid族转CAST(SYS_GUID() AS VARCHAR2(32))(无RAWTOHEX) */
+	@Test
+	public void oracleDialectUuidOnKingbase() throws Exception {
+		for (String src : new String[] { "uuid()", "newid()", "guid()", "uuidv7()" }) {
+			String converted = convert("select " + src, "oracle");
+			assertTrue(converted.contains("CAST(SYS_GUID() AS VARCHAR2(32))"), "oracle方言转换: " + converted);
+			String val;
+			try (PreparedStatement pst = conn.prepareStatement(converted); ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				val = rs.getString(1);
+			}
+			assertNotNull(val, "uuid返回值不应为空");
+			assertTrue((val.length() == 32 && val.matches("(?i)[0-9a-f]{32}"))
+					|| (val.length() == 36 && val.charAt(8) == '-'), "应返回32hex或36带连字符: " + val);
+		}
+	}
+
 	/** pg系字符串/判空族映射执行:strpos透传、nvl→coalesce、isnull单参/nvl2判空、lengthb→octet_length */
 	@Test
 	public void stringAndNullConversions() throws Exception {

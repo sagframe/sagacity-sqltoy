@@ -239,6 +239,75 @@ public class DDLUtils {
 	}
 
 	/**
+	 * 文本LOB列的目标库DDL类型:quickvo按源库元数据生成的 @Column(type=VARCHAR, nativeType=LONGTEXT/TEXT)
+	 * 等映射(或 type=OTHER + nativeType 文本LOB)按目标库翻译——mysql协议系保源text系类型精度
+	 * (longtext/mediumtext/tinytext,避免降级TEXT截断大文本);oracle系(含dm/ob)/H2/DB2→CLOB;
+	 * HANA→NCLOB;其余→TEXT(与LONGVARCHAR/CLOB分支口径一致)
+	 */
+	private static String textLobDdlType(int dbType, String nativeType) {
+		if (dbType == DBType.MYSQL || dbType == DBType.MYSQL57 || dbType == DBType.TIDB) {
+			String nativeTrim = (nativeType == null) ? "" : nativeType.trim();
+			int bracket = nativeTrim.indexOf('(');
+			String nativeBase = (bracket > 0) ? nativeTrim.substring(0, bracket).trim() : nativeTrim;
+			String nativeLower = nativeBase.toLowerCase(Locale.ROOT);
+			if ("text".equals(nativeLower) || "tinytext".equals(nativeLower) || "mediumtext".equals(nativeLower)
+					|| "longtext".equals(nativeLower)) {
+				// update 2026-12-24 去掉nativeType的括号长度修饰:isTextLob明确接受 LONGTEXT(100)等形态,
+				// 但MySQL的LONGTEXT/MEDIUMTEXT/TINYTEXT不带(M)语法,原样返回会生成非法DDL(真库实测语法错)
+				return nativeBase;
+			}
+			return "TEXT";
+		}
+		if (dbType == DBType.ORACLE || dbType == DBType.ORACLE11) {
+			// NCLOB与CLOB字符集不同(Oracle DML亦按NCLOB使用to_nclob),保留源端国家字符集LOB语义
+			return NativeTypeUtils.isNationalTextLob(nativeType, null) ? "NCLOB" : "CLOB";
+		}
+		if (isOracleFamily(dbType) || dbType == DBType.H2 || dbType == DBType.DB2) {
+			return "CLOB";
+		}
+		if (dbType == DBType.HANA) {
+			return "NCLOB";
+		}
+		return "TEXT";
+	}
+
+	/**
+	 * 二进制LOB列的目标库DDL类型:quickvo按源库元数据生成的 nativeType=LONGBLOB/MEDIUMBLOB/TINYBLOB
+	 * (或 type=OTHER + nativeType blob族)按目标库翻译——mysql协议系保留源blob精度(避免LONGBLOB降级
+	 * BLOB丢4GB能力);pg内核系→BYTEA;sqlserver→VARBINARY(MAX);doris→STRING;starrocks→VARBINARY;
+	 * 其余→BLOB(与case BLOB分支口径一致)
+	 */
+	private static String binaryLobDdlType(int dbType, String nativeType) {
+		if (dbType == DBType.MYSQL || dbType == DBType.MYSQL57 || dbType == DBType.TIDB) {
+			String nativeTrim = (nativeType == null) ? "" : nativeType.trim();
+			int bracket = nativeTrim.indexOf('(');
+			String nativeBase = (bracket > 0) ? nativeTrim.substring(0, bracket).trim() : nativeTrim;
+			String nativeLower = nativeBase.toLowerCase(Locale.ROOT);
+			if ("blob".equals(nativeLower)) {
+				return "BLOB";
+			}
+			if ("tinyblob".equals(nativeLower) || "mediumblob".equals(nativeLower) || "longblob".equals(nativeLower)) {
+				// update 2026-12-24 同文本LOB:去掉括号长度修饰,避免MySQL LONGBLOB(100)等非法DDL
+				return nativeBase;
+			}
+			return "BLOB";
+		}
+		if (NativeTypeUtils.isPgKernel(dbType)) {
+			return "BYTEA";
+		}
+		if (dbType == DBType.SQLSERVER) {
+			return "VARBINARY(MAX)";
+		}
+		if (dbType == DBType.DORIS) {
+			return "STRING";
+		}
+		if (dbType == DBType.STARROCKS) {
+			return "VARBINARY";
+		}
+		return "BLOB";
+	}
+
+	/**
 	 * 设置类型
 	 * 
 	 * @param colMeta
@@ -385,6 +454,22 @@ public class DDLUtils {
 					"ddl convertType: array component type [{}] has no mapped element type on dbType [{}], fallback to a scalar column; declare @Column(nativeType=..) explicitly if an array column is required",
 					colMeta.getArrayComponentType(), dbType);
 		}
+		// update 2026-12-23 二进制LOB nativeType映射(quickvo按源库元数据生成 nativeType=LONGBLOB/MEDIUMBLOB/
+		// TINYBLOB):此前 mysql 目标忽略nativeType按BLOB输出(LONGBLOB 4GB降级64KB),OTHER目标原样透传
+		// longblob到oracle/dm/pg等非法;按目标库翻译二进制LOB类型
+		if (NativeTypeUtils.isBinaryLob(colMeta.getNativeType(), null)) {
+			return binaryLobDdlType(dbType, colMeta.getNativeType());
+		}
+		// update 2026-12-23 文本LOB映射(quickvo按源库元数据生成 @Column(type=VARCHAR, nativeType=LONGTEXT/TEXT),
+		// 目标库实际列为TEXT/CLOB):此前 VARCHAR 分支按VARCHAR/长度输出(Oracle/DM下无长度或 VARCHAR(10485760)
+		// 非法/截断长文本),OTHER分支原样透传LONGTEXT(非mysql库非法);非CLOB族jdbcType按文本LOB翻译到目标列类型
+		Integer declaredJdbcType = colMeta.getDataType();
+		if (declaredJdbcType != null && declaredJdbcType != java.sql.Types.CLOB
+				&& declaredJdbcType != java.sql.Types.NCLOB && declaredJdbcType != java.sql.Types.LONGVARCHAR
+				&& declaredJdbcType != java.sql.Types.LONGNVARCHAR
+				&& NativeTypeUtils.isTextLob(colMeta.getNativeType(), declaredJdbcType)) {
+			return textLobDdlType(dbType, colMeta.getNativeType());
+		}
 		switch (colMeta.getDataType()) {
 		case java.sql.Types.BIGINT:
 			if (isOracleFamily(dbType)) {
@@ -450,7 +535,11 @@ public class DDLUtils {
 		case java.sql.Types.LONGNVARCHAR:
 			// update 2026-11-22 补db2→CLOB(无TEXT类型,真库实证-204);OCEANBASE归oracle族→CLOB
 			// (ob mysql模式经dialect=mysql配置走MYSQL分支,不应在OCEANBASE分支强改TEXT破坏oracle模式)
-			if (isOracleFamily(dbType) || dbType == DBType.H2 || dbType == DBType.DB2) {
+			if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
+					&& NativeTypeUtils.isNationalTextLob(colMeta.getNativeType(), colMeta.getDataType())) {
+				// update 2026-12-23 NCLOB族在Oracle须保留NCLOB,与DML的to_nclob定型一致
+				typeName = "NCLOB";
+			} else if (isOracleFamily(dbType) || dbType == DBType.H2 || dbType == DBType.DB2) {
 				typeName = "CLOB";
 			} else if (dbType == DBType.HANA) {
 				typeName = "NCLOB";
@@ -547,7 +636,11 @@ public class DDLUtils {
 			// TEXT(64KB上限)截断大文本——故仅mysql协议系(MYSQL/MYSQL57/TIDB)目标透传nativeType,
 			// 其余目标翻译为CLOB/NCLOB/TEXT(DORIS/STARROCKS用STRING非longtext,亦走翻译)
 		case java.sql.Types.LONGVARCHAR:
-			if (colMeta.getDataType() == java.sql.Types.LONGVARCHAR
+			if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
+					&& NativeTypeUtils.isNationalTextLob(colMeta.getNativeType(), colMeta.getDataType())) {
+				// update 2026-12-23 Oracle NCLOB列若仍落CLOB,运行时to_nclob(?)/NVL与列字符集不匹配(ORA-12704)
+				typeName = "NCLOB";
+			} else if (colMeta.getDataType() == java.sql.Types.LONGVARCHAR
 					&& (dbType == DBType.MYSQL || dbType == DBType.MYSQL57 || dbType == DBType.TIDB)
 					&& StringUtil.isNotBlank(colMeta.getNativeType())) {
 				typeName = colMeta.getNativeType();

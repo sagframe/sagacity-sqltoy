@@ -3,6 +3,7 @@ package org.sagacity.sqltoy.dialect;
 import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -292,6 +293,45 @@ public class MysqlRealDbSmokeTest {
 		assertEquals(2L, unionAllCount("select remark from (select 'x' remark from sqltoy_probe_t1 where id=1) x "
 				+ "where remark=' union all ' union all select b from sqltoy_probe_t2"),
 				"字面量union all不得参与拆分");
+	}
+
+	@Test
+	public void negativeSubstrUsesCharacterLengthAndKeepsPlaceholderBinding() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "mysql探针环境不可用,跳过");
+		// 多字节字符:MySQL原生substr('中文',-3)应返回空串,不能用字节长度length()判断
+		assertEquals("", querySingle(convert("select substr('\u4e2d\u6587',-3) from dual", "mysql")).toString());
+		assertEquals("", querySingle(convert("select substr('\u4e2d\u6587',-3,1) from dual", "mysql")).toString());
+		// 多字节非空结果的三参切片与原生一致
+		assertEquals("bc", querySingle(convert("select substr('\u4e2d\u6587abc',-2) from dual", "mysql")).toString());
+		assertEquals("\u6587a",
+				querySingle(convert("select substr('\u4e2d\u6587abc',-4,2) from dual", "mysql")).toString());
+		// NULL入参须保持原生NULL,不能因CASE ELSE ''变为空串;长度参数NULL同样不得提前返回空串
+		assertNull(querySingle(convert("select substr(null,-2) from dual", "mysql")), "NULL串两参应返回NULL");
+		assertNull(querySingle(convert("select substr('abc',-5,null) from dual", "mysql")), "NULL长度应返回NULL");
+		// 位置占位符重复会导致JDBC绑定错位,必须保留原生substr形态
+		String sql = convert("select substr(?, -3) from dual", "mysql");
+		assertEquals("select substr(?, -3) from dual", sql);
+		try (PreparedStatement pst = conn.prepareStatement(sql)) {
+			pst.setString(1, "abcdef");
+			try (ResultSet rs = pst.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("def", rs.getString(1));
+			}
+		}
+	}
+
+	@Test
+	public void dynamicDateExpressionsExecute() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "mysql探针环境不可用,跳过");
+		// Kingbase mysql兼容模式不接受INTERVAL后接列/表达式,MySQL mysql57同样走TIMESTAMPADD形态
+		assertTrue(querySingle(convert("select dateadd(week,id,create_time) from sqltoy_probe_t1 where id=1",
+				"mysql")).toString().startsWith("2026-01-22"), "周表达式");
+		assertTrue(querySingle(convert("select add_months(create_time,id) from sqltoy_probe_t1 where id=1",
+				"mysql")).toString().startsWith("2026-02-15"), "月表达式");
+		assertTrue(querySingle(convert("select date_add(create_time, INTERVAL id DAY) from sqltoy_probe_t1 where id=1",
+				"mysql")).toString().startsWith("2026-01-16"), "日表达式");
+		assertTrue(querySingle(convert("select date_sub(create_time, INTERVAL id DAY) from sqltoy_probe_t1 where id=1",
+				"mysql")).toString().startsWith("2026-01-14"), "负向日表达式");
 	}
 
 	private Long unionAllCount(String sql) throws Exception {

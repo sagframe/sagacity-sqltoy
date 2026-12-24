@@ -205,6 +205,18 @@ public class ToDate extends IFunction {
 			format = format.replace("HH24", "%H").replace("hh24", "%H").replace("HH", "%H").replace("hh", "%h")
 					.replace("mm", "%m").replace("mi", "%i").replace("MI", "%i").replace("ss", "%s")
 					.replace("SS", "%s");
+			// update 2026-12-22 mysql/mysql57常用ISO格式改CAST:KingbaseES V9 mysql兼容模式无STR_TO_DATE
+			// (真库报函数不存在),CAST(s AS DATE/DATETIME)在MySQL与Kingbase mysql模式均实测可执行；
+			// 非ISO格式仍走STR_TO_DATE(MySQL原生),tidb/doris/starrocks保持STR_TO_DATE不变
+			if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
+				String fmt = format.trim();
+				if ("'%Y-%m-%d'".equals(fmt)) {
+					return "CAST(" + args[0] + " AS DATE)";
+				}
+				if ("'%Y-%m-%d %H:%i:%s'".equals(fmt)) {
+					return "CAST(" + args[0] + " AS DATETIME)";
+				}
+			}
 			return "STR_TO_DATE(" + args[0] + "," + format + ")";
 		}
 		if (dialect == DBType.CLICKHOUSE) {

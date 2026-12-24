@@ -216,4 +216,100 @@ public class DDLConvertTypeMatrixTest {
 		pg8000.setColumnSize(8000);
 		assertEquals("VARCHAR(8000)", DDLUtils.convertType(pg8000, DBType.POSTGRESQL), "pg不套用sqlserver上限");
 	}
+
+	/**
+	 * update 2026-12-23 quickvo按源库元数据生成 @Column(type=VARCHAR, nativeType=LONGTEXT/TEXT) 的
+	 * 文本LOB映射:DDL不得按VARCHAR/长度输出(目标库缺长度非法或截断长文本),也不得原样透传LONGTEXT到
+	 * 非mysql库,须按目标库翻译为LOB类型(与LONGVARCHAR/CLOB分支同口径)
+	 */
+	@Test
+	public void varcharMappedTextLobNativeTypeTranslated() {
+		ColumnMeta longtext = colNative(Types.VARCHAR, "LONGTEXT");
+		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.DM), "dm→CLOB");
+		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.ORACLE), "oracle→CLOB");
+		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.ORACLE11), "oracle11→CLOB");
+		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.OCEANBASE), "ob→CLOB");
+		assertEquals("LONGTEXT", DDLUtils.convertType(longtext, DBType.MYSQL), "mysql保LONGTEXT精度");
+		assertEquals("LONGTEXT", DDLUtils.convertType(longtext, DBType.MYSQL57), "mysql57保LONGTEXT精度");
+		assertEquals("LONGTEXT", DDLUtils.convertType(longtext, DBType.TIDB), "tidb保LONGTEXT精度");
+		assertEquals("TEXT", DDLUtils.convertType(longtext, DBType.POSTGRESQL), "pg→TEXT");
+		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.H2), "h2→CLOB");
+		assertEquals("CLOB", DDLUtils.convertType(longtext, DBType.DB2), "db2→CLOB");
+		assertEquals("NCLOB", DDLUtils.convertType(longtext, DBType.HANA), "hana→NCLOB");
+		// quickvo带长度(如Integer.MAX_VALUE)时不再生成VARCHAR(10485760),仍按LOB
+		ColumnMeta sized = colNative(Types.VARCHAR, "LONGTEXT");
+		sized.setColumnSize(Integer.MAX_VALUE);
+		assertEquals("CLOB", DDLUtils.convertType(sized, DBType.ORACLE), "带长度仍翻译CLOB");
+		assertEquals("LONGTEXT", DDLUtils.convertType(sized, DBType.MYSQL), "mysql带长度仍保LONGTEXT");
+		// type=OTHER(未显式写type) + nativeType文本LOB:同样翻译,不原样透传LONGTEXT
+		assertEquals("CLOB", DDLUtils.convertType(colNative(Types.OTHER, "LONGTEXT"), DBType.DM), "other+dogtext→CLOB");
+		assertEquals("LONGTEXT", DDLUtils.convertType(colNative(Types.OTHER, "LONGTEXT"), DBType.MYSQL),
+				"other+longtext mysql保LONGTEXT");
+		// TEXT 口径:非mysql系翻译为CLOB/TEXT(不原样透传TEXT到不支持的库)
+		assertEquals("CLOB", DDLUtils.convertType(colNative(Types.VARCHAR, "TEXT"), DBType.ORACLE), "varchar+text→CLOB");
+		assertEquals("TEXT", DDLUtils.convertType(colNative(Types.VARCHAR, "TEXT"), DBType.MYSQL), "mysql保留TEXT");
+		// update 2026-12-24 nativeType带括号长度修饰时仅保留基础类型名,MYSQL LONG/MEDIUM/TINY TEXT不接受(M)
+		for (String nt : new String[] { "TEXT(2147483647)", "LONGTEXT(100)", "MEDIUMTEXT(100)", "TINYTEXT(100)" }) {
+			assertEquals(nt.substring(0, nt.indexOf('(')), DDLUtils.convertType(colNative(Types.VARCHAR, nt), DBType.MYSQL),
+					"带括号文本LOB nativeType取基础类型: " + nt);
+		}
+		// 普通VARCHAR/nativeType非文本LOB不受影响
+		ColumnMeta plain = colNative(Types.VARCHAR, "varchar(100)");
+		plain.setColumnSize(100);
+		assertEquals("VARCHAR(100)", DDLUtils.convertType(plain, DBType.ORACLE));
+		assertEquals("VARCHAR(100)", DDLUtils.convertType(plain, DBType.DM));
+		// CLOB/LONGVARCHAR既有行为不变
+		assertEquals("TEXT", DDLUtils.convertType(colNative(Types.CLOB, "longtext"), DBType.MYSQL));
+		assertEquals("CLOB", DDLUtils.convertType(colNative(Types.LONGVARCHAR, "longtext"), DBType.ORACLE));
+		// update 2026-12-23 Oracle的NCLOB族须保留NCLOB(与DML to_nclob定型一致),不能统一降为CLOB
+		assertEquals("NCLOB", DDLUtils.convertType(colNative(Types.VARCHAR, "NCLOB"), DBType.ORACLE), "varchar+nclob");
+		assertEquals("NCLOB", DDLUtils.convertType(colNative(Types.OTHER, "NCLOB"), DBType.ORACLE11),
+				"other+nclob");
+		assertEquals("NCLOB", DDLUtils.convertType(col(Types.NCLOB), DBType.ORACLE), "type=NCLOB");
+		assertEquals("NCLOB", DDLUtils.convertType(col(Types.LONGNVARCHAR), DBType.ORACLE), "LONGNVARCHAR");
+		assertEquals("NCLOB", DDLUtils.convertType(colNative(Types.CLOB, "NCLOB"), DBType.ORACLE),
+				"type=CLOB+nativeType=NCLOB");
+		assertEquals("CLOB", DDLUtils.convertType(col(Types.CLOB), DBType.ORACLE), "普通CLOB保持");
+		assertEquals("CLOB", DDLUtils.convertType(col(Types.NCLOB), DBType.DM), "DM未改");
+	}
+
+	/**
+	 * update 2026-12-23 二进制LOB nativeType映射:mysql系保留源blob精度(避免LONGBLOB降级BLOB),
+	 * 其余目标按二进制LOB翻译(避免OTHER+nativeType=longblob原样透传非法DDL)
+	 */
+	@Test
+	public void binaryLobNativeTypeTranslated() {
+		ColumnMeta blobLong = colNative(Types.BLOB, "longblob");
+		assertEquals("longblob", DDLUtils.convertType(blobLong, DBType.MYSQL), "mysql保longblob精度");
+		assertEquals("longblob", DDLUtils.convertType(blobLong, DBType.TIDB), "tidb保longblob精度");
+		assertEquals("BLOB", DDLUtils.convertType(blobLong, DBType.ORACLE), "oracle→BLOB");
+		assertEquals("BLOB", DDLUtils.convertType(blobLong, DBType.DM), "dm→BLOB");
+		assertEquals("BYTEA", DDLUtils.convertType(blobLong, DBType.POSTGRESQL), "pg→BYTEA");
+		assertEquals("VARBINARY(MAX)", DDLUtils.convertType(blobLong, DBType.SQLSERVER), "sqlserver→VARBINARY(MAX)");
+		assertEquals("BLOB", DDLUtils.convertType(blobLong, DBType.H2), "h2→BLOB");
+		assertEquals("BLOB", DDLUtils.convertType(blobLong, DBType.DB2), "db2→BLOB");
+		assertEquals("BLOB", DDLUtils.convertType(blobLong, DBType.HANA), "hana→BLOB");
+		ColumnMeta otherMedium = colNative(Types.OTHER, "mediumblob");
+		assertEquals("mediumblob", DDLUtils.convertType(otherMedium, DBType.MYSQL), "other+mediumblob mysql透传");
+		assertEquals("BLOB", DDLUtils.convertType(otherMedium, DBType.ORACLE), "other+blob→BLOB");
+		assertEquals("BYTEA", DDLUtils.convertType(otherMedium, DBType.POSTGRESQL), "other+blob pg→BYTEA");
+		ColumnMeta varTiny = colNative(Types.VARBINARY, "TINYBLOB");
+		assertEquals("TINYBLOB", DDLUtils.convertType(varTiny, DBType.MYSQL), "var+tinyblob mysql保精");
+		assertEquals("BLOB", DDLUtils.convertType(varTiny, DBType.ORACLE), "var+blob oracle→BLOB");
+		assertEquals("STRING", DDLUtils.convertType(varTiny, DBType.DORIS), "doris→STRING");
+		assertEquals("VARBINARY", DDLUtils.convertType(varTiny, DBType.STARROCKS), "starrocks→VARBINARY");
+		// 普通二进制列/无nativeType不受影响
+		ColumnMeta var = colNative(Types.VARBINARY, "varbinary(100)");
+		var.setColumnSize(100);
+		assertEquals("VARBINARY(100)", DDLUtils.convertType(var, DBType.MYSQL), "普通VARBINARY保持");
+		assertEquals("BLOB", DDLUtils.convertType(var, DBType.ORACLE), "普通VARBINARY oracle→BLOB");
+		ColumnMeta plainVar = col(Types.VARBINARY);
+		plainVar.setColumnSize(50);
+		assertEquals("VARBINARY(50)", DDLUtils.convertType(plainVar, DBType.MYSQL), "无nativeType保持");
+		assertEquals("BLOB", DDLUtils.convertType(col(Types.BLOB), DBType.MYSQL), "无nativeType BLOB保持");
+		for (String nt : new String[] { "LONGBLOB(100)", "MEDIUMBLOB(100)", "TINYBLOB(100)" }) {
+			assertEquals(nt.substring(0, nt.indexOf('(')), DDLUtils.convertType(colNative(Types.VARBINARY, nt), DBType.MYSQL),
+					"带括号二进制LOB nativeType取基础类型: " + nt);
+		}
+	}
 }

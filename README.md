@@ -46,16 +46,16 @@ https://github.com/sagframe/sqltoy-online-doc/blob/master/docs/sqltoy/search.md
 # 码云地址: https://gitee.com/sagacity/sagacity-sqltoy
 
 # 最新版本 
-* 5.6.102.jre8 (jdk1.8+/springboot2.x，core与6.0.20全量同步+6.0.21关键缺陷同步，支持quickvo-maven-plugin插件)      发版日期: 2026-12-19
+* 5.6.103.jre8 (jdk1.8+/springboot2.x，core与6.0.22同步（6.0.20全量+6.0.21关键缺陷+6.0.22函数与LOB修复），支持quickvo-maven-plugin插件)      发版日期: 2026-12-24
 ```xml
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
 	<!-- solon 适配版本 <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
-	<version>5.6.102.jre8</version>
+	<version>5.6.103.jre8</version>
 </dependency>
 ```
-* 6.0.20 (jdk17+/springboot3.x)      发版日期: 2026-12-17
+* 6.0.22 (jdk17+/springboot3.x)      发版日期: 2026-12-24
 
 # 1. 前言
 ## 1.1 sqltoy-orm是什么

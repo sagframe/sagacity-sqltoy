@@ -86,9 +86,12 @@ public class Uuid extends IFunction {
 			}
 			return "gen_random_uuid()";
 		}
-		// oracle:sys_guid()原生(返回RAW);外来拼写转RAWTOHEX定型的32hex串
+		// oracle:sys_guid()原生(返回RAW);外来拼写转CAST(SYS_GUID() AS VARCHAR2(32))定型的32hex串
+		// update 2026-12-22 Kingbase oracle兼容模式无RAWTOHEX(且SYS_GUID()返回name文本):
+		// CAST(SYS_GUID() AS VARCHAR2(32))在Oracle(RAW→32hex字符)与Kingbase(文本→varchar(32))
+		// 两端均实测返回32位十六进制串,替代原RAWTOHEX(...)实现原生链路兼容
 		if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11) {
-			return "sys_guid".equals(funLow) ? super.IGNORE : "RAWTOHEX(SYS_GUID())";
+			return "sys_guid".equals(funLow) ? super.IGNORE : "CAST(SYS_GUID() AS VARCHAR2(32))";
 		}
 		// update 2026-10-11 kingbase:sys_guid()原生(实测直接返回32hex串)
 		// 瀚高(PG12内核+oracle兼容):uuid()/gen_random_uuid()均无,sys_guid()原生(真库实测,32hex),与kingbase同法

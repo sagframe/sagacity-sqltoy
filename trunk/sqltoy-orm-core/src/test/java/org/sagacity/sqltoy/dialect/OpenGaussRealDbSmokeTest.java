@@ -8,17 +8,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.io.Serializable;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.sagacity.sqltoy.SqlToyContext;
+import org.sagacity.sqltoy.config.annotation.Column;
+import org.sagacity.sqltoy.config.annotation.Entity;
+import org.sagacity.sqltoy.config.annotation.Id;
+import org.sagacity.sqltoy.dialect.impl.OpenGaussDialect;
+import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
+import org.sagacity.sqltoy.utils.DataSourceUtils;
 
 /**
  * openGauss真实库冒烟:验证PG系国产库(openGauss 5.0.0)的函数转换与字面量安全。
@@ -32,6 +42,34 @@ public class OpenGaussRealDbSmokeTest {
 	private static Connection conn;
 
 	private static boolean available = false;
+
+	@Entity(tableName = "sqltoy_probe_bool")
+	public static class BoolProbeVO implements Serializable {
+		private static final long serialVersionUID = 1L;
+
+		@Id
+		@Column(name = "ID", type = java.sql.Types.INTEGER)
+		private Integer id;
+
+		@Column(name = "FLAG", type = java.sql.Types.BOOLEAN)
+		private Boolean flag;
+
+		public Integer getId() {
+			return id;
+		}
+
+		public void setId(Integer id) {
+			this.id = id;
+		}
+
+		public Boolean getFlag() {
+			return flag;
+		}
+
+		public void setFlag(Boolean flag) {
+			this.flag = flag;
+		}
+	}
 
 	@BeforeAll
 	public static void init() throws Exception {
@@ -104,6 +142,133 @@ public class OpenGaussRealDbSmokeTest {
 				"opengauss")).toString());
 		assertEquals("adm", querySingle(convert("select substr(name,1,3) from sqltoy_probe_t1 where id=1",
 				"opengauss")).toString());
+	}
+
+	/**
+	 * update 2026-12-23 openGauss系Boolean字段弹性更新:裸?按smallint(setBoolean)/varchar(setString)
+	 * 定型报COALESCE types smallint and boolean cannot be matched,update须cast(? as boolean)定型
+	 */
+	@Test
+	public void booleanUpdateUsesBooleanCastRealDb() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "opengauss探针环境不可用,跳过");
+		try (Statement st = conn.createStatement()) {
+			st.execute("drop table if exists sqltoy_probe_bool");
+			st.execute("create table sqltoy_probe_bool (id int primary key, flag boolean)");
+			st.execute("insert into sqltoy_probe_bool values(1,true)");
+		}
+		try {
+			SqlToyContext ctx = new SqlToyContext();
+			DBProfile profile = DataSourceUtils.getDBProfile(conn);
+			OpenGaussDialect dialect = new OpenGaussDialect();
+			// null字段弹性修改保留原值
+			BoolProbeVO keep = new BoolProbeVO();
+			keep.setId(1);
+			assertEquals(Long.valueOf(1), dialect.update(ctx, keep, null, false, null, null, conn, profile, null));
+			assertEquals(Boolean.TRUE, querySingle("select flag from sqltoy_probe_bool where id=1"));
+			// 非null更新生效
+			BoolProbeVO flip = new BoolProbeVO();
+			flip.setId(1);
+			flip.setFlag(false);
+			assertEquals(Long.valueOf(1), dialect.update(ctx, flip, null, false, null, null, conn, profile, null));
+			assertEquals(Boolean.FALSE, querySingle("select flag from sqltoy_probe_bool where id=1"));
+		} finally {
+			try (Statement st = conn.createStatement()) {
+				st.execute("drop table if exists sqltoy_probe_bool");
+			} catch (Exception e) {
+				// ignore
+			}
+		}
+	}
+
+	/**
+	 * update 2026-12-23 openGauss系Boolean字段INSERT无需cast(? as boolean):INSERT values(?)与直赋
+	 * set flag=?属赋值,openGauss做smallint→boolean赋值隐式转换,裸?+setBoolean(发smallint)即可;
+	 * 只有coalesce/nvl(?,flag)要求两端类型归一才拒smallint↔boolean(故仅UPDATE弹性需cast)。
+	 * 注意:不能用openGauss驱动连vanilla PostgreSQL做旁证——PG无smallint→boolean转换,会误判INSERT也需cast。
+	 */
+	@Test
+	public void booleanInsertNeedsNoCastRealDb() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "opengauss探针环境不可用,跳过");
+		try (Statement st = conn.createStatement()) {
+			st.execute("drop table if exists sqltoy_probe_bool");
+			st.execute("create table sqltoy_probe_bool (id int primary key, flag boolean)");
+		}
+		try {
+			SqlToyContext ctx = new SqlToyContext();
+			DBProfile profile = DataSourceUtils.getDBProfile(conn);
+			OpenGaussDialect dialect = new OpenGaussDialect();
+			// INSERT 裸? + setBoolean(smallint):true/false/null 均成功(赋值转换,无需cast)
+			int id = 1;
+			for (Boolean v : new Boolean[] { true, false, null }) {
+				BoolProbeVO vo = new BoolProbeVO();
+				vo.setId(id);
+				vo.setFlag(v);
+				dialect.save(ctx, vo, conn, profile, null);
+				assertEquals(v, querySingle("select flag from sqltoy_probe_bool where id=" + id));
+				id++;
+			}
+			// 驱动setBoolean发smallint的裸INSERT旁证(赋值转换成立)
+			try (PreparedStatement ps = conn.prepareStatement("insert into sqltoy_probe_bool values(9,?)")) {
+				ps.setBoolean(1, true);
+				ps.executeUpdate();
+			}
+			assertEquals(Boolean.TRUE, querySingle("select flag from sqltoy_probe_bool where id=9"));
+			// saveOrUpdate(merge) boolean:insert分支与matched分支均正常(using-select已cast(? as boolean))
+			BoolProbeVO ins = new BoolProbeVO();
+			ins.setId(20);
+			ins.setFlag(true);
+			dialect.saveOrUpdate(ctx, ins, null, conn, profile, null, null);
+			assertEquals(Boolean.TRUE, querySingle("select flag from sqltoy_probe_bool where id=20"));
+			BoolProbeVO upd = new BoolProbeVO();
+			upd.setId(20);
+			upd.setFlag(false);
+			dialect.saveOrUpdate(ctx, upd, null, conn, profile, null, null);
+			assertEquals(Boolean.FALSE, querySingle("select flag from sqltoy_probe_bool where id=20"));
+		} finally {
+			try (Statement st = conn.createStatement()) {
+				st.execute("drop table if exists sqltoy_probe_bool");
+			} catch (Exception e) {
+				// ignore
+			}
+		}
+	}
+
+	/**
+	 * update 2026-12-23 openGauss系Boolean字段批量弹性修改(updateAll)同样须cast(? as boolean):
+	 * null字段保留原值、非null字段更新生效(coalesce类型归一拒smallint,与单条update同因)
+	 */
+	@Test
+	public void booleanUpdateAllUsesBooleanCastRealDb() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "opengauss探针环境不可用,跳过");
+		try (Statement st = conn.createStatement()) {
+			st.execute("drop table if exists sqltoy_probe_bool");
+			st.execute("create table sqltoy_probe_bool (id int primary key, flag boolean)");
+			st.execute("insert into sqltoy_probe_bool values(1,true)");
+			st.execute("insert into sqltoy_probe_bool values(2,true)");
+		}
+		try {
+			SqlToyContext ctx = new SqlToyContext();
+			DBProfile profile = DataSourceUtils.getDBProfile(conn);
+			OpenGaussDialect dialect = new OpenGaussDialect();
+			List<BoolProbeVO> list = new ArrayList<BoolProbeVO>();
+			BoolProbeVO keep = new BoolProbeVO();
+			keep.setId(1);
+			BoolProbeVO flip = new BoolProbeVO();
+			flip.setId(2);
+			flip.setFlag(false);
+			list.add(keep);
+			list.add(flip);
+			assertEquals(Long.valueOf(2),
+					dialect.updateAll(ctx, list, 200, null, null, null, conn, profile, null, null));
+			assertEquals(Boolean.TRUE, querySingle("select flag from sqltoy_probe_bool where id=1"));
+			assertEquals(Boolean.FALSE, querySingle("select flag from sqltoy_probe_bool where id=2"));
+		} finally {
+			try (Statement st = conn.createStatement()) {
+				st.execute("drop table if exists sqltoy_probe_bool");
+			} catch (Exception e) {
+				// ignore
+			}
+		}
 	}
 
 	/**

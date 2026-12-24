@@ -80,24 +80,55 @@ public class SubStr extends IFunction {
 				String n = start.substring(1);
 				// sqlserver无length函数(为len),pg系/h2为length
 				String lenFn = (dialect == DBType.SQLSERVER) ? "len" : "length";
-				// update 2026-10-9 对齐mysql负起点契约:|n|超过串长时起点<1返回空串(原两参
-				// RIGHT短串返回整串、三参守卫短串分支返回substring(s,1,len),均与mysql的''
-				// 偏离且静默错值)
+				// update 2026-12-23 PostgreSQL系/SQLServer/H2负起点统一为:
+				// 2参 case when len(s)<n then '' else RIGHT(s,n) end;
+				// 3参 substring(同款case,1,m) —— 先取末尾n位再截前m位,且m为NULL时短串分支也经
+				// substring(...,1,NULL)返回NULL(与原正向>=条件/短串直接''相比保留MySQL NULL语义)。
+				// 字符串/长度实参含字面位置?时不能重复引用实参(会复制?破坏JDBC按位绑定),也不能IGNORE
+				// 透传(PG系/SQLServer原生负起点与MySQL取末n位语义不同,会静默错值),改用单行values标量
+				// 子查询让被截串只求值一次;仅长度参数含?时被截串重复引用是安全的,保持内联CASE即可,
+				// 否则(values (name,?))在H2的相关标量子查询派生表中无法引用外层name(Column "NAME" not found)。
+				// 被截串含?而长度为列/表达式时只把args[0]放进values,长度保留在查询表达式内,避免把外层列
+				// 放进派生表;两者都含?时仍按原实参顺序一起放进values,保持占位符绑定次序。
+				boolean positionalBase = hasPositionalArg(dialect, args[0]);
+				boolean positionalLength = args.length > 2 && hasPositionalArg(dialect, args[2]);
 				if (args.length == 2) {
-					return "case when " + lenFn + "(" + args[0] + ")>=" + n + " then RIGHT(" + args[0] + "," + n
-							+ ") else '' end";
+					if (positionalBase) {
+						return selectFromArgumentValues(
+								"case when " + lenFn + "(s)<" + n + " then '' else RIGHT(s," + n + ") end",
+								new String[] { args[0] }, "s");
+					}
+					return "case when " + lenFn + "(" + args[0] + ")<" + n + " then '' else RIGHT(" + args[0] + ","
+							+ n + ") end";
 				}
-				return "case when " + lenFn + "(" + args[0] + ")<" + n + " then '' else substring(" + args[0] + ","
-						+ lenFn + "(" + args[0] + ")-" + n + "+1," + args[2] + ") end";
+				if (positionalBase && positionalLength) {
+					return selectFromArgumentValues("substring(case when " + lenFn + "(s)<" + n + " then '' else RIGHT(s,"
+							+ n + ") end,1,m)", new String[] { args[0], args[2] }, "s", "m");
+				}
+				if (positionalBase) {
+					return selectFromArgumentValues("substring(case when " + lenFn + "(s)<" + n + " then '' else RIGHT(s,"
+							+ n + ") end,1," + args[2] + ")", new String[] { args[0] }, "s");
+				}
+				return "substring(case when " + lenFn + "(" + args[0] + ")<" + n + " then '' else RIGHT(" + args[0]
+						+ "," + n + ") end,1," + args[2] + ")";
 			}
 			if (dialect == DBType.SQLSERVER && args.length == 2) {
-				// update 2026-9-5 mysql惯用负数起点(substr(s,-2)=末2位):
-				// sqlserver substring负起点语义不同,字面量负数转RIGHT(表达式无法判断,原样处理)
-				return "substring(" + args[0] + "," + args[1] + ",len(" + args[0] + "))";
+				// update 2026-12-23 SQLServer两参substr转三参substring(s,n,2147483647):substring长度参数为int,
+				// int上限常量表达"从n到末尾"(2025真库实测varchar(max)20000->19999,与len(s)等价不截断;>int上限溢出),
+				// 三参全版本2008+恒支持。原len(s)形态二次引用args[0]致?串复制(substr(?,2)1->2、substr(?,?)2->3),
+				// 常量长度不引用args[0],无守卫无复制
+				return "substring(" + args[0] + "," + args[1] + ",2147483647)";
 			}
 			return wrapArgs("substring", args);
 		}
 		if (dialect == DBType.DB2) {
+			// update 2026-12-23 含位置参数?时原生透传:下方CASE/least越界守卫会多次引用实参,位置?被复制
+			// 会破坏JDBC按位绑定(substr(name,?,?)原2个?变4个)。substr本为DB2原生函数,含?直接透传绑定即正确,
+			// 字面量参数才走越界守卫——修复?复制缺陷,无需事后数?回退守卫
+			if (hasPositionalArg(dialect, args[0]) || hasPositionalArg(dialect, args[1])
+					|| (args.length > 2 && hasPositionalArg(dialect, args[2]))) {
+				return wrapArgs("substr", args);
+			}
 			// 负起点字面量转 RIGHT/CASE 守卫；起点0已在入口归一为1
 			String start = args[1].trim();
 			if (args.length == 2 && start.startsWith("-") && start.substring(1).matches("\\d+")) {
@@ -117,7 +148,39 @@ public class SubStr extends IFunction {
 					+ " end,case when length(" + args[0] + ")<(" + args[1] + ") then 0 else length(" + args[0] + ")-("
 					+ args[1] + ")+1 end)";
 		}
-		if (dialect == DBType.MYSQL || dialect == DBType.ORACLE || dialect == DBType.TIDB || dialect == DBType.DM
+		// update 2026-12-22 mysql/mysql57负起点字面量显式转RIGHT/CASE守卫:
+		// KingbaseES V9 mysql兼容模式虽然接受substr(s,-n)语法但按PG语义返回整串(静默错值);
+		// case+char_length+RIGHT在MySQL与Kingbase mysql模式语义一致(LEFT(RIGHT(s,n),len)承担三参,
+		// 避免Kingbase mysql模式对substring(s,length(s)-n+1,len)计算型起点返回空串的问题)
+		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
+			String start = args[1].trim();
+			if (start.startsWith("-") && start.substring(1).matches("\\d+")) {
+				String n = start.substring(1);
+				// update 2026-12-23 前置判断替代"建CASE→数?→回退":CASE仅重复引用args[0](char_length/RIGHT),
+				// args[0]含位置?即原生透传(mysql substr原生,绑定正确);args[2]长度仅出现一次可安全转换。
+				// 行为与原countPositionalArgs守卫等价(仅args[0]被复制),去掉先建产物再数?的绕弯
+				if (hasPositionalArg(dialect, args[0])) {
+					return super.IGNORE;
+				}
+				String converted;
+				if (args.length == 2) {
+					// 反向条件:入参NULL时WHEN条件未知走ELSE的RIGHT(NULL,n)返回NULL,保留MySQL原生NULL语义
+					// (正向>=写法会落ELSE ''把NULL静默改为空串)
+					converted = "case when char_length(" + args[0] + ")<" + n + " then '' else RIGHT(" + args[0] + ","
+							+ n + ") end";
+				} else if (args.length == 3) {
+					// LEFT(...,len)放外层:短串分支也经过len,长度参数为NULL时仍返回NULL
+					// (若短串分支直接返回''则会把substr('abc',-5,NULL)的NULL语义改成空串)
+					converted = "LEFT(case when char_length(" + args[0] + ")<" + n + " then '' else RIGHT(" + args[0]
+							+ "," + n + ") end," + args[2] + ")";
+				} else {
+					return super.IGNORE;
+				}
+				return converted;
+			}
+			return wrapArgs("substr", args);
+		}
+		if (dialect == DBType.ORACLE || dialect == DBType.TIDB || dialect == DBType.DM
 				|| dialect == DBType.OCEANBASE || dialect == DBType.ORACLE11 || dialect == DBType.DORIS
 				|| dialect == DBType.STARROCKS) {
 			return wrapArgs("substr", args);
@@ -131,10 +194,30 @@ public class SubStr extends IFunction {
 			String start = args[1].trim();
 			if (start.startsWith("-") && start.substring(1).matches("\\d+")) {
 				String n = start.substring(1);
-				// update 2026-10-9 同pg系:|n|超串长时mysql返回空串,守卫短串分支
+				// update 2026-12-23 同pg系单绑定修复?复制:HANA不支持VALUES派生表(真库syntax error near
+				// "values"),改用select派生表(select ? as s from dummy)让实参只求值一次、?数量不变;
+				// 非位置实参(列/字面量/命名参数)保持无子查询CASE。反向条件<n保NULL语义(NULL时WHEN未知
+				// 走ELSE的RIGHT(NULL,n)=NULL,与mysql一致;原正向>=会把NULL静默改空串)
+				// 与PG系同口径:仅被截串含?才需要单绑定;只有长度参数含?时被截串重复引用无?复制风险,
+				// 继续内联CASE,避免HANA相关子查询派生表引用外层列/把长度列放入派生表的类型问题。
+				boolean positionalBase = hasPositionalArg(dialect, args[0]);
+				boolean positionalLength = args.length > 2 && hasPositionalArg(dialect, args[2]);
 				if (args.length == 2) {
+					if (positionalBase) {
+						return hanaSingleBind("case when length(s)<" + n + " then '' else RIGHT(s," + n + ") end",
+								new String[] { args[0] }, "s");
+					}
+					// 非位置实参保持既有守卫形态(不改动,避免影响固化契约)
 					return "case when length(" + args[0] + ")>=" + n + " then RIGHT(" + args[0] + "," + n
 							+ ") else '' end";
+				}
+				if (positionalBase && positionalLength) {
+					return hanaSingleBind("substring(case when length(s)<" + n + " then '' else RIGHT(s," + n
+							+ ") end,1,m)", new String[] { args[0], args[2] }, "s", "m");
+				}
+				if (positionalBase) {
+					return hanaSingleBind("substring(case when length(s)<" + n + " then '' else RIGHT(s," + n
+							+ ") end,1," + args[2] + ")", new String[] { args[0] }, "s");
 				}
 				return "case when length(" + args[0] + ")<" + n + " then '' else substring(" + args[0] + ",length("
 						+ args[0] + ")-" + n + "+1," + args[2] + ") end";
@@ -168,6 +251,21 @@ public class SubStr extends IFunction {
 	 */
 	public boolean hasArgs() {
 		return true;
+	}
+
+	/**
+	 * HANA 单绑定:不支持 VALUES 派生表,用 select 派生表(from dummy)让源实参各出现一次,
+	 * 表达式引用列别名(s/m),?数量不变。HANA 派生表可省外层别名(列名取自内层 select 别名,真库实测)。
+	 */
+	private static String hanaSingleBind(String expression, String[] args, String... columns) {
+		StringBuilder inner = new StringBuilder();
+		for (int i = 0; i < args.length; i++) {
+			if (i > 0) {
+				inner.append(", ");
+			}
+			inner.append(args[i]).append(" as ").append(columns[i]);
+		}
+		return "(select " + expression + " from (select " + inner + " from dummy))";
 	}
 
 	private static boolean isDb2Guard(String base, String arg) {

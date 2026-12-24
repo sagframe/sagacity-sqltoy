@@ -49,7 +49,7 @@ public class FunctionDefectRegressionTest {
 				n(c("select to_char(t,'yyyy-mm-dd') from t", "sqlite")));
 		assertEquals("select date_format(t,'%Y-%m-%d %H:%i:%s') from t",
 				n(c("select to_char(t,'yyyy-mm-dd hh24:mi:ss') from t", "mysql")));
-		assertEquals("select STR_TO_DATE(t,'%Y-%m-%d') from t", n(c("select to_date(t,'yyyy-mm-dd') from t", "mysql")));
+		assertEquals("select CAST(t AS DATE) from t", n(c("select to_date(t,'yyyy-mm-dd') from t", "mysql")));
 		assertEquals("select parsedatetime(t,'yyyy-MM-dd') from t", n(c("select to_date(t,'yyyy-mm-dd') from t", "h2")));
 	}
 
@@ -137,6 +137,117 @@ public class FunctionDefectRegressionTest {
 				n(c("select substr('abcdef',0,2) from t", "clickhouse")));
 		// 两参同样:0->1,取整串
 		assertEquals("select substr('abcdef',1) from t", n(c("select substr('abcdef',0) from t", "mysql")));
+	}
+
+	@Test
+	public void mysqlNegativeSubstrUsesCharacterLengthAndGuardsPositionalArgs() {
+		assertEquals("select case when char_length(name)<2 then '' else RIGHT(name,2) end from t",
+				n(c("select substr(name,-2) from t", "mysql")));
+		assertEquals("select case when char_length(name)<2 then '' else RIGHT(name,2) end from t",
+				n(c("select substr(name,-2) from t", "mysql57")));
+		assertEquals("select LEFT(case when char_length(name)<3 then '' else RIGHT(name,3) end,2) from t",
+				n(c("select substr(name,-3,2) from t", "mysql")));
+		// 位置占位符不能被CASE重复引用,数量变化时保留原生SQL,保证参数绑定不错位
+		assertEquals("select substr(?, -3) from t", c("select substr(?, -3) from t", "mysql"));
+		assertEquals("select substr(?, -3, 2) from t", c("select substr(?, -3, 2) from t", "mysql"));
+		assertEquals("select substr(?, -3) from t", c("select substr(?, -3) from t", "mysql57"));
+		// 字符串字面量里的问号不是占位符,仍按负起点规则转换
+		assertEquals("select case when char_length('?')<2 then '' else RIGHT('?',2) end from t",
+				n(c("select substr('?',-2) from t", "mysql")));
+		// NULL入参保持MySQL原生NULL语义:2参不落空串分支,3参长度NULL经过LEFT(...,NULL)仍为NULL
+		assertEquals("select case when char_length(null)<2 then '' else RIGHT(null,2) end from t",
+				n(c("select substr(null,-2) from t", "mysql")));
+		assertEquals(
+				"select LEFT(case when char_length('abc')<5 then '' else RIGHT('abc',5) end,null) from t",
+				n(c("select substr('abc',-5,null) from t", "mysql")));
+	}
+
+	@Test
+	public void pgFamilyNegativeSubstrPositionalArgsUseValuesSubquery() throws Exception {
+		String expectedTwo = "select (select case when length(s)<2 then '' else RIGHT(s,2) end from (values (?)) sqltoy_args(s)) from t";
+		String expectedThree = "select (select substring(case when length(s)<2 then '' else RIGHT(s,2) end,1,m) from (values (?, ?)) sqltoy_args(s,m)) from t";
+		for (String dialect : new String[] { "postgresql", "postgresql14", "gaussdb", "opengauss", "mogdb",
+				"vastbase", "stardb", "oscar", "kingbase", "highgo", "h2" }) {
+			String two = c("select substr(?, -2) from t", dialect);
+			String three = c("select substr(?, -2, ?) from t", dialect);
+			assertEquals(expectedTwo, two, dialect);
+			assertEquals(expectedThree, three, dialect);
+			assertEquals(1, two.chars().filter(ch -> ch == '?').count(), dialect + " two-arg ? count");
+			assertEquals(2, three.chars().filter(ch -> ch == '?').count(), dialect + " three-arg ? count");
+		}
+		// SQL Server uses len() instead of length(), same single-evaluation shape.
+		assertEquals("select (select case when len(s)<2 then '' else RIGHT(s,2) end from (values (?)) sqltoy_args(s)) from t",
+				c("select substr(?, -2) from t", "sqlserver"));
+		assertEquals(
+				"select (select substring(case when len(s)<2 then '' else RIGHT(s,2) end,1,m) from (values (?, ?)) sqltoy_args(s,m)) from t",
+				c("select substr(?, -2, ?) from t", "sqlserver"));
+		// 仅长度参数含?时不得把列放入派生表(会触发H2相关子查询外层列不可见);被截串含?而长度为列时
+		// 只把被截串放进values,长度表达式留在查询表达式中。
+		assertEquals("select substring(case when length(name)<2 then '' else RIGHT(name,2) end,1,?) from t",
+				c("select substr(name,-2,?) from t", "postgresql"));
+		assertEquals(
+				"select (select substring(case when length(s)<2 then '' else RIGHT(s,2) end,1, length(name)) from (values (?)) sqltoy_args(s)) from t",
+				c("select substr(?, -2, length(name)) from t", "postgresql"));
+		assertEquals("select substring(case when len(name)<2 then '' else RIGHT(name,2) end,1,?) from t",
+				c("select substr(name,-2,?) from t", "sqlserver"));
+		assertEquals(
+				"select (select substring(case when len(s)<2 then '' else RIGHT(s,2) end,1, len(name)) from (values (?)) sqltoy_args(s)) from t",
+				c("select substr(?, -2, length(name)) from t", "sqlserver"));
+
+		String h2Two = c("select substr(?, -2) from (select 1) x", "h2");
+		String h2Three = c("select substr(?, -2, ?) from (select 1) x", "h2");
+		try (Connection conn = DriverManager.getConnection("jdbc:h2:mem:pgsubstr_vals;DB_CLOSE_DELAY=-1", "sa", "");
+				PreparedStatement ps = conn.prepareStatement(h2Two)) {
+			ps.setString(1, "admin");
+			try (ResultSet rs = ps.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("in", rs.getString(1));
+			}
+			ps.setString(1, "a");
+			try (ResultSet rs = ps.executeQuery()) {
+				assertTrue(rs.next());
+				assertEquals("", rs.getString(1));
+			}
+			ps.setNull(1, java.sql.Types.VARCHAR);
+			try (ResultSet rs = ps.executeQuery()) {
+				assertTrue(rs.next());
+				assertNull(rs.getString(1));
+			}
+			try (PreparedStatement ps3 = conn.prepareStatement(h2Three)) {
+				ps3.setString(1, "abc");
+				ps3.setNull(2, java.sql.Types.INTEGER);
+				try (ResultSet rs = ps3.executeQuery()) {
+					assertTrue(rs.next());
+					assertNull(rs.getString(1), "short string with NULL length must stay NULL");
+				}
+				ps3.setString(1, "abcdef");
+				ps3.setInt(2, 2);
+				try (ResultSet rs = ps3.executeQuery()) {
+					assertTrue(rs.next());
+					assertEquals("ef", rs.getString(1));
+				}
+			}
+		}
+		String h2ColumnBase = c("select substr(name,-2,?) from (select 'abcdef' as name) x", "h2");
+		assertFalse(h2ColumnBase.contains("values (name"), h2ColumnBase);
+		String h2LengthColumn = c("select substr(?, -2, length(name)) from (select 'abcdef' as name) x", "h2");
+		assertFalse(h2LengthColumn.contains("(values (?, length(name))"), "长度列不得被放进派生表:" + h2LengthColumn);
+		try (Connection conn = DriverManager.getConnection("jdbc:h2:mem:pgsubstr_mixed;DB_CLOSE_DELAY=-1", "sa", "")) {
+			try (PreparedStatement ps = conn.prepareStatement(h2ColumnBase)) {
+				ps.setInt(1, 2);
+				try (ResultSet rs = ps.executeQuery()) {
+					assertTrue(rs.next());
+					assertEquals("ef", rs.getString(1));
+				}
+			}
+			try (PreparedStatement ps = conn.prepareStatement(h2LengthColumn)) {
+				ps.setString(1, "abcdef");
+				try (ResultSet rs = ps.executeQuery()) {
+					assertTrue(rs.next());
+					assertEquals("ef", rs.getString(1));
+				}
+			}
+		}
 	}
 
 	@Test

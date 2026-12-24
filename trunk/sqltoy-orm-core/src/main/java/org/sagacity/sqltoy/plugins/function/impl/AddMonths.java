@@ -59,8 +59,18 @@ public class AddMonths extends IFunction {
 			}
 			return super.IGNORE;
 		}
+		// update 2026-12-22 mysql/mysql57:纯数字月数包引号(KingbaseES V9 mysql兼容模式要求 INTERVAL 'n' MONTH,
+		// 裸数字报语法错;MySQL同样接受字符串字面量)
+		// update 2026-12-23 表达式月数:Kingbase mysql模式同样不接受 INTERVAL 后接列/表达式,
+		// 改用MySQL/Kingbase均支持的TIMESTAMPADD(MONTH,expr,base),月末钳制语义与DATE_ADD一致(真库实测)
+		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
+			if (cnt.matches("[-+]?\\d+(\\.\\d+)?")) {
+				return "DATE_ADD(" + base + ", INTERVAL '" + cnt + "' MONTH)";
+			}
+			return "TIMESTAMPADD(MONTH, " + cnt + ", " + base + ")";
+		}
 		// mysql系:DATE_ADD(x, INTERVAL n MONTH)(月末钳制语义与oracle一致)
-		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB || dialect == DBType.DORIS
+		if (dialect == DBType.TIDB || dialect == DBType.DORIS
 				|| dialect == DBType.STARROCKS || dialect == DBType.OCEANBASE) {
 			return "DATE_ADD(" + base + ", INTERVAL " + cnt + " MONTH)";
 		}

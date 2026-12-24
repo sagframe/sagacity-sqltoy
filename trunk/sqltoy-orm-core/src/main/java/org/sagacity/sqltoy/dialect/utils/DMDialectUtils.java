@@ -38,6 +38,18 @@ public class DMDialectUtils {
 	}
 
 	/**
+	 * 是否文本LOB字段(达梦TEXT/CLOB列):jdbcType为CLOB族,或nativeType(源库列类型名,去掉长度等修饰后)
+	 * 属于文本LOB族——quickvo按源库元数据生成实体时常为 jdbcType=VARCHAR + nativeType=LONGTEXT/TEXT,
+	 * 而达梦实际列为TEXT
+	 *
+	 * @param fieldMeta
+	 * @return
+	 */
+	public static boolean isTextLobField(FieldMeta fieldMeta) {
+		return NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), fieldMeta.getType());
+	}
+
+	/**
 	 * 针对merge into using(select ...)场景，对字段进行cast(? as type)类型转换
 	 * 
 	 * @param sql
@@ -55,6 +67,12 @@ public class DMDialectUtils {
 						fieldMeta.getNativeType());
 		if (StringUtil.isNotBlank(specialCast)) {
 			sql.append("cast(? as " + specialCast + ")");
+		} else if (NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), jdbcType)) {
+			// update 2026-12-23 DM saveOrUpdate(merge into)同款截断:using select裸?按VARCHAR定型,
+			// matched update的COALESCE(tv.列,ta.列)对null参数把CLOB列值转VARCHAR,列数据超32767字节时
+			// 报"-6108 字符串截断"(真库实证);cast(? as CLOB)定型后using列为CLOB,matched/insert同型,
+			// null保留原值/长串赋值均正常
+			sql.append("cast(? as CLOB)");
 		} else if (jdbcType == Types.VARCHAR || jdbcType == Types.NVARCHAR || jdbcType == Types.LONGVARCHAR
 				|| jdbcType == Types.LONGNVARCHAR) {
 			sql.append("?");
@@ -93,7 +111,10 @@ public class DMDialectUtils {
 			sql.append("cast(? as CLOB)");
 		} else if (jdbcType == Types.BOOLEAN) {
 			sql.append("cast(? as BIT)");
-		} else if (jdbcType == Types.BINARY || jdbcType == Types.BLOB) {
+		} else if (jdbcType == Types.BINARY || jdbcType == Types.BLOB
+				|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
+			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY)与BLOB同族cast BLOB,与DDL→BLOB
+			// 同口径;否则落else原样cast(? as LONGBLOB)报无效的数据类型(真库实证)
 			sql.append("cast(? as BLOB)");
 		} else if (jdbcType == JdbcTypes.JSON || jdbcType == JdbcTypes.JSONB) {
 			// dm数据库json底层以CLOB存储

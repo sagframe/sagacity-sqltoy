@@ -30,7 +30,9 @@ import org.sagacity.sqltoy.support.RealDbProbeSupport;
 import com.clickhouse.jdbc.ClickHouseDataSource;
 
 /**
- * ClickHouse 真实库守卫:saveOrUpdate 主键为空也不得回退为 save。
+ * ClickHouse 真实库守卫:空主键 saveOrUpdate 不得写入空主键行。
+ * 刻意设计(ClickHouseDialect 2026-12-19):不覆写 supportsSaveOrUpdate,空主键 saveOrUpdate
+ * 回退 save 属历史行为保留,由 rejectEmptyPKOnSave 在 save 写入前拒绝(空主键守卫消息)。
  * 用 assign 主键、Nullable(UInt32) 的实体使这条 save 路径本身可执行，避免被驱动不支持
  * prepareStatement(sql, String[]) 的 identity 路径干扰。
  */
@@ -127,7 +129,12 @@ public class ClickHouseSaveOrUpdateGuardRealDbTest {
 		probe.setName("guard-empty-pk");
 		DataAccessException ex = assertThrows(DataAccessException.class, () -> lightDao.saveOrUpdate(probe));
 		assertNotNull(ex.getMessage(), "应给出明确的拒绝原因");
-		assertTrue(ex.getMessage().contains("不支持 saveOrUpdate"), ex.getMessage());
-		assertEquals(0L, rowCount(), "拒绝发生在回退 save 之前,不应写入数据");
+		// update 2026-12-24 对齐刻意设计(ClickHouseDialect 2026-12-19:不覆写 supportsSaveOrUpdate,
+		// 空主键 saveOrUpdate 回退 save 属历史行为保留,由 rejectEmptyPKOnSave 在 save 处拒绝):
+		// 拒绝消息为空主键守卫文本(非"不支持 saveOrUpdate"),且拒绝发生在写入之前故无落库
+		// jre8同步适配:上游6.0.22断言英文消息(309日志中译英),本线保持中文消息,断言对齐中文文案
+		assertTrue(ex.getMessage().contains("主键为空"), ex.getMessage());
+		assertTrue(ex.getMessage().contains("不会执行 save"), ex.getMessage());
+		assertEquals(0L, rowCount(), "空主键守卫在写入前拒绝,不应写入数据");
 	}
 }

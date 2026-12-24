@@ -153,10 +153,28 @@ public class DateTrunc extends IFunction {
 			return "date_trunc('" + unit.toLowerCase(Locale.ROOT) + "'," + FunctionUtils.castLiteralTimestamp(base)
 					+ ")";
 		}
+		// update 2026-12-22 mysql/mysql57季/周截断改跨兼容形态:KingbaseES V9 mysql兼容模式不接受
+		// INTERVAL 后接表达式((MONTH(x)-1)%3 / WEEKDAY(x))及WEEKDAY作interval值(真库报语法错);
+		// 季改 EXTRACT+CONCAT+LPAD+CAST AS DATE,周改 FROM_DAYS(TO_DAYS(...)-WEEKDAY(...)),
+		// 两者在MySQL与Kingbase mysql模式均实测可执行;tidb/starrocks保持既有组合形态不波及
+		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
+			switch (unit) {
+			case "DAY":
+				return "DATE(" + base + ")";
+			case "MONTH":
+				return "DATE_FORMAT(" + base + ",'%Y-%m-01')";
+			case "QUARTER":
+				return "CAST(CONCAT(EXTRACT(YEAR FROM " + base + "),'-',LPAD(FLOOR((EXTRACT(MONTH FROM " + base
+						+ ")-1)/3)*3+1,2,'0'),'-01') AS DATE)";
+			case "YEAR":
+				return "DATE_FORMAT(" + base + ",'%Y-01-01')";
+			default:
+				return "FROM_DAYS(TO_DAYS(DATE(" + base + ")) - WEEKDAY(" + base + "))";
+			}
+		}
 		// mysql语法族(含tidb/starrocks):组合形态
 		// update 2026-11-12 OB移出:框架约定dialect=oceanbase即Oracle模式租户,归truncNative族
-		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB
-				|| dialect == DBType.STARROCKS) {
+		if (dialect == DBType.TIDB || dialect == DBType.STARROCKS) {
 			switch (unit) {
 			case "DAY":
 				return "DATE(" + base + ")";
