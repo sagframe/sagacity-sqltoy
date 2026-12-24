@@ -1481,17 +1481,23 @@ public class ParamFilterProcessor {
 			startDate = DateUtil.firstDayOfMonth(DateUtil.getNowTime());
 		} else if ("first_of_year".equals(firstString)) {
 			startDate = DateUtil.parse((DateUtil.getYear(DateUtil.getNowTime()) + "-01-01"), "yyyy-MM-dd");
+		} else if ("first_of_quarter".equals(firstString)) {
+			// update 2026-12-24 补季度关键字,与to-date口径一致
+			startDate = DateUtil.firstDayOfQuarter(DateUtil.getNowTime());
 		} else if ("last_of_month".equals(firstString)) {
 			startDate = DateUtil.lastDayOfMonth(DateUtil.getNowTime());
 		} else if ("last_of_year".equals(firstString)) {
 			startDate = DateUtil.parse((DateUtil.getYear(DateUtil.getNowTime()) + "-12-31"), "yyyy-MM-dd");
+		} else if ("last_of_quarter".equals(firstString)) {
+			startDate = DateUtil.lastDayOfQuarter(DateUtil.getNowTime());
 		} else if ("first_of_week".equals(firstString)) {
 			LocalDate firstOfWeek = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-			startDate = Date.from(firstOfWeek.atStartOfDay(ZoneId.systemDefault()).toInstant());
+			// update 2026-12-24 用框架配置时区(sqltoy.default_zone),与to-date及DateUtil全局口径一致
+			startDate = Date.from(firstOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} else if ("last_of_week".equals(firstString)) {
 			LocalDate lastOfWeek = LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-			// 本周最后一天（周日）
-			startDate = Date.from(lastOfWeek.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+			// 本周最后一天（周日）;时区同first_of_week用框架配置时区
+			startDate = Date.from(lastOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} else {
 			startDate = DateUtil.parseString(firstString);
 		}
