@@ -1526,12 +1526,13 @@ public class ParamFilterProcessor {
 		} else if ("last_of_quarter".equals(firstString)) {
 			startDate = DateUtil.lastDayOfQuarter(DateUtil.getNowTime());
 		} else if ("first_of_week".equals(firstString)) {
-			LocalDate firstOfWeek = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-			// update 2026-12-24 用框架配置时区(sqltoy.default_zone),与to-date及DateUtil全局口径一致
+			LocalDate firstOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+			// update 2026-12-24 整条链路统一用框架时区(SqlToyConstants.getZoneId,未配置回退JVM默认):
+			// LocalDate.now/DateUtil解析格式化/asLocalDate/asDate等全部按同一时区,避免跨时区偏移一天
 			startDate = Date.from(firstOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} else if ("last_of_week".equals(firstString)) {
-			LocalDate lastOfWeek = LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-			// 本周最后一天（周日）;时区同first_of_week用框架配置时区
+			LocalDate lastOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+			// 本周最后一天（周日）;时区同first_of_week统一框架时区
 			startDate = Date.from(lastOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} else {
 			startDate = DateUtil.parseString(firstString);
@@ -1769,14 +1770,14 @@ public class ParamFilterProcessor {
 		else if ("first_of_week".equals(fmtStyle)) {
 			LocalDate firstOfWeek = DateUtil.asLocalDate(DateUtil.parse(paramValue, DAY_FORMAT))
 					.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-			// update 2026-12-24 用框架配置时区(sqltoy.default_zone)而非JVM系统时区,与DateUtil等全局口径一致,
-			// 避免配置时区≠系统时区时周一零点瞬间偏移导致临界行误判
+			// update 2026-12-24 整条链路统一用框架时区(SqlToyConstants.getZoneId,未配置回退JVM默认):
+			// 输入DateUtil.parse、asLocalDate、atStartOfDay、末尾parse往返及输出均按同一时区,避免跨时区偏移一天
 			result = Date.from(firstOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} // 取指定日期的星期天的日期
 		else if ("last_of_week".equals(fmtStyle)) {
 			LocalDate lastOfWeek = DateUtil.asLocalDate(DateUtil.parse(paramValue, DAY_FORMAT))
 					.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-			// 本周最后一天（周日）;时区同first_of_week用框架配置时区
+			// 本周最后一天（周日）;时区同first_of_week统一框架时区
 			result = Date.from(lastOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} else {
 			// format参与首次解析:歧义字符串(如05-03-2024)按声明的格式解析,而非依赖自动识别猜测;
@@ -2237,6 +2238,11 @@ public class ParamFilterProcessor {
 			paramFilter.setLikeEscapePercent(filter.isLikeEscapePercent());
 			if (filter.getParams().length == 1) {
 				paramFilter.setParam(filter.getParams()[0]);
+			}
+			// update 2026-12-24 date_diff:params为两源(长度2)不触发上面单参映射,
+			// 目标参数经asName传入(dateDiff fluent),映射到param供filterDateDiff写回
+			if ("date_diff".equals(filter.getType())) {
+				paramFilter.setParam(filter.getAsName());
 			}
 			if (filter.getExcludes() != null) {
 				for (String s : filter.getExcludes()) {

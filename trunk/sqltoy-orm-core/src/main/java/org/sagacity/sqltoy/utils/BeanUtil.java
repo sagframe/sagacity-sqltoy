@@ -1197,7 +1197,7 @@ public class BeanUtil {
 			}
 			// 2. 获取该时区在当前日期的偏移量（需结合日期，这里用当天）
 			ZoneOffset offset = SqlToyConstants.getZoneId().getRules()
-					.getOffset(LocalDateTime.of(LocalDate.now(), localTime));
+					.getOffset(LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), localTime));
 			return localTime.atOffset(offset);
 		}
 		// 19

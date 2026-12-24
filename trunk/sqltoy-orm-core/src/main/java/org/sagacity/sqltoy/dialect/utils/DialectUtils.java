@@ -4596,7 +4596,7 @@ public class DialectUtils {
 			return new java.util.Date(System.currentTimeMillis());
 		}
 		if (fieldType == java.time.LocalDateTime.class) {
-			return java.time.LocalDateTime.now();
+			return java.time.LocalDateTime.now(SqlToyConstants.getZoneId());
 		}
 		return null;
 	}

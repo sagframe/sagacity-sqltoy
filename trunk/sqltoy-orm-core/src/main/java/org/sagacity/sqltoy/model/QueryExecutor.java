@@ -127,6 +127,34 @@ public class QueryExecutor implements Serializable {
 		return this;
 	}
 
+	/**
+	 * update 2026-12-24 两日期参数差值(默认自然天)的简洁策略:差值=secondDateParam-firstDateParam(带符号),
+	 * 结果写入 targetParam 绑定单个int/long,替代 datediff(?,?) 双占位符。
+	 * 如:queryExecutor.dateDiff("days","beginDate","endDate")
+	 *
+	 * @param targetParam     接收差值的目标参数名(须为sql声明参数)
+	 * @param firstDateParam  起(减数)日期参数名
+	 * @param secondDateParam 止(被减数)日期参数名
+	 * @return this
+	 */
+	public QueryExecutor dateDiff(String targetParam, String firstDateParam, String secondDateParam) {
+		return dateDiff(targetParam, firstDateParam, secondDateParam, TimeUnit.DAYS);
+	}
+
+	/**
+	 * update 2026-12-24 两日期参数差值,指定单位(days/hours/minutes/seconds/milliseconds/months/years)。
+	 * MONTHS/YEARS 为日历分量差(与datediff一致)。
+	 *
+	 * @param targetParam     接收差值的目标参数名
+	 * @param firstDateParam  起(减数)日期参数名
+	 * @param secondDateParam 止(被减数)日期参数名
+	 * @param unit            差值单位
+	 * @return this
+	 */
+	public QueryExecutor dateDiff(String targetParam, String firstDateParam, String secondDateParam, TimeUnit unit) {
+		return filters(new ParamsFilter(firstDateParam, secondDateParam).dateDiff(targetParam, unit));
+	}
+
 	public QueryExecutor(String sql, Map<String, Object> paramsMap) {
 		innerModel.sql = sql;
 		innerModel.entity = new IgnoreKeyCaseMap(paramsMap);

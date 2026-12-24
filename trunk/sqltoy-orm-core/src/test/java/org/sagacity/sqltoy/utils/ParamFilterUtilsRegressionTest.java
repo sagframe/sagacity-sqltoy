@@ -14,12 +14,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.TimeZone;
 
 import org.sagacity.sqltoy.model.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.config.model.ParamFilterModel;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.model.ParamsFilter;
 import org.sagacity.sqltoy.ParamFilterProcessor;
 
 /**
@@ -245,6 +247,73 @@ public class ParamFilterUtilsRegressionTest {
 		assertTrue(lower.contains("days"), "target merged");
 		assertTrue(lower.contains("begindate"), "source1 merged");
 		assertTrue(lower.contains("enddate"), "source2 merged");
+	}
+
+	@Test
+	public void javaApiDateDiffFluentCombinesAndComputes() {
+		// Java侧简洁策略:ParamsFilter.dateDiff fluent → combineFilters 映射 asName→param → filterValue 算差
+		ParamsFilter pf = new ParamsFilter("beginDate", "endDate").dateDiff("days", TimeUnit.MONTHS);
+		List<ParamFilterModel> combined = ParamFilterProcessor.combineFilters(null,
+				Collections.singletonList(pf));
+		ParamFilterModel model = combined.get(0);
+		assertEquals("date_diff", model.getFilterType());
+		assertEquals("days", model.getParam());
+		assertEquals("beginDate", model.getParams()[0]);
+		assertEquals("endDate", model.getParams()[1]);
+		assertEquals(TimeUnit.MONTHS, model.getTimeUnit());
+		Object[] result = ParamFilterProcessor.filterValue(null,
+				new String[] { "beginDate", "endDate", "days" },
+				new Object[] { "2026-01-15", "2026-02-10", null }, combined);
+		assertEquals(1L, ((Number) result[2]).longValue());
+		// 校验:源参数非2个/目标空白 响亮报错
+		assertThrows(IllegalArgumentException.class, () -> new ParamsFilter("onlyOne").dateDiff("days"));
+		assertThrows(IllegalArgumentException.class, () -> new ParamsFilter("a", "b").dateDiff(" "));
+	}
+
+	@Test
+	public void weekAndDateDiffConsistentAcrossConfiguredZoneVsJvmZone() throws Exception {
+		// 回归:JVM=UTC 而 sqltoy.default_zone=Asia/Shanghai 时,整条日期链路统一按框架时区(getZoneId),
+		// 不再出现周首末日错一天。DateUtil 的 SimpleDateFormat 缓存是 ThreadLocal,须在新线程
+		// (fresh缓存,setDefault后创建)里跑,避免当前测试线程早先按旧时区缓存的 SDF 干扰。
+		TimeZone oldTz = TimeZone.getDefault();
+		String oldZoneProp = System.getProperty("sqltoy.default_zone");
+		final Object[][] out = new Object[9][1];
+		try {
+			TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+			System.setProperty("sqltoy.default_zone", "Asia/Shanghai");
+			Thread worker = new Thread(() -> {
+				String[] fmts = { "first_of_week", "last_of_week", "first_of_month", "last_of_month",
+						"first_of_year", "last_of_year", "first_of_quarter", "last_of_quarter" };
+				for (int i = 0; i < fmts.length; i++) {
+					out[i][0] = ParamFilterProcessor.filterValue(null, new String[] { "d" },
+							new Object[] { "2026-12-24" },
+							Collections.singletonList(toDateFilter("d", fmts[i], null)))[0];
+				}
+				// date_diff 跨时区不漂移:UTC 20:00 与次日 00:00 按框架时区天差=1
+				out[8][0] = ParamFilterProcessor.filterValue(null,
+						new String[] { "beginDate", "endDate", "days" },
+						new Object[] { "2026-03-20 20:00:00", "2026-03-21 00:00:00", null },
+						Collections.singletonList(dateDiffFilter("days", "beginDate", "endDate", null)))[2];
+			});
+			worker.start();
+			worker.join();
+			assertEquals(LocalDate.of(2026, 12, 21), out[0][0]);
+			assertEquals(LocalDate.of(2026, 12, 27), out[1][0]);
+			assertEquals(LocalDate.of(2026, 12, 1), out[2][0]);
+			assertEquals(LocalDate.of(2026, 12, 31), out[3][0]);
+			assertEquals(LocalDate.of(2026, 1, 1), out[4][0]);
+			assertEquals(LocalDate.of(2026, 12, 31), out[5][0]);
+			assertEquals(LocalDate.of(2026, 10, 1), out[6][0]);
+			assertEquals(LocalDate.of(2026, 12, 31), out[7][0]);
+			assertEquals(1L, ((Number) out[8][0]).longValue());
+		} finally {
+			TimeZone.setDefault(oldTz);
+			if (oldZoneProp == null) {
+				System.clearProperty("sqltoy.default_zone");
+			} else {
+				System.setProperty("sqltoy.default_zone", oldZoneProp);
+			}
+		}
 	}
 
 	@Test

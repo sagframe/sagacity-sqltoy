@@ -29,6 +29,7 @@ import java.util.GregorianCalendar;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -667,7 +668,7 @@ public class DateUtil {
 			// update 2026-9-9 复用FORMATTER_CACHE(避免每次ofPattern现场解析格式串,解析路径高频)
 			if (isTime) {
 				LocalTime timeResult = LocalTime.parse(dateStr, getFormatter(realDF, SqlToyConstants.getLocale()));
-				return LocalDateTime.of(LocalDate.now(), timeResult);
+				return LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), timeResult);
 			} else if (isDate) {
 				// update 2026-9-14 复用线程内SDF缓存;new SimpleDateFormat(realDF)原用JVM默认
 				// locale,与兄弟分支(:643/:649)的SqlToyConstants.getLocale()对齐
@@ -716,7 +717,7 @@ public class DateUtil {
 		} else if (dt instanceof java.lang.Number) {
 			return parseLocalDateTime(dt.toString().trim());
 		} else if (dt instanceof java.time.LocalTime) {
-			result = LocalDateTime.of(LocalDate.now(), (LocalTime) dt);
+			result = LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), (LocalTime) dt);
 		}
 		return result;
 	}
@@ -818,6 +819,9 @@ public class DateUtil {
 			df = new SimpleDateFormat(format, locale);
 			SDF_CACHE.get().put(key, df);
 		}
+		// update 2026-12-24 时区统一跟随框架配置(sqltoy.default_zone,未配置回退JVM默认):SDF构造时
+		// 会捕获默认时区,缓存复用后须每次按当前getZoneId设置,避免与asLocalDate/asDate等转换口径不一致
+		df.setTimeZone(TimeZone.getTimeZone(SqlToyConstants.getZoneId()));
 		return df;
 	}
 
@@ -946,7 +950,7 @@ public class DateUtil {
 	}
 
 	public static LocalDate getDate() {
-		return LocalDate.now();
+		return LocalDate.now(SqlToyConstants.getZoneId());
 	}
 
 	public static LocalDate getDate(Object date) {
@@ -966,7 +970,7 @@ public class DateUtil {
 	}
 
 	public static LocalDateTime getDateTime() {
-		return LocalDateTime.now();
+		return LocalDateTime.now(SqlToyConstants.getZoneId());
 	}
 
 	public static LocalDateTime getDateTime(Object date) {
@@ -984,7 +988,7 @@ public class DateUtil {
 	}
 
 	public static LocalTime getTime() {
-		return LocalTime.now();
+		return LocalTime.now(SqlToyConstants.getZoneId());
 	}
 
 	// Add millisecond
@@ -1035,7 +1039,7 @@ public class DateUtil {
 
 	public static int getYear(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getYear();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getYear();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1047,7 +1051,7 @@ public class DateUtil {
 
 	public static int getMonth(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getMonthValue();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getMonthValue();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1075,7 +1079,7 @@ public class DateUtil {
 	 */
 	public static int getDayOfMonth(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getDayOfMonth();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getDayOfMonth();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1093,7 +1097,7 @@ public class DateUtil {
 	 */
 	public static int getDayOfWeek(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getDayOfWeek().getValue();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getDayOfWeek().getValue();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1111,11 +1115,11 @@ public class DateUtil {
 	 */
 	public static int getWeekOfYear(Object dateValue) {
 		// 默认使用当前日期
-		LocalDate targetDate = LocalDate.now();
+		LocalDate targetDate = LocalDate.now(SqlToyConstants.getZoneId());
 		if (dateValue != null) {
 			Date date = convertDateObject(dateValue);
 			if (date != null) {
-				targetDate = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+				targetDate = date.toInstant().atZone(SqlToyConstants.getZoneId()).toLocalDate();
 			}
 		}
 		// 中国习惯(ISO-8601)：周一为一周第一天，第一周至少有1天；显式指定规则，避免不同JDK的Locale数据差异
@@ -1447,7 +1451,8 @@ public class DateUtil {
 	 * 两日期差值(带符号):end - start,与 sqltoy 三参datediff/timestampdiff(d2-d1)同向同口径。
 	 * MONTHS/YEARS 按日历分量差((年2-年1)*12+月2-月1 / 年2-年1,与DateDiff一致,非完整单位);
 	 * DAYS 按自然天(日期部分);HOURS/MINUTES/SECONDS/MILLISECONDS 按完整时刻;start/end 任一null返回0。
-	 * 时区用框架配置时区(sqltoy.default_zone),与全局口径一致。
+	 * 时区统一用框架配置时区(SqlToyConstants.getZoneId(),未配置sqltoy.default_zone时回退JVM默认),
+	 * 与 convertDateObject 解析、asLocalDate/asLocalDateTime 输出及DateUtil各转换口径一致。
 	 *
 	 * @param startDate 起(减数)
 	 * @param endDate   止(被减数)
@@ -1488,7 +1493,7 @@ public class DateUtil {
 		if (localDate == null) {
 			return null;
 		}
-		return Date.from(localDate.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant());
+		return Date.from(localDate.atStartOfDay().atZone(SqlToyConstants.getZoneId()).toInstant());
 	}
 
 	public static java.sql.Date asSqlDate(LocalDate localDate) {
@@ -1502,8 +1507,8 @@ public class DateUtil {
 		if (localTime == null) {
 			return null;
 		}
-		LocalDateTime localDateTime = LocalDateTime.of(LocalDate.now(), localTime);
-		return Date.from(localDateTime.atZone(ZoneId.systemDefault()).toInstant());
+		LocalDateTime localDateTime = LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), localTime);
+		return Date.from(localDateTime.atZone(SqlToyConstants.getZoneId()).toInstant());
 	}
 
 	public static Time asTime(LocalTime localTime) {
@@ -1517,28 +1522,28 @@ public class DateUtil {
 		if (localDateTime == null) {
 			return null;
 		}
-		return Date.from(localDateTime.atZone(ZoneId.systemDefault()).toInstant());
+		return Date.from(localDateTime.atZone(SqlToyConstants.getZoneId()).toInstant());
 	}
 
 	public static LocalDate asLocalDate(Date date) {
 		if (date == null) {
 			return null;
 		}
-		return Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()).toLocalDate();
+		return Instant.ofEpochMilli(date.getTime()).atZone(SqlToyConstants.getZoneId()).toLocalDate();
 	}
 
 	public static LocalTime asLocalTime(Date date) {
 		if (date == null) {
 			return null;
 		}
-		return Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()).toLocalTime();
+		return Instant.ofEpochMilli(date.getTime()).atZone(SqlToyConstants.getZoneId()).toLocalTime();
 	}
 
 	public static LocalDateTime asLocalDateTime(Date date) {
 		if (date == null) {
 			return null;
 		}
-		return Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()).toLocalDateTime();
+		return Instant.ofEpochMilli(date.getTime()).atZone(SqlToyConstants.getZoneId()).toLocalDateTime();
 	}
 
 	/**

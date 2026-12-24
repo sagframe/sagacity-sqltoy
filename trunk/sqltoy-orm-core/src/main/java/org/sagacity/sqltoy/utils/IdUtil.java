@@ -99,7 +99,7 @@ public class IdUtil {
 	public static BigDecimal getNanoTimeId(String identityName, String workerId) {
 		String realIdentityName = StringUtil.isBlank(identityName) ? SQLTOY_ID : identityName;
 		long[] currentValue = getCurrentValue(realIdentityName, 99999999);
-		LocalDateTime nowTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(currentValue[0]), ZoneId.systemDefault());
+		LocalDateTime nowTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(currentValue[0]), SqlToyConstants.getZoneId());
 		// 15位
 		String nowTimeStr = DATE_FORMATTER.format(nowTime);
 		// 8位
@@ -303,7 +303,7 @@ public class IdUtil {
 			// 1、length<=0(默认为-1)且sequenceSize<6
 			// 2、length-keySize-6(yyMMdd)>2 确保有三位流水
 			if ((length <= 0 && sequenceSize < 6) || (length - realKey.length() > 8)) {
-				LocalDate realBizDate = (bizDate == null ? LocalDate.now() : bizDate);
+				LocalDate realBizDate = (bizDate == null ? LocalDate.now(SqlToyConstants.getZoneId()) : bizDate);
 				realKey = realKey.concat(DateUtil.formatDate(realBizDate, "yyMMdd"));
 			}
 		}

@@ -303,6 +303,26 @@ public class QueryExecutorBuilder {
 						}
 					}
 				}
+				// update 2026-12-24 date_diff:源参数(params)由调用方传入、目标(asName)接收差值,
+				// 二者均须并入完整参数名,否则装配丢弃源值致filterDateDiff报错(同xml路径getFullParamNames)
+				if ("date_diff".equals(filter.getType())) {
+					if (filter.getParams() != null) {
+						for (String src : filter.getParams()) {
+							key = src.toLowerCase(Locale.ROOT);
+							if (!keys.contains(key)) {
+								keys.add(key);
+								params.add(src);
+							}
+						}
+					}
+					if (filter.getAsName() != null) {
+						key = filter.getAsName().toLowerCase(Locale.ROOT);
+						if (!keys.contains(key)) {
+							keys.add(key);
+							params.add(filter.getAsName());
+						}
+					}
+				}
 			}
 		}
 		if (params.isEmpty()) {
