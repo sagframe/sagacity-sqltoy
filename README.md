@@ -169,12 +169,9 @@ For Quarkus, use the official extension on its own version line (Quarkus 4.0.2.1
 ### Supported Databases
 * Common databases: mysql, oracle, db2, postgresql, sqlserver, dm, kingbase, hana, sqlite, h2, oceanBase, polardb, gaussdb, tidb, oscar (Shentong), HighGo, mogdb, vastbase, stardb
 * Distributed OLAP databases: clickhouse, doris, StarRocks, greenplum, impala(kudu)
-* Time-series databases: TDengine, Apache IoTDB (2.0 Table Model; JDBC URL must include `sql_dialect=table`; see [IoTDB support](docs/iotdb-table-model.en.md))
+* Time-series databases: TDengine, Apache IoTDB
 * Supports elasticsearch and mongodb
 * Any database query based on sql and jdbc
-
-> [!NOTE]
-> Apache IoTDB support targets the **2.0 table model** only. The JDBC URL must include `sql_dialect=table`; updates, upserts, deletes, row locks, transactions and automatic DDL are not supported through entity operations. See [IoTDB 2.0 Table Model support](docs/iotdb-table-model.en.md) for the capability boundary.
 
 ## 🚀 Quick Start
 

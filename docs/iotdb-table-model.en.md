@@ -22,12 +22,20 @@ Validated with IoTDB 2.0.12 and `iotdb-jdbc` 2.0.12. Tableless `SELECT` (used by
 - `load`/`loadAll` by entity key. Because IoTDB identifies a device by the combination of all TAG columns, the entity `@Id` must cover the time column **and every TAG column**, otherwise a read may return other devices at the same timestamp.
 - Raw DDL/DML through `executeSql` or SQL XML, including IoTDB-specific SQL.
 
-## Not supported (rejected with a clear exception)
+## Capability boundaries
 
-- Entity `update`/`updateAll`, `updateFetch`, `updateSaveFetch`, `saveOrUpdate*`, `saveAllIgnoreExist` and `isUnique`. IoTDB only supports `UPDATE` on ATTRIBUTE columns with TAG/ATTRIBUTE predicates, has no row locks or UPSERT, and duplicate TAG+time inserts simply overwrite. `saveOrUpdate*` with a complete primary key is always rejected. A single `saveOrUpdate` with an incomplete key first applies the `save` empty-key rules (an empty time is filled with the current time, an empty TAG is rejected) and then falls back to `save`; `saveOrUpdateAll` is always rejected. In a sharded setup the decision uses the actual target shard's dialect, so a non-IoTDB default data source does not bypass it.
-- Entity `delete`/`deleteAll`. Use an explicit `DELETE` statement with the intended `WHERE` clause instead; a generic primary-key delete based only on time could remove rows across devices.
-- `getRandomResult` (no `ORDER BY rand()`), `executeStore` (no stored procedures), row-level locks (ignored on reads), and automatic DDL generation.
+Limitations of the IoTDB engine itself:
+
+- No UPSERT/MERGE semantics: a duplicate TAG+time `INSERT` simply overwrites. `saveOrUpdate*` with a complete primary key is always rejected. A single `saveOrUpdate` with an incomplete key first applies the `save` empty-key rules (an empty time is filled with the current time, an empty TAG is rejected) and then falls back to `save`; `saveOrUpdateAll` is always rejected. In a sharded setup the decision uses the actual target shard's dialect, so a non-IoTDB default data source does not bypass it.
+- `UPDATE` only updates ATTRIBUTE columns with TAG/ATTRIBUTE predicates. There are no row locks (LockMode is ignored on reads), no `ORDER BY rand()`, and no stored procedures.
+- Automatic DDL: an IoTDB `INSERT` does not create tables, so the table must already exist; SqlToy does not generate DDL either.
 - Multi-statement transactions. The IoTDB table model has no relational rollback. SqlToy's built-in transaction entry `DBTransUtils.doTrans` rejects IoTDB before running the callback. External transaction managers such as Spring's declarative transactions cannot provide rollback semantics for multi-statement operations on this engine either (the JDBC driver's `commit`/`rollback` are no-ops); do not rely on them for atomicity. Use a single SQL statement or explicit compensation/orchestration.
+
+Entity methods not mapped or intentionally disabled by the SqlToy dialect (they throw a clear exception; use SQL instead):
+
+- Entity `update`/`updateAll`, `updateFetch`, `updateSaveFetch` and `isUnique`. A generic entity update cannot be mapped to the ATTRIBUTE-only `UPDATE`. Update ATTRIBUTE columns with a hand-written `UPDATE` through `executeSql`/SQL XML, or re-`INSERT` with the same TAG+time to overwrite; use a query for `isUnique`.
+- Entity `delete`/`deleteAll`. A generic primary-key delete based only on time could remove rows across devices, so it is disabled. Use a `DELETE` statement with an explicit `WHERE` clause.
+- `saveAllIgnoreExist` (no INSERT IGNORE/ON CONFLICT semantics), `getRandomResult` and `executeStore`.
 
 ## Good to know
 
