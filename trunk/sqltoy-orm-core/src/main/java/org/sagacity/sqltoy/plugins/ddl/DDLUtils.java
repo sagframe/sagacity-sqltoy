@@ -634,7 +634,7 @@ public class DDLUtils {
 			// 落default按nativeType原样输出,在db2/hana等无TEXT类型库为非法DDL(真库实证db2报-204
 			// SQLERRMC=TEXT)。但mysql系目标须保留源nativeType(longtext/mediumtext),否则longtext降级
 			// TEXT(64KB上限)截断大文本——故仅mysql协议系(MYSQL/MYSQL57/TIDB)目标透传nativeType,
-			// 其余目标翻译为CLOB/NCLOB/TEXT(DORIS/STARROCKS用STRING非longtext,亦走翻译)
+			// 其余目标翻译为CLOB/NCLOB/TEXT(DORIS/STARROCKS用TEXT非longtext,亦走翻译)
 		case java.sql.Types.LONGVARCHAR:
 			if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
 					&& NativeTypeUtils.isNationalTextLob(colMeta.getNativeType(), colMeta.getDataType())) {
