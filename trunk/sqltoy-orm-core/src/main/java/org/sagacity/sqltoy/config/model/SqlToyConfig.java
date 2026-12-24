@@ -824,12 +824,19 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 		// update 2026-10-18 CTE物化hint按目标dbType保留/剔除:AS [NOT]
 		// MATERIALIZED仅PG12+及同内核衍生库(openGauss/金仓/
 		// Vastbase/瀚高,真库实测)支持,其余库混入即报语法错误,对不支持库剔除(仅失物化优化、不改查询语义)。
-		// 方言匹配时跳过函数/保留字转换(原零变化行为)但仍适配物化hint,且直接返回不入缓存(规避setSql后读到陈旧缓存);方言不一致走转换缓存路径
 		int convertDbType = DataSourceUtils.getDBType(convertDialect);
-		if (convertDialect.equals(this.dialect)) {
+		// update 2026-12-24 连接真实库为KingbaseES MySQL兼容模式但配置方言为mysql时:启动期解析无连接档案,
+		// 固化的MySQL函数产物(如DATE(x)/timestampdiff裸单位)在该模式部分构建不可执行;运行期线程档案已绑定,
+		// 按sourceSql重新适配一次(缓存key带@kingbase隔离),函数转换内按DBProfile.isKingbase()选兼容形态
+		DBProfile profile = SqlToyThreadDataHolder.getDBProfile();
+		boolean kingbaseAsMysql = (Dialect.MYSQL.equalsIgnoreCase(convertDialect)
+				|| Dialect.MYSQL57.equalsIgnoreCase(convertDialect)) && profile != null && profile.isKingbase()
+				&& (sourceSql != null || sourceCountSql != null);
+		if (convertDialect.equals(this.dialect) && !kingbaseAsMysql) {
 			return SqlWithAnalysis.adaptCteMaterialized(sqlContent, convertDbType);
 		}
-		String key = convertDialect.concat(".").concat(type);
+		String suffix = kingbaseAsMysql ? "@kingbase" : "";
+		String key = convertDialect.concat(suffix).concat(".").concat(type);
 		// update 2026-9-8 containsKey+get+put三次查找合并为computeIfAbsent(并发首查免重复计算)
 		return dialectSqlMap.computeIfAbsent(key, k -> {
 			String dialectSql;
@@ -838,8 +845,8 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 				dialectSql = SqlConfigParseUtils.parseCountSql(sourceCountSql, convertDialect);
 			} else if (!"countSql".equals(type) && sourceSql != null
 					&& (overriddenFastParts == null || !overriddenFastParts.contains(type))) {
-				SqlToyConfig variant = parsedDialects.computeIfAbsent(convertDialect,
-						d -> SqlConfigParseUtils.parseSqlToyConfig(sourceSql, d, sqlType));
+				SqlToyConfig variant = parsedDialects.computeIfAbsent(convertDialect.concat(suffix),
+						d -> SqlConfigParseUtils.parseSqlToyConfig(sourceSql, convertDialect, sqlType));
 				// jre8同步适配:switch表达式(JDK14)改if-else链
 				if ("fastSql".equals(type)) {
 					dialectSql = variant.fastSql;

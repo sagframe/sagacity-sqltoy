@@ -17,7 +17,13 @@ import java.util.Properties;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.sagacity.sqltoy.SqlToyThreadDataHolder;
+import org.sagacity.sqltoy.config.SqlConfigParseUtils;
+import org.sagacity.sqltoy.config.model.SqlToyConfig;
+import org.sagacity.sqltoy.config.model.SqlType;
+import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
+import org.sagacity.sqltoy.utils.DataSourceUtils;
 
 /**
  * update 2026-12-22 KingbaseES V9(V009R001C010) MySQL兼容模式 + sqltoy方言映射d.kingbase=mysql 真库冒烟:
@@ -31,6 +37,12 @@ import org.sagacity.sqltoy.plugins.function.FunctionUtils;
 public class KingbaseMysqlModeRealDbSmokeTest {
 
 	private static Connection conn;
+
+	/**
+	 * 本用例直接调用FunctionUtils(不经过processDataSource),按生产执行语义构造
+	 * 有效的连接档案(dialect=mysql覆盖,realDBType/realDialect保留Kingbase探测事实)供函数转换识别真实库
+	 */
+	private static DBProfile effectiveProfile;
 
 	@BeforeAll
 	public static void init() throws Exception {
@@ -56,6 +68,7 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 			st.execute("insert into sqltoy_probe_t1 values (1,'admin','2026-03-20 10:30:00')");
 			st.execute("insert into sqltoy_probe_t1 values (2,'user','2026-03-20 10:30:00')");
 		}
+		effectiveProfile = DataSourceUtils.getDBProfile(conn).asEffective(DataSourceUtils.DBType.MYSQL, "mysql");
 	}
 
 	@AfterAll
@@ -71,7 +84,45 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 	}
 
 	private String convert(String sql) {
-		return FunctionUtils.getDialectSql(sql, "mysql");
+		DBProfile previous = SqlToyThreadDataHolder.getDBProfile();
+		try {
+			SqlToyThreadDataHolder.setDBProfile(effectiveProfile);
+			return FunctionUtils.getDialectSql(sql, "mysql");
+		} finally {
+			if (previous == null) {
+				SqlToyThreadDataHolder.clearDBProfile();
+			} else {
+				SqlToyThreadDataHolder.setDBProfile(previous);
+			}
+		}
+	}
+
+	/** 静态XML SQL(启动期无连接档案解析)在运行期Kingbase连接档案下按sourceSql重适配为Kingbase兼容形态 */
+	@Test
+	public void staticSqlConfigReparseForKingbaseMysql() {
+		// 启动期解析无线程档案:固化MySQL原生形态
+		String raw = "select trunc(create_time,'IW'), trunc(cast(create_time as date),'DAY'), "
+				+ "extract(epoch from (timestamp '2026-12-21 10:00:37.25' - timestamp '2026-12-21 10:00:00'))"
+				+ " from sqltoy_probe_t1 where id=1";
+		SqlToyConfig config = SqlConfigParseUtils.parseSqlToyConfig(raw, "mysql", SqlType.search);
+		assertTrue(config.getSql("mysql").contains("timestampdiff(MICROSECOND,"), config.getSql("mysql"));
+		DBProfile previous = SqlToyThreadDataHolder.getDBProfile();
+		SqlToyThreadDataHolder.setDBProfile(effectiveProfile);
+		try {
+			String converted = config.getSql("mysql");
+			assertTrue(converted.contains("timestampdiff('MICROSECOND',"), converted);
+			assertTrue(converted.contains("FROM_DAYS(TO_DAYS(CAST(create_time AS DATE))"), converted);
+			// 已CAST AS DATE入参不重复包装
+			String castSql = FunctionUtils.getDialectSql("select trunc(cast(create_time as date),'IW') from t", "mysql");
+			assertTrue(!castSql.contains("CAST(CAST("), castSql);
+			assertTrue(castSql.contains("TO_DAYS(cast(create_time as date))"), castSql);
+		} finally {
+			if (previous == null) {
+				SqlToyThreadDataHolder.clearDBProfile();
+			} else {
+				SqlToyThreadDataHolder.setDBProfile(previous);
+			}
+		}
 	}
 
 	private String queryString(String sql) throws Exception {

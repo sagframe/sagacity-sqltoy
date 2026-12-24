@@ -27,6 +27,7 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 public class DateTrunc extends IFunction {
 	private static Pattern regex = Pattern.compile("(?i)\\W(trunc|date_trunc|trunc_timestamp)\\(");
 	private static final Pattern ISO_DATE_LITERAL = Pattern.compile("'\\d{4}-\\d{2}-\\d{2}'");
+	private static final Pattern DATE_LITERAL = Pattern.compile("(?i)^date\\s*'");
 
 	@Override
 	public String dialects() {
@@ -160,7 +161,7 @@ public class DateTrunc extends IFunction {
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
 			switch (unit) {
 			case "DAY":
-				return "DATE(" + base + ")";
+				return castDateIfNeeded(base);
 			case "MONTH":
 				return "DATE_FORMAT(" + base + ",'%Y-%m-01')";
 			case "QUARTER":
@@ -169,7 +170,9 @@ public class DateTrunc extends IFunction {
 			case "YEAR":
 				return "DATE_FORMAT(" + base + ",'%Y-01-01')";
 			default:
-				return "FROM_DAYS(TO_DAYS(DATE(" + base + ")) - WEEKDAY(" + base + "))";
+				// update 2026-12-24 MySQL系DATE(base)在KingbaseES V9 MySQL兼容模式报语法错,
+				// 改用两端均支持的标准CAST(已CAST AS DATE/DATE字面量不重复包装)
+				return "FROM_DAYS(TO_DAYS(" + castDateIfNeeded(base) + ") - WEEKDAY(" + base + "))";
 			}
 		}
 		// mysql语法族(含tidb/starrocks):组合形态
@@ -237,6 +240,18 @@ public class DateTrunc extends IFunction {
 			}
 		}
 		return super.IGNORE;
+	}
+
+	/**
+	 * MySQL系日期截断入参归一为DATE:CAST(x AS DATE)在MySQL与KingbaseES MySQL兼容模式均可执行
+	 * (Kingbase不接受DATE(x)写法);已是CAST(... AS DATE)或DATE字面量时返回原表达式,不重复包装
+	 */
+	private static String castDateIfNeeded(String base) {
+		String expr = base.trim();
+		if (FunctionUtils.isTopLevelCastTo(expr, "DATE") || DATE_LITERAL.matcher(expr).find()) {
+			return expr;
+		}
+		return "CAST(" + expr + " AS DATE)";
 	}
 
 	// 单位归一:oracle码与pg名双形态

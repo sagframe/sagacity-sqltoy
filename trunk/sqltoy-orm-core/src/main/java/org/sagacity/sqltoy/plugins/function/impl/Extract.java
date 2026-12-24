@@ -245,7 +245,13 @@ public class Extract extends IFunction {
 		}
 		// timestampdiff(unit,d1,d2)=d2-d1,取负得 d1-d2 且实参保持原序;微秒差乘系数避免除法截断小数位
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57 || dialect == DBType.TIDB) {
-			return "(-timestampdiff(MICROSECOND," + left + "," + (single ? "'1970-01-01 00:00:00'" : right)
+			// update 2026-12-24 KingbaseES V9(部分构建,如V009R001C001B0025)MySQL兼容模式按mysql方言配置时,
+			// timestampdiff单位写作裸标识符会报column "MICROSECOND" does not exist,须为字符串字面量;
+			// MySQL原生要求裸关键字(写成字符串语法错),按当前连接档案真实库类型区分
+			String unit = ((dialect == DBType.MYSQL || dialect == DBType.MYSQL57) && isKingbaseMysql(dialect))
+					? "'MICROSECOND'"
+					: "MICROSECOND";
+			return "(-timestampdiff(" + unit + "," + left + "," + (single ? "'1970-01-01 00:00:00'" : right)
 					+ ") * 0.000001)";
 		}
 		// doris/starrocks 的 timestampdiff 是否支持微秒单位未经真库验证,取整秒
