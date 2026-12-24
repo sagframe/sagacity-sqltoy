@@ -2053,6 +2053,39 @@
 					</xsd:attribute>
 				</xsd:complexType>
 			</xsd:element>
+			<xsd:element name="date-diff" minOccurs="0"
+				maxOccurs="unbounded">
+				<xsd:annotation>
+					<xsd:documentation>
+					<p><b>Semantics:</b> difference of two date parameters. Computes the signed integer difference params[1]-params[0] on the Java side (default: natural days) and writes it into the target parameter named by <i>param</i>, binding a single int/long. Replaces datediff(?,?) with two untyped placeholders. If either source is null/blank the target is set to null.</p>
+					<p><b>Example:</b></p>
+					<pre>&lt;date-diff param="days" params="beginDate,endDate" increment-unit="days"/&gt;</pre>
+				</xsd:documentation>
+				</xsd:annotation>
+				<xsd:complexType>
+					<xsd:attribute name="param" type="xsd:string" use="required">
+						<xsd:annotation>
+							<xsd:documentation>
+					<p>Target parameter name that receives the difference (must be a declared sql parameter), e.g. days</p>
+				</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+					<xsd:attribute name="params" type="xsd:string" use="required">
+						<xsd:annotation>
+							<xsd:documentation>
+					<p>Exactly two source date parameters, comma separated; result = second minus first, e.g. beginDate,endDate</p>
+				</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+					<xsd:attribute name="increment-unit" type="xsd:string" default="days">
+						<xsd:annotation>
+							<xsd:documentation>
+					<p>Difference unit: days/hours/minutes/seconds/milliseconds/months/years, default days</p>
+				</xsd:documentation>
+						</xsd:annotation>
+					</xsd:attribute>
+				</xsd:complexType>
+			</xsd:element>
 			<xsd:element name="to-date" minOccurs="0"
 				maxOccurs="unbounded">
 				<xsd:annotation>

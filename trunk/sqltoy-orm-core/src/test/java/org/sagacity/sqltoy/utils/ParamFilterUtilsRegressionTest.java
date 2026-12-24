@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
@@ -13,6 +14,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+
+import org.sagacity.sqltoy.model.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.config.model.ParamFilterModel;
@@ -164,6 +167,46 @@ public class ParamFilterUtilsRegressionTest {
 				new Object[] { "20260826" },
 				Collections.singletonList(toDateFilter("beginDate", "FIRST_OF_QUARTER", null)));
 		assertEquals(LocalDate.of(2026, 7, 1), result[0]);
+	}
+
+	private static ParamFilterModel dateDiffFilter(String target, String first, String second, TimeUnit unit) {
+		ParamFilterModel filter = new ParamFilterModel();
+		filter.setFilterType("date_diff");
+		filter.setParams(new String[] { first, second });
+		filter.setParam(target);
+		if (unit != null) {
+			filter.setTimeUnit(unit);
+		}
+		return filter;
+	}
+
+	@Test
+	public void dateDiffBindsSingleSignedInt() {
+		String[] args = { "beginDate", "endDate", "days" };
+		// 正向: end-begin = 61 天(2026-03-20→2026-05-20),目标days单个int
+		Object[] result = ParamFilterProcessor.filterValue(null, args,
+				new Object[] { "2026-03-20 10:30:00", "2026-05-20 10:30:00", null },
+				Collections.singletonList(dateDiffFilter("days", "beginDate", "endDate", null)));
+		assertEquals(61L, ((Number) result[2]).longValue());
+		// 负向: end<begin 保留负号(不取绝对值)
+		result = ParamFilterProcessor.filterValue(null, args,
+				new Object[] { "2026-05-20 10:30:00", "2026-03-20 10:30:00", null },
+				Collections.singletonList(dateDiffFilter("days", "beginDate", "endDate", null)));
+		assertEquals(-61L, ((Number) result[2]).longValue());
+		// 小时单位
+		result = ParamFilterProcessor.filterValue(null, args,
+				new Object[] { "2026-03-20 10:30:00", "2026-03-21 10:30:00", null },
+				Collections.singletonList(dateDiffFilter("days", "beginDate", "endDate", TimeUnit.HOURS)));
+		assertEquals(24L, ((Number) result[2]).longValue());
+		// 任一源null→目标null(动态段剔除语义)
+		result = ParamFilterProcessor.filterValue(null, args,
+				new Object[] { "2026-03-20 10:30:00", null, null },
+				Collections.singletonList(dateDiffFilter("days", "beginDate", "endDate", null)));
+		assertNull(result[2]);
+		// 源/目标参数未声明→响亮报错
+		assertThrows(IllegalArgumentException.class, () -> ParamFilterProcessor.filterValue(null,
+				new String[] { "beginDate", "endDate" }, new Object[] { "2026-03-20", "2026-05-20" },
+				Collections.singletonList(dateDiffFilter("days", "beginDate", "endDate", null))));
 	}
 
 	@Test

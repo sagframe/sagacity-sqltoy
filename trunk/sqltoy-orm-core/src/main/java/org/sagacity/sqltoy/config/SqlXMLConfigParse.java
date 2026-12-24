@@ -903,6 +903,9 @@ public class SqlXMLConfigParse {
 							filterType = "sql-injection";
 						} else if ("escapeLike".equalsIgnoreCase(filterType)) {
 							filterType = "escapeLike";
+						} else if ("date-diff".equalsIgnoreCase(filterType) || "dateDiff".equalsIgnoreCase(filterType)) {
+							// update 2026-12-24 两日期参数差值filter:Java侧算差绑定单个int,替代datediff(?,?)双?
+							filterType = "date_diff";
 						}
 						filterModel.setFilterType(filterType);
 						parseFilterElt(sqlToyConfig, filterModel, filter, local);
@@ -1062,6 +1065,14 @@ public class SqlXMLConfigParse {
 		// exclusive 和primary filter、cache-arg 专用参数
 		if (filter.hasAttribute("param")) {
 			filterModel.setParam(filter.getAttribute("param").toLowerCase(Locale.ROOT));
+		}
+		// update 2026-12-24 date_diff 必须恰两个源日期参数(params)+一个目标参数(param),解析期响亮校验
+		if ("date_diff".equals(filterModel.getFilterType())) {
+			if (filterModel.getParams() == null || filterModel.getParams().length != 2
+					|| StringUtil.isBlank(filterModel.getParam())) {
+				throw new IllegalArgumentException(
+						"the <date-diff> filter requires [params=\"dateParam1,dateParam2\"] (exactly two) and [param=\"targetParam\"]!");
+			}
 		}
 
 		// 给r-like/l-like 在拼接%号时补充额外的字符(2026-09-09)

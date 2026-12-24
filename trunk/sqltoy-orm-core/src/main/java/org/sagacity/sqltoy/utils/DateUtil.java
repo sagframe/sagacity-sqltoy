@@ -33,6 +33,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.SqlToyConstants;
+import org.sagacity.sqltoy.model.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1440,6 +1441,45 @@ public class DateUtil {
 		result = addMonth(result, 3);
 		result = addDay(result, -1);
 		return result;
+	}
+
+	/**
+	 * 两日期差值(带符号):end - start,按 unit 取整,与 timestampdiff/三参datediff(d2-d1)同向。
+	 * DAYS/MONTHS/YEARS 按自然日历(日期部分)计,时分秒以下按完整时刻计;start/end 任一null返回0。
+	 * 时区用框架配置时区(sqltoy.default_zone),与全局口径一致。
+	 *
+	 * @param startDate 起(减数)
+	 * @param endDate   止(被减数)
+	 * @param unit      差值单位,null默认DAYS
+	 * @return end-start 的整数差(可为负)
+	 */
+	public static long between(Object startDate, Object endDate, TimeUnit unit) {
+		Date start = convertDateObject(startDate);
+		Date end = convertDateObject(endDate);
+		if (start == null || end == null) {
+			return 0L;
+		}
+		ZoneId zone = SqlToyConstants.getZoneId();
+		LocalDateTime s = LocalDateTime.ofInstant(start.toInstant(), zone);
+		LocalDateTime e = LocalDateTime.ofInstant(end.toInstant(), zone);
+		TimeUnit u = (unit == null) ? TimeUnit.DAYS : unit;
+		switch (u) {
+		case MONTHS:
+			return ChronoUnit.MONTHS.between(s.toLocalDate(), e.toLocalDate());
+		case YEARS:
+			return ChronoUnit.YEARS.between(s.toLocalDate(), e.toLocalDate());
+		case HOURS:
+			return ChronoUnit.HOURS.between(s, e);
+		case MINUTES:
+			return ChronoUnit.MINUTES.between(s, e);
+		case SECONDS:
+			return ChronoUnit.SECONDS.between(s, e);
+		case MILLISECONDS:
+			return ChronoUnit.MILLIS.between(s, e);
+		case DAYS:
+		default:
+			return ChronoUnit.DAYS.between(s.toLocalDate(), e.toLocalDate());
+		}
 	}
 
 	public static Date asDate(LocalDate localDate) {

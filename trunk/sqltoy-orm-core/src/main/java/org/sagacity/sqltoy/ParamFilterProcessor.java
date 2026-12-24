@@ -158,6 +158,9 @@ public class ParamFilterProcessor {
 				filterCache(sqlToyContext, paramIndexMap, paramFilterModel, paramValues, sqlParamsName);
 			} else if ("clone".equals(filterType)) {
 				filterClone(paramIndexMap, paramFilterModel, paramValues);
+			} // update 2026-12-24 两日期参数差值:Java侧算差写入目标参数(单个int),替代datediff(?,?)双?
+			else if ("date_diff".equals(filterType)) {
+				filterDateDiff(paramIndexMap, paramFilterModel, paramValues);
 			}
 			// 决定性参数不为null时即条件成立时，需要保留的参数(其他的参数全部设置为null)
 			else if ("primary".equals(filterType)) {
@@ -716,6 +719,38 @@ public class ParamFilterProcessor {
 				paramValues[updateIndex] = cloneValue;
 			}
 		}
+	}
+
+	/**
+	 * update 2026-12-24 两日期参数差值:在Java侧计算 params[1]-params[0] 的整数差(默认自然天),
+	 * 写入目标参数(param)绑定单个int/long,彻底替代 datediff(?,?) 双占位符在kingbase等库的untyped重载问题。
+	 * 任一源为null/空白时目标置null(与#[...]动态段空值语义一致);源/目标参数缺失响亮报错。
+	 */
+	private static void filterDateDiff(HashMap<String, Integer> paramIndexMap, ParamFilterModel paramFilterModel,
+			Object[] paramValues) {
+		String[] sources = paramFilterModel.getParams();
+		String target = paramFilterModel.getParam().toLowerCase(Locale.ROOT);
+		Integer targetIndex = paramIndexMap.get(target);
+		Integer firstIndex = paramIndexMap.get(sources[0].toLowerCase(Locale.ROOT));
+		Integer secondIndex = paramIndexMap.get(sources[1].toLowerCase(Locale.ROOT));
+		if (targetIndex == null || firstIndex == null || secondIndex == null) {
+			throw new IllegalArgumentException("the <date-diff> filter params [" + sources[0] + "," + sources[1]
+					+ "] and target [" + target + "] must all be declared sql parameters!");
+		}
+		Object first = paramValues[firstIndex];
+		Object second = paramValues[secondIndex];
+		if (first == null || second == null || StringUtil.isBlank(first.toString())
+				|| StringUtil.isBlank(second.toString())) {
+			paramValues[targetIndex] = null;
+			return;
+		}
+		Date firstDate = DateUtil.convertDateObject(first);
+		Date secondDate = DateUtil.convertDateObject(second);
+		if (firstDate == null || secondDate == null) {
+			paramValues[targetIndex] = null;
+			return;
+		}
+		paramValues[targetIndex] = DateUtil.between(firstDate, secondDate, paramFilterModel.getTimeUnit());
 	}
 
 	/**
