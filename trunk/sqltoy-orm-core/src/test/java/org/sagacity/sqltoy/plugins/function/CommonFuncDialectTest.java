@@ -552,8 +552,14 @@ public class CommonFuncDialectTest {
 				c("select trunc(create_time,'Q') from t", "starrocks"));
 		assertEquals("select CAST(CONCAT(EXTRACT(YEAR FROM create_time),'-',LPAD(FLOOR((EXTRACT(MONTH FROM create_time)-1)/3)*3+1,2,'0'),'-01') AS DATE) from t",
 				c("select trunc(create_time,'Q') from t", "mysql"));
-		assertEquals("select FROM_DAYS(TO_DAYS(DATE(create_time)) - WEEKDAY(create_time)) from t",
+		assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(create_time)) from t",
 				c("select trunc(create_time,'IW') from t", "mysql"));
+		assertEquals("select CAST(create_time AS DATE) from t", c("select trunc(create_time,'DD') from t", "mysql"));
+		// update 2026-12-24 已CAST AS DATE/DATE字面量不重复CAST
+		assertEquals("select FROM_DAYS(TO_DAYS(cast(create_time as date)) - WEEKDAY(cast(create_time as date))) from t",
+				c("select trunc(cast(create_time as date),'IW') from t", "mysql"));
+		assertEquals("select CAST(create_time AS DATE) from t",
+				c("select trunc(CAST(create_time AS DATE),'DD') from t", "mysql"));
 		// sqlserver:DATEFROMPARTS族
 		assertEquals("select DATEFROMPARTS(YEAR(create_time),MONTH(create_time),1) from t",
 				c("select date_trunc('month', create_time) from t", "sqlserver"));
