@@ -67,7 +67,10 @@ public class AddMonths extends IFunction {
 			if (cnt.matches("[-+]?\\d+(\\.\\d+)?")) {
 				return "DATE_ADD(" + base + ", INTERVAL '" + cnt + "' MONTH)";
 			}
-			return "TIMESTAMPADD(MONTH, " + cnt + ", " + base + ")";
+			// update 2026-12-24 KingbaseES V9(部分构建)MySQL兼容模式TIMESTAMPADD首参须为字符串字面量
+			// (裸MONTH被解析为列名报column "MONTH" does not exist),MySQL要求裸关键字,按真实库类型区分
+			String unit = isKingbaseMysql(dialect) ? "'MONTH'" : "MONTH";
+			return "TIMESTAMPADD(" + unit + ", " + cnt + ", " + base + ")";
 		}
 		// mysql系:DATE_ADD(x, INTERVAL n MONTH)(月末钳制语义与oracle一致)
 		if (dialect == DBType.TIDB || dialect == DBType.DORIS
