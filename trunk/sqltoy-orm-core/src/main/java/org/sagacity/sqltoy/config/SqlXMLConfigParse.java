@@ -1010,6 +1010,10 @@ public class SqlXMLConfigParse {
 				filterModel.setFormat("FIRST_OF_YEAR");
 			} else if ("last_year_day".equalsIgnoreCase(fmt)) {
 				filterModel.setFormat("LAST_OF_YEAR");
+			} else if ("first_quarter_day".equalsIgnoreCase(fmt) || "first_day_of_quarter".equalsIgnoreCase(fmt)) {
+				filterModel.setFormat("FIRST_OF_QUARTER");
+			} else if ("last_quarter_day".equalsIgnoreCase(fmt) || "last_day_of_quarter".equalsIgnoreCase(fmt)) {
+				filterModel.setFormat("LAST_OF_QUARTER");
 			} else if ("first_week_day".equalsIgnoreCase(fmt)) {
 				filterModel.setFormat("FIRST_OF_WEEK");
 			} else if ("last_week_day".equalsIgnoreCase(fmt)) {

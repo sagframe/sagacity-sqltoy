@@ -1712,23 +1712,31 @@ public class ParamFilterProcessor {
 		} // 年的第一天
 		else if ("first_of_year".equals(fmtStyle)) {
 			result = DateUtil.asDate(LocalDate.of(DateUtil.getYear(paramValue), 1, 1));
+		} // 取当前季度的第一天
+		else if ("first_of_quarter".equals(fmtStyle)) {
+			result = DateUtil.firstDayOfQuarter(paramValue);
 		} // 取当前月份的最后一天
 		else if ("last_of_month".equals(fmtStyle)) {
 			result = DateUtil.lastDayOfMonth(paramValue);
 		} // 年的最后一天
 		else if ("last_of_year".equals(fmtStyle)) {
 			result = DateUtil.asDate(LocalDate.of(DateUtil.getYear(paramValue), 12, 31));
+		} // 取当前季度的最后一天
+		else if ("last_of_quarter".equals(fmtStyle)) {
+			result = DateUtil.lastDayOfQuarter(paramValue);
 		} // 取指定日期的星期一的日期
 		else if ("first_of_week".equals(fmtStyle)) {
 			LocalDate firstOfWeek = DateUtil.asLocalDate(DateUtil.parse(paramValue, DAY_FORMAT))
 					.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-			result = Date.from(firstOfWeek.atStartOfDay(ZoneId.systemDefault()).toInstant());
+			// update 2026-12-24 用框架配置时区(sqltoy.default_zone)而非JVM系统时区,与DateUtil等全局口径一致,
+			// 避免配置时区≠系统时区时周一零点瞬间偏移导致临界行误判
+			result = Date.from(firstOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} // 取指定日期的星期天的日期
 		else if ("last_of_week".equals(fmtStyle)) {
 			LocalDate lastOfWeek = DateUtil.asLocalDate(DateUtil.parse(paramValue, DAY_FORMAT))
 					.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-			// 本周最后一天（周日）
-			result = Date.from(lastOfWeek.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+			// 本周最后一天（周日）;时区同first_of_week用框架配置时区
+			result = Date.from(lastOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
 		} else {
 			// format参与首次解析:歧义字符串(如05-03-2024)按声明的格式解析,而非依赖自动识别猜测;
 			// format与实际字符串不符时parseString内部会回退自动识别,不会因format差异导致解析失败

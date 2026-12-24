@@ -1406,6 +1406,42 @@ public class DateUtil {
 		return result;
 	}
 
+	/**
+	 * 获取季度的第一天
+	 *
+	 * @param objectDate 日期对象或日期字符串
+	 * @return 当季第一天(0时0分0秒)，objectDate为null时返回null
+	 */
+	public static Date firstDayOfQuarter(Object objectDate) {
+		Date date = convertDateObject(objectDate);
+		if (null == date) {
+			return null;
+		}
+		int year = getYear(date);
+		// 季度首月(1/4/7/10):getMonth为1~12
+		int quarterFirstMonth = ((getMonth(date) - 1) / 3) * 3 + 1;
+		String tmp = year + "-" + (quarterFirstMonth < 10 ? "0" + quarterFirstMonth : String.valueOf(quarterFirstMonth));
+		return parse(tmp, FORMAT.YEAR_MONTH);
+	}
+
+	/**
+	 * 获取季度的最后一天
+	 *
+	 * @param objectDate 日期对象或日期字符串
+	 * @return 当季最后一天(0时0分0秒)，objectDate为null时返回null
+	 */
+	public static Date lastDayOfQuarter(Object objectDate) {
+		Date date = convertDateObject(objectDate);
+		if (null == date) {
+			return null;
+		}
+		// 季度首日加3个月到下一季度首日,再减1天即当季末日(同lastDayOfMonth口径)
+		Date result = firstDayOfQuarter(date);
+		result = addMonth(result, 3);
+		result = addDay(result, -1);
+		return result;
+	}
+
 	public static Date asDate(LocalDate localDate) {
 		if (localDate == null) {
 			return null;

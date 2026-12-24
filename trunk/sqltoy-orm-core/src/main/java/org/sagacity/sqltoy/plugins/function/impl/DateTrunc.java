@@ -165,6 +165,13 @@ public class DateTrunc extends IFunction {
 			// update 2026-12-05 h2周一起点:原用DAYOFWEEK(1=周日..7=周六)偏移,但h2的DAYOFWEEK语义
 			// 随JDK翻转(JDK17为ODBC/JDK21+为ISO,2.3.232实测同jar两结果),改iso_day_of_week恒定组合
 			// (ISO周一=1..周日=7,回退天数=(iso+6)%7,任何JDK下都锚定周一)
+			// update 2026-12-24 组合形态两次引用base,base含位置?时改用单行values标量子查询单绑定
+			// (同SubStr口径),保持?个数不变,避免外层守卫因?复制IGNORE后退回原生date_trunc('week')
+			// 的JDK相关周锚点(IncludeCountSourceRegressionTest回归);列/字面量base保持内联形态不变
+			if (hasPositionalArg(dialect, base)) {
+				return selectFromArgumentValues("DATEADD('DAY',-((ISO_DAY_OF_WEEK(s)+6)%7), date_trunc('day',s))",
+						new String[] { base }, "s");
+			}
 			return "DATEADD('DAY',-((ISO_DAY_OF_WEEK(" + base + ")+6)%7), date_trunc('day'," + base + "))";
 		}
 		// ---- 转换族 ----
@@ -188,6 +195,12 @@ public class DateTrunc extends IFunction {
 		// 季改 EXTRACT+CONCAT+LPAD+CAST AS DATE,周改 FROM_DAYS(TO_DAYS(...)-WEEKDAY(...)),
 		// 两者在MySQL与Kingbase mysql模式均实测可执行;tidb/starrocks保持既有组合形态不波及
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
+			// update 2026-12-24 KingbaseES V9 mysql模式原生支持trunc(date,'Q'/'IW');
+			// QUARTER/WEEK组合形态会重复引用base,若base含位置?会复制绑定参数,改为原生trunc单次引用
+			if ((unit.equals("QUARTER") || unit.equals("WEEK")) && hasPositionalArg(dialect, base)
+					&& isKingbaseMysql(dialect)) {
+				return "trunc(" + castDateIfNeeded(base) + ",'" + oracleCode(unit) + "')";
+			}
 			switch (unit) {
 			case "DAY":
 				return castDateIfNeeded(base);

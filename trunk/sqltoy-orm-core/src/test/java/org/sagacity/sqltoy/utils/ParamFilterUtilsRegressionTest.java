@@ -139,6 +139,34 @@ public class ParamFilterUtilsRegressionTest {
 	}
 
 	@Test
+	public void firstOfQuarterAndLastOfQuarter() {
+		// 2026-08-26属Q3:季度首日7月1日、末日9月30日,默认localdate类型
+		Object[] result = ParamFilterProcessor.filterValue(null, new String[] { "beginDate" },
+				new Object[] { "20260826" },
+				Collections.singletonList(toDateFilter("beginDate", "first_of_quarter", null)));
+		assertTrue(result[0] instanceof LocalDate);
+		assertEquals(LocalDate.of(2026, 7, 1), result[0]);
+
+		result = ParamFilterProcessor.filterValue(null, new String[] { "endDate" },
+				new Object[] { "20260826" },
+				Collections.singletonList(toDateFilter("endDate", "last_of_quarter", null)));
+		assertTrue(result[0] instanceof LocalDate);
+		assertEquals(LocalDate.of(2026, 9, 30), result[0]);
+
+		// 季度末日+1天跨到下一季度首日
+		result = ParamFilterProcessor.filterValue(null, new String[] { "endDate" },
+				new Object[] { "20260826" },
+				Collections.singletonList(toDateFilter("endDate", "last_of_quarter", "1")));
+		assertEquals(LocalDate.of(2026, 10, 1), result[0]);
+
+		// 别名归一:first_quarter_day/last_quarter_day与规范关键字等价
+		result = ParamFilterProcessor.filterValue(null, new String[] { "beginDate" },
+				new Object[] { "20260826" },
+				Collections.singletonList(toDateFilter("beginDate", "FIRST_OF_QUARTER", null)));
+		assertEquals(LocalDate.of(2026, 7, 1), result[0]);
+	}
+
+	@Test
 	@SuppressWarnings("unchecked")
 	public void nullElementWithFirstOfWeekNoNpe() {
 		// 2026-08-26是周三,所在周周一为2026-08-24

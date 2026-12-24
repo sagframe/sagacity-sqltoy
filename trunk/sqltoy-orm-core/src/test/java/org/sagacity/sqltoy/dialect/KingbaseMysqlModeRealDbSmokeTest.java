@@ -12,6 +12,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.util.Properties;
 
 import org.junit.jupiter.api.AfterAll;
@@ -117,8 +118,12 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 			// 位置占位符安全:不复制/颠倒?参数
 			assertEquals("select (-timestampdiff('MICROSECOND',?,?) * 0.000001) from t",
 					FunctionUtils.getDialectSql("select extract(epoch from (? - ?)) from t", "mysql"));
-			assertEquals("select trunc(?, 'IW') from t",
+			assertEquals("select trunc(CAST(? AS DATE),'IW') from t",
 					FunctionUtils.getDialectSql("select trunc(?, 'IW') from t", "mysql"));
+			assertEquals("select trunc(CAST(? AS DATE),'Q') from t",
+					FunctionUtils.getDialectSql("select trunc(?, 'Q') from t", "mysql"));
+			assertEquals("select trunc(CAST(? AS DATE),'Q') from t",
+					FunctionUtils.getDialectSql("select date_trunc('quarter', ?) from t", "mysql"));
 			assertEquals("select CAST(? AS DATE) from t",
 					FunctionUtils.getDialectSql("select trunc(?, 'DD') from t", "mysql"));
 			assertEquals("select add_months(?, ?) from t",
@@ -238,6 +243,29 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 		assertTrue(queryString(
 				convert("select date_sub(create_time, INTERVAL id DAY) from sqltoy_probe_t1 where id=1"))
 				.startsWith("2026-03-19"), "动态负向天数");
+	}
+
+	@Test
+	public void placeholderTruncUsesNativeKingbaseFunction() throws Exception {
+		String quarterSql = convert("select trunc(?, 'Q') from sqltoy_probe_t1 where id=1");
+		assertEquals("select trunc(CAST(? AS DATE),'Q') from sqltoy_probe_t1 where id=1", quarterSql,
+				"带位置参数QUARTER改用Kingbase原生trunc,不复制?");
+		assertEquals("2026-01-01", queryStringWithParam(quarterSql, "2026-03-20 10:30:00"));
+		String weekSql = convert("select date_trunc('week', ?) from sqltoy_probe_t1 where id=1");
+		assertEquals("select trunc(CAST(? AS DATE),'IW') from sqltoy_probe_t1 where id=1", weekSql,
+				"date_trunc源同样归一为原生trunc且单次引用参数");
+		assertEquals("2026-03-16", queryStringWithParam(weekSql, "2026-03-20 10:30:00"));
+	}
+
+	private String queryStringWithParam(String sql, String timestamp) throws Exception {
+		try (PreparedStatement pst = conn.prepareStatement(sql)) {
+			pst.setTimestamp(1, Timestamp.valueOf(timestamp));
+			try (ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				Object v = rs.getObject(1);
+				return v == null ? null : v.toString();
+			}
+		}
 	}
 
 	@Test
