@@ -2138,14 +2138,14 @@
 								<xsd:enumeration value="FIRST_OF_QUARTER">
 									<xsd:annotation>
 										<xsd:documentation>
-					<p>当前日期所在季度的第一天,如日期值为2020-06-17,处理后的值为:2020-04-01</p>
+					<p>First day of the quarter containing the date, e.g. 2020-06-17 -> 2020-04-01</p>
 				</xsd:documentation>
 									</xsd:annotation>
 								</xsd:enumeration>
 								<xsd:enumeration value="LAST_OF_QUARTER">
 									<xsd:annotation>
 										<xsd:documentation>
-					<p>当前日期所在季度的最后一天,如日期值为2020-06-17,处理后的值为:2020-06-30</p>
+					<p>Last day of the quarter containing the date, e.g. 2020-06-17 -> 2020-06-30</p>
 				</xsd:documentation>
 									</xsd:annotation>
 								</xsd:enumeration>
