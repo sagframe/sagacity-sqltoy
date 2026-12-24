@@ -22,12 +22,20 @@ jdbc:iotdb://127.0.0.1:6667/your_database?sql_dialect=table
 - 实体 `load`/`loadAll`:IoTDB 设备由全部 TAG 列组合唯一标识,实体 `@Id` 必须覆盖时间列和**全部 TAG 列**,否则同一时间戳可能读回其它设备的数据。
 - 通过 `executeSql` 或 SQL XML 执行原始 DDL/DML(含 IoTDB 特有语法)。
 
-## 不支持(会抛出明确异常)
+## 能力边界
 
-- 实体 `update`/`updateAll`、`updateFetch`、`updateSaveFetch`、`saveOrUpdate*`、`saveAllIgnoreExist`、`isUnique`:IoTDB 只支持带 TAG/ATTRIBUTE 条件的 ATTRIBUTE 列 `UPDATE`,没有行级锁、没有 UPSERT;相同 TAG+时间戳重复 `INSERT` 即覆盖写。主键完整的 `saveOrUpdate*` 一律拒绝;主键缺项的单条 `saveOrUpdate` 先按 `save` 的主键缺项规则处理(时间为空自动填充、TAG 为空拒绝)再回退为 `save`,`saveOrUpdateAll` 一律拒绝;分库场景按实际目标分片的方言判断,不会因默认数据源不是 IoTDB 而绕过。
-- 实体 `delete`/`deleteAll`:请用带明确 `WHERE` 的 `DELETE` SQL;通用主键删除若只含时间条件,可能跨设备误删。
-- `getRandomResult`(无 `ORDER BY rand()`)、`executeStore`(无存储过程)、行级锁(读取时忽略)、自动 DDL 生成。
+IoTDB 引擎本身的限制:
+
+- 没有 UPSERT/MERGE 语义:相同 TAG+时间戳重复 `INSERT` 即覆盖写。主键完整的 `saveOrUpdate*` 一律拒绝;主键缺项的单条 `saveOrUpdate` 先按 `save` 的主键缺项规则处理(时间为空自动填充、TAG 为空拒绝)再回退为 `save`,`saveOrUpdateAll` 一律拒绝;分库场景按实际目标分片的方言判断,不会因默认数据源不是 IoTDB 而绕过。
+- `UPDATE` 只支持按 TAG/ATTRIBUTE 条件更新 ATTRIBUTE 列,没有行级锁(读取时忽略 LockMode)、`ORDER BY rand()` 和存储过程。
+- 自动 DDL:IoTDB 的 `INSERT` 不会建表,表须预先存在;SqlToy 也不会生成 DDL。
 - 多语句事务:IoTDB 表模型不支持关系库式回滚。框架内置事务入口 `DBTransUtils.doTrans` 会在执行回调前识别 IoTDB 并拒绝;Spring 等外部事务管理器也无法让该库的多语句操作具备回滚语义(驱动 `commit`/`rollback` 为空实现),请勿依赖。需要一致性的写入请使用单条 SQL 或显式补偿/编排。
+
+SqlToy 方言层未映射或主动禁用的实体方法(调用会抛出明确异常,可用 SQL 完成):
+
+- 实体 `update`/`updateAll`、`updateFetch`、`updateSaveFetch`、`isUnique`:通用实体更新无法映射到仅限 ATTRIBUTE 列的 `UPDATE`。ATTRIBUTE 更新请用 `executeSql`/SQL XML 手写 `UPDATE`,或以相同 TAG+时间戳重新 `INSERT` 覆盖写;`isUnique` 请改用查询判断。
+- 实体 `delete`/`deleteAll`:通用主键删除若只含时间条件,可能跨设备误删,因此禁用;请用带明确 `WHERE` 的 `DELETE` SQL。
+- `saveAllIgnoreExist`(无 INSERT IGNORE/ON CONFLICT 语义)、`getRandomResult`、`executeStore`。
 
 ## 其他说明
 
