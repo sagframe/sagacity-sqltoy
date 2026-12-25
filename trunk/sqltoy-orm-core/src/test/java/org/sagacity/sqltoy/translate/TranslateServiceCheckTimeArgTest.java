@@ -1,6 +1,7 @@
 package org.sagacity.sqltoy.translate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -76,6 +77,16 @@ public class TranslateServiceCheckTimeArgTest {
 		}
 	}
 
+	public static class AmbiguousOverloadTimeService {
+		public List<Object[]> check(String notTime) {
+			return Collections.singletonList(new Object[] { "string", notTime });
+		}
+
+		public List<Object[]> check(LocalDateTime lastUpdateTime) {
+			return Collections.singletonList(new Object[] { "ldt", lastUpdateTime.toString() });
+		}
+	}
+
 	private static final Timestamp CHECK_TIME = Timestamp.valueOf("2026-12-24 01:02:03");
 
 	@Test
@@ -135,6 +146,20 @@ public class TranslateServiceCheckTimeArgTest {
 				checkerConfig, CHECK_TIME);
 		assertEquals("overloadLdt", results.get(0).getCacheName());
 		assertEquals("2026-12-24T01:02:03", results.get(0).getCacheType());
+	}
+
+	/**
+	 * update 2026-12-25 B1语义锁定:同名重载属歧义声明,首个签名(String)与检测时间实参不符时
+	 * 由 getServiceData fail-fast 响亮报错(声明即契约,不做运行时重载适配)。
+	 */
+	@Test
+	public void serviceCheckFailsLoudOnAmbiguousOverload() {
+		SqlToyContext context = contextWithBean("ambiguousService", new AmbiguousOverloadTimeService());
+		context.setTranslateFetchFailPolicy("fail-fast");
+		CheckerConfigModel checkerConfig = new CheckerConfigModel().setType("service")
+				.setService("ambiguousService").setMethod("check").setCache("dict").setIncrement(false);
+		assertThrows(IllegalArgumentException.class,
+				() -> TranslateFactory.doCheckWithFailure(context, checkerConfig, CHECK_TIME));
 	}
 
 	@Test
