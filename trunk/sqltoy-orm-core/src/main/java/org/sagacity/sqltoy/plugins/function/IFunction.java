@@ -3,10 +3,7 @@ package org.sagacity.sqltoy.plugins.function;
 import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.SqlToyConstants;
-import org.sagacity.sqltoy.SqlToyThreadDataHolder;
 import org.sagacity.sqltoy.config.SqlConfigParseUtils;
-import org.sagacity.sqltoy.model.DBProfile;
-import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 
 /**
  * @project sagacity-sqltoy
@@ -120,19 +117,6 @@ public abstract class IFunction {
 
 	protected static boolean isNamedParameter(String arg) {
 		return SqlToyConstants.SQL_NAMED_PATTERN.matcher(" " + arg.trim()).matches();
-	}
-
-	/**
-	 * mysql/mysql57方言下判断当前线程连接档案的真实库是否为Kingbase(MySQL兼容模式):
-	 * 连接执行期由DataSourceUtils.processDataSource绑定有效档案(realDBType/realDialect保留连接探测事实),
-	 * 启动期解析/纯函数调用无档案时返回false按原生MySQL处理
-	 */
-	protected static boolean isKingbaseMysql(int dialect) {
-		if (dialect != DBType.MYSQL && dialect != DBType.MYSQL57) {
-			return false;
-		}
-		DBProfile profile = SqlToyThreadDataHolder.getDBProfile();
-		return profile != null && profile.isKingbase();
 	}
 
 	/** 判断函数实参是否含 JDBC 位置参数，跳过字面量及 JDBC 的 ?? 转义。 */

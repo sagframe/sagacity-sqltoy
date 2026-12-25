@@ -12,19 +12,12 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
-import java.sql.Timestamp;
 import java.util.Properties;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.sagacity.sqltoy.SqlToyThreadDataHolder;
-import org.sagacity.sqltoy.config.SqlConfigParseUtils;
-import org.sagacity.sqltoy.config.model.SqlToyConfig;
-import org.sagacity.sqltoy.config.model.SqlType;
-import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
-import org.sagacity.sqltoy.utils.DataSourceUtils;
 
 /**
  * update 2026-12-22 KingbaseES V9(V009R001C010) MySQL兼容模式 + sqltoy方言映射d.kingbase=mysql 真库冒烟:
@@ -38,12 +31,6 @@ import org.sagacity.sqltoy.utils.DataSourceUtils;
 public class KingbaseMysqlModeRealDbSmokeTest {
 
 	private static Connection conn;
-
-	/**
-	 * 本用例直接调用FunctionUtils(不经过processDataSource),按生产执行语义构造
-	 * 有效的连接档案(dialect=mysql覆盖,realDBType/realDialect保留Kingbase探测事实)供函数转换识别真实库
-	 */
-	private static DBProfile effectiveProfile;
 
 	@BeforeAll
 	public static void init() throws Exception {
@@ -69,7 +56,6 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 			st.execute("insert into sqltoy_probe_t1 values (1,'admin','2026-03-20 10:30:00')");
 			st.execute("insert into sqltoy_probe_t1 values (2,'user','2026-03-20 10:30:00')");
 		}
-		effectiveProfile = DataSourceUtils.getDBProfile(conn).asEffective(DataSourceUtils.DBType.MYSQL, "mysql");
 	}
 
 	@AfterAll
@@ -85,90 +71,7 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 	}
 
 	private String convert(String sql) {
-		DBProfile previous = SqlToyThreadDataHolder.getDBProfile();
-		try {
-			SqlToyThreadDataHolder.setDBProfile(effectiveProfile);
-			return FunctionUtils.getDialectSql(sql, "mysql");
-		} finally {
-			if (previous == null) {
-				SqlToyThreadDataHolder.clearDBProfile();
-			} else {
-				SqlToyThreadDataHolder.setDBProfile(previous);
-			}
-		}
-	}
-
-	/** 开发源写法已带单引号单位/已CAST时,Kingbase连接档案下转换结果不重复加引号/不重复CAST */
-	@Test
-	public void quotedUnitAndCastIdempotenceForKingbaseMysql() {
-		DBProfile previous = SqlToyThreadDataHolder.getDBProfile();
-		SqlToyThreadDataHolder.setDBProfile(effectiveProfile);
-		try {
-			assertEquals("select TIMESTAMPADD('WEEK', (1+0), create_time) from t",
-					FunctionUtils.getDialectSql("select dateadd('week', 1+0, create_time) from t", "mysql"));
-			assertEquals("select DATE_ADD(create_time, INTERVAL '1' DAY) from t",
-					FunctionUtils.getDialectSql("select date_add(create_time, INTERVAL '1' DAY) from t", "mysql"));
-			assertEquals("select timestampdiff('HOUR','2026-03-20 10:30:00','2026-03-21 10:30:00') from t",
-					FunctionUtils.getDialectSql(
-							"select datediff('hour','2026-03-20 10:30:00','2026-03-21 10:30:00') from t", "mysql"));
-			assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(CAST(create_time AS DATE))) from t",
-					FunctionUtils.getDialectSql("select trunc(create_time,'IW') from t", "mysql"));
-			assertEquals("select FROM_DAYS(TO_DAYS(CAST(create_time AS DATE)) - WEEKDAY(CAST(create_time AS DATE))) from t",
-					FunctionUtils.getDialectSql("select trunc(CAST(create_time AS DATE),'IW') from t", "mysql"));
-			// 位置占位符安全:不复制/颠倒?参数
-			assertEquals("select (-timestampdiff('MICROSECOND',?,?) * 0.000001) from t",
-					FunctionUtils.getDialectSql("select extract(epoch from (? - ?)) from t", "mysql"));
-			assertEquals("select trunc(CAST(? AS DATE),'IW') from t",
-					FunctionUtils.getDialectSql("select trunc(?, 'IW') from t", "mysql"));
-			assertEquals("select trunc(CAST(? AS DATE),'Q') from t",
-					FunctionUtils.getDialectSql("select trunc(?, 'Q') from t", "mysql"));
-			assertEquals("select trunc(CAST(? AS DATE),'Q') from t",
-					FunctionUtils.getDialectSql("select date_trunc('quarter', ?) from t", "mysql"));
-			assertEquals("select CAST(? AS DATE) from t",
-					FunctionUtils.getDialectSql("select trunc(?, 'DD') from t", "mysql"));
-			assertEquals("select add_months(?, ?) from t",
-					FunctionUtils.getDialectSql("select add_months(?, ?) from t", "mysql"));
-			assertEquals("select date_add(?, INTERVAL ? DAY) from t",
-					FunctionUtils.getDialectSql("select date_add(?, INTERVAL ? DAY) from t", "mysql"));
-			assertEquals("select TIMESTAMPADD('WEEK', (?), ?) from t",
-					FunctionUtils.getDialectSql("select dateadd(week, ?, ?) from t", "mysql"));
-			assertEquals("select timestampdiff('HOUR', ?, ?) from t",
-					FunctionUtils.getDialectSql("select datediff(hour, ?, ?) from t", "mysql"));
-		} finally {
-			if (previous == null) {
-				SqlToyThreadDataHolder.clearDBProfile();
-			} else {
-				SqlToyThreadDataHolder.setDBProfile(previous);
-			}
-		}
-	}
-
-	/** 静态XML SQL(启动期无连接档案解析)在运行期Kingbase连接档案下按sourceSql重适配为Kingbase兼容形态 */
-	@Test
-	public void staticSqlConfigReparseForKingbaseMysql() {
-		// 启动期解析无线程档案:固化MySQL原生形态
-		String raw = "select trunc(create_time,'IW'), trunc(cast(create_time as date),'DAY'), "
-				+ "extract(epoch from (timestamp '2026-12-21 10:00:37.25' - timestamp '2026-12-21 10:00:00'))"
-				+ " from sqltoy_probe_t1 where id=1";
-		SqlToyConfig config = SqlConfigParseUtils.parseSqlToyConfig(raw, "mysql", SqlType.search);
-		assertTrue(config.getSql("mysql").contains("timestampdiff(MICROSECOND,"), config.getSql("mysql"));
-		DBProfile previous = SqlToyThreadDataHolder.getDBProfile();
-		SqlToyThreadDataHolder.setDBProfile(effectiveProfile);
-		try {
-			String converted = config.getSql("mysql");
-			assertTrue(converted.contains("timestampdiff('MICROSECOND',"), converted);
-			assertTrue(converted.contains("FROM_DAYS(TO_DAYS(CAST(create_time AS DATE))"), converted);
-			// 已CAST AS DATE入参不重复包装
-			String castSql = FunctionUtils.getDialectSql("select trunc(cast(create_time as date),'IW') from t", "mysql");
-			assertTrue(!castSql.contains("CAST(CAST("), castSql);
-			assertTrue(castSql.contains("TO_DAYS(cast(create_time as date))"), castSql);
-		} finally {
-			if (previous == null) {
-				SqlToyThreadDataHolder.clearDBProfile();
-			} else {
-				SqlToyThreadDataHolder.setDBProfile(previous);
-			}
-		}
+		return FunctionUtils.getDialectSql(sql, "mysql");
 	}
 
 	private String queryString(String sql) throws Exception {
@@ -243,29 +146,6 @@ public class KingbaseMysqlModeRealDbSmokeTest {
 		assertTrue(queryString(
 				convert("select date_sub(create_time, INTERVAL id DAY) from sqltoy_probe_t1 where id=1"))
 				.startsWith("2026-03-19"), "动态负向天数");
-	}
-
-	@Test
-	public void placeholderTruncUsesNativeKingbaseFunction() throws Exception {
-		String quarterSql = convert("select trunc(?, 'Q') from sqltoy_probe_t1 where id=1");
-		assertEquals("select trunc(CAST(? AS DATE),'Q') from sqltoy_probe_t1 where id=1", quarterSql,
-				"带位置参数QUARTER改用Kingbase原生trunc,不复制?");
-		assertEquals("2026-01-01", queryStringWithParam(quarterSql, "2026-03-20 10:30:00"));
-		String weekSql = convert("select date_trunc('week', ?) from sqltoy_probe_t1 where id=1");
-		assertEquals("select trunc(CAST(? AS DATE),'IW') from sqltoy_probe_t1 where id=1", weekSql,
-				"date_trunc源同样归一为原生trunc且单次引用参数");
-		assertEquals("2026-03-16", queryStringWithParam(weekSql, "2026-03-20 10:30:00"));
-	}
-
-	private String queryStringWithParam(String sql, String timestamp) throws Exception {
-		try (PreparedStatement pst = conn.prepareStatement(sql)) {
-			pst.setTimestamp(1, Timestamp.valueOf(timestamp));
-			try (ResultSet rs = pst.executeQuery()) {
-				rs.next();
-				Object v = rs.getObject(1);
-				return v == null ? null : v.toString();
-			}
-		}
 	}
 
 	@Test

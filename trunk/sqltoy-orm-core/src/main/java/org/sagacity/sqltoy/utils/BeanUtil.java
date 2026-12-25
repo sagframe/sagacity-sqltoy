@@ -1025,7 +1025,10 @@ public class BeanUtil {
 				return (OffsetDateTime) paramValue;
 			}
 			if (paramValue instanceof LocalDateTime) {
-				return ((LocalDateTime) paramValue).atZone(SqlToyConstants.getZoneId()).toOffsetDateTime();
+				// update 2026-12-25 统一遗留日历模型:墙钟经asInstant转瞬时(保留纳秒)再带偏移,
+				// 避免1901年前java.time按LMT解释与遗留raw offset差5分43秒,且不丢亚毫秒精度
+				return DateUtil.asInstant((LocalDateTime) paramValue).atZone(SqlToyConstants.getZoneId())
+						.toOffsetDateTime();
 			}
 			if (paramValue instanceof ZonedDateTime) {
 				return ((ZonedDateTime) paramValue).toOffsetDateTime();
@@ -1038,8 +1041,11 @@ public class BeanUtil {
 				return oracleTimeStampConvert(paramValue).toLocalDateTime().atZone(SqlToyConstants.getZoneId())
 						.toOffsetDateTime();
 			}
-			return DateUtil.asLocalDateTime(DateUtil.convertDateObject(paramValue)).atZone(SqlToyConstants.getZoneId())
-					.toOffsetDateTime();
+			// update 2026-12-25 瞬时保留:convertDateObject已按遗留日历归一为util.Date(含sql.*墙钟容器),
+			// toInstant().atZone保留瞬时不偏移(原asLocalDateTime().atZone()对1901年前按LMT重解释偏移5分43秒)
+			java.util.Date parsedOffset = DateUtil.convertDateObject(paramValue);
+			return parsedOffset == null ? null
+					: parsedOffset.toInstant().atZone(SqlToyConstants.getZoneId()).toOffsetDateTime();
 		}
 		if (DataType.zonedDateTimeType == typeValue) {
 			if (paramValue instanceof ZonedDateTime) {
@@ -1049,7 +1055,8 @@ public class BeanUtil {
 				return ((OffsetDateTime) paramValue).toZonedDateTime();
 			}
 			if (paramValue instanceof LocalDateTime) {
-				return ((LocalDateTime) paramValue).atZone(SqlToyConstants.getZoneId());
+				// update 2026-12-25 统一遗留日历模型:墙钟经asInstant转瞬时(保留纳秒)再带时区(同OffsetDateTime分支口径)
+				return DateUtil.asInstant((LocalDateTime) paramValue).atZone(SqlToyConstants.getZoneId());
 			}
 			if (paramValue instanceof String) {
 				return DateUtil.parseZonedDateTime(paramValue.toString());
@@ -1058,7 +1065,9 @@ public class BeanUtil {
 			if ("oracle.sql.TIMESTAMP".equals(paramValue.getClass().getTypeName())) {
 				return oracleTimeStampConvert(paramValue).toLocalDateTime().atZone(SqlToyConstants.getZoneId());
 			}
-			return DateUtil.asLocalDateTime(DateUtil.convertDateObject(paramValue)).atZone(SqlToyConstants.getZoneId());
+			// update 2026-12-25 瞬时保留(同OffsetDateTime分支):1901年前不再按LMT重解释墙钟
+			java.util.Date parsedZoned = DateUtil.convertDateObject(paramValue);
+			return parsedZoned == null ? null : parsedZoned.toInstant().atZone(SqlToyConstants.getZoneId());
 		}
 		// 9 第五
 		if (DataType.localDateType == typeValue) {
@@ -1082,7 +1091,8 @@ public class BeanUtil {
 				return Timestamp.valueOf((((ZonedDateTime) paramValue).toLocalDateTime()));
 			}
 			if (paramValue instanceof java.util.Date) {
-				return new Timestamp(((java.util.Date) paramValue).getTime());
+				// update 2026-12-24 JDBC墙钟口径:先按框架时区取LocalDateTime墙钟,再经valueOf(JVM默认时区)编码
+				return Timestamp.valueOf(DateUtil.asLocalDateTime((java.util.Date) paramValue));
 			}
 			if ("oracle.sql.TIMESTAMP".equals(paramValue.getClass().getTypeName())) {
 				return oracleTimeStampConvert(paramValue);
@@ -1091,7 +1101,7 @@ public class BeanUtil {
 			if ("".equals(valueStr.trim())) {
 				return null;
 			}
-			return new Timestamp(DateUtil.parseString(valueStr).getTime());
+			return Timestamp.valueOf(DateUtil.asLocalDateTime(DateUtil.parseString(valueStr)));
 		}
 		// 11 第7
 		if (DataType.wrapLongType == typeValue) {
@@ -1279,7 +1289,8 @@ public class BeanUtil {
 				return (java.sql.Date) paramValue;
 			}
 			if (paramValue instanceof java.util.Date) {
-				return new java.sql.Date(((java.util.Date) paramValue).getTime());
+				// update 2026-12-24 JDBC墙钟口径:按框架时区取LocalDate墙钟后valueOf(JVM默认时区)编码
+				return DateUtil.getSqlDate(paramValue);
 			}
 			if ("oracle.sql.TIMESTAMP".equals(paramValue.getClass().getTypeName())) {
 				return new java.sql.Date(oracleDateConvert(paramValue).getTime());
@@ -1294,7 +1305,7 @@ public class BeanUtil {
 			if ("".equals(valueStr.trim())) {
 				return null;
 			}
-			return new java.sql.Date(DateUtil.parseString(valueStr).getTime());
+			return DateUtil.getSqlDate(valueStr);
 		}
 		// 27 clob 类型比较特殊,对外转类型全部转为字符串
 		if (DataType.clobType == typeValue) {
@@ -1310,7 +1321,8 @@ public class BeanUtil {
 				return (java.sql.Time) paramValue;
 			}
 			if (paramValue instanceof java.util.Date) {
-				return new java.sql.Time(((java.util.Date) paramValue).getTime());
+				// update 2026-12-24 JDBC墙钟口径:按框架时区取LocalTime墙钟后valueOf(JVM默认时区)编码
+				return DateUtil.asTime(DateUtil.asLocalTime((java.util.Date) paramValue));
 			}
 			if ("oracle.sql.TIMESTAMP".equals(paramValue.getClass().getTypeName())) {
 				return new java.sql.Time(oracleDateConvert(paramValue).getTime());
@@ -1318,7 +1330,7 @@ public class BeanUtil {
 			if (paramValue instanceof OffsetTime) {
 				return java.sql.Time.valueOf(((OffsetTime) paramValue).toLocalTime());
 			}
-			return new java.sql.Time(DateUtil.parseString(paramValue.toString()).getTime());
+			return DateUtil.asTime(DateUtil.asLocalTime(DateUtil.parseString(paramValue.toString())));
 		}
 		// 29
 		if (DataType.primitiveByteType == typeValue) {

@@ -1786,16 +1786,21 @@ public class DialectUtils {
 							// 其余数据库裸?绑定(json参数经JSONTypeUtil按json类型绑定)
 							sql.append("?");
 						}
-					} // 2020-6-13 修复postgresql\kingbase bytea类型处理错误
-					else if (fieldMeta.getType() == JdbcTypes.BLOB) {
-						if (convertBlob && "byte[]".equals(fieldMeta.getFieldType())) {
-							sql.append("cast(? as bytea)");
-						} else {
-							// starrocks VARBINARY经上方directAssign直赋col=?+setBytes(真库实证可行),
-							// 不可cast(? as VARBINARY):hex串被推断DECIMAL,cast DECIMAL→VARBINARY失败
-							sql.append("?");
-						}
-					} else if (fieldMeta.getType() == java.sql.Types.BOOLEAN
+				} // 2020-6-13 修复postgresql\kingbase bytea类型处理错误
+				else if (fieldMeta.getType() == JdbcTypes.BLOB) {
+					if (convertBlob && "byte[]".equals(fieldMeta.getFieldType())) {
+						sql.append("cast(? as bytea)");
+					} else if (dbType == DBType.DM) {
+						// update 2026-12-25 DM BLOB列弹性修改与文本LOB对称:null参数裸?被定型后
+						// coalesce(?,BLOB列)报"无效的数据类型"(真库实证update/updateAll均失败);
+						// cast(? as BLOB)定型后两端同型,null保留原值/非null赋值均正常
+						sql.append("cast(? as BLOB)");
+					} else {
+						// starrocks VARBINARY经上方directAssign直赋col=?+setBytes(真库实证可行),
+						// 不可cast(? as VARBINARY):hex串被推断DECIMAL,cast DECIMAL→VARBINARY失败
+						sql.append("?");
+					}
+				} else if (fieldMeta.getType() == java.sql.Types.BOOLEAN
 							&& (dbType == DBType.VASTBASE || dbType == DBType.HANA || dbType == DBType.OPENGAUSS
 									|| dbType == DBType.GAUSSDB || dbType == DBType.MOGDB || dbType == DBType.STARDB)) {
 						// update 2026-11-22 vastbase
@@ -1814,10 +1819,17 @@ public class DialectUtils {
 						// update 2026-12-23 DM TEXT/CLOB列弹性修改:null参数被定型为VARCHAR后coalesce结果类型退化为
 						// VARCHAR(32767),列中已有数据超长时报"-6108 字符串截断"(setNull(CLOB)同样失败,且结果类型
 						// 随该SQL首次执行的参数类型而定,行为不稳定;真库实证);cast(? as CLOB)定型后两端同型,
-						// null保持原值/非null赋值(setString/setClob)均正常
-						sql.append("cast(? as CLOB)");
-					} else if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
-							&& NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), fieldMeta.getType())) {
+					// null保持原值/非null赋值(setString/setClob)均正常
+					sql.append("cast(? as CLOB)");
+				} else if (dbType == DBType.DM && (fieldMeta.getType() == java.sql.Types.BINARY
+						|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null))) {
+					// update 2026-12-25 DM二进制LOB弹性修改与文本分支/merge侧(DMDialectUtils.wrapSelectFields)同口径:
+					// jdbcType=VARBINARY+nativeType=blob族(quickvo按mysql源生成)或BINARY,达梦实际列为BLOB,
+					// 裸?的coalesce报"无效的数据类型"(真库实证);cast(? as BLOB)定型后null保留/长值赋值均正常。
+					// 普通VARBINARY(nativeType非blob族)与merge侧一致保持裸?,不误伤
+					sql.append("cast(? as BLOB)");
+				} else if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
+						&& NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), fieldMeta.getType())) {
 						// update 2026-12-23 Oracle文本LOB仅NCLOB需SQL定型:绑定阶段已按字段元数据切CLOB/NCLOB,
 						// CLOB绑定下裸?的null保留/超长文本(60000字节)在11g/23ai均通过,无需to_clob。
 						// NCLOB列在Oracle23ai的NULL参数即使setNull(NCLOB),裸?的nvl仍报ORA-12704,须保留to_nclob(?);

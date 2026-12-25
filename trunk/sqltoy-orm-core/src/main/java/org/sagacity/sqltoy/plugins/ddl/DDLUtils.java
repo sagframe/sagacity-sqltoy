@@ -643,7 +643,11 @@ public class DDLUtils {
 			} else if (colMeta.getDataType() == java.sql.Types.LONGVARCHAR
 					&& (dbType == DBType.MYSQL || dbType == DBType.MYSQL57 || dbType == DBType.TIDB)
 					&& StringUtil.isNotBlank(colMeta.getNativeType())) {
-				typeName = colMeta.getNativeType();
+				// update 2026-12-25 与textLobDdlType同口径:去掉nativeType的括号长度修饰,
+				// MySQL的LONG/MEDIUM/TINY TEXT不带(M)语法,LONGTEXT(100)等形态原样透传会生成非法DDL
+				String nativeTrim = colMeta.getNativeType().trim();
+				int bracket = nativeTrim.indexOf('(');
+				typeName = (bracket > 0) ? nativeTrim.substring(0, bracket).trim() : nativeTrim;
 			} else if (isOracleFamily(dbType) || dbType == DBType.H2 || dbType == DBType.DB2) {
 				typeName = "CLOB";
 			} else if (dbType == DBType.HANA) {

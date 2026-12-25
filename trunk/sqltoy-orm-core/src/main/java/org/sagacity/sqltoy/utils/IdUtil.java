@@ -3,7 +3,6 @@ package org.sagacity.sqltoy.utils;
 import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -99,7 +98,8 @@ public class IdUtil {
 	public static BigDecimal getNanoTimeId(String identityName, String workerId) {
 		String realIdentityName = StringUtil.isBlank(identityName) ? SQLTOY_ID : identityName;
 		long[] currentValue = getCurrentValue(realIdentityName, 99999999);
-		LocalDateTime nowTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(currentValue[0]), SqlToyConstants.getZoneId());
+		// update 2026-12-25 瞬时→墙钟统一走DateUtil.asLocalDateTime(遗留日历模型,与DateUtil各转换同口径)
+		LocalDateTime nowTime = DateUtil.asLocalDateTime(new java.util.Date(currentValue[0]));
 		// 15位
 		String nowTimeStr = DATE_FORMATTER.format(nowTime);
 		// 8位

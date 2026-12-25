@@ -265,6 +265,18 @@ public class DDLConvertTypeMatrixTest {
 		// CLOB/LONGVARCHAR既有行为不变
 		assertEquals("TEXT", DDLUtils.convertType(colNative(Types.CLOB, "longtext"), DBType.MYSQL));
 		assertEquals("CLOB", DDLUtils.convertType(colNative(Types.LONGVARCHAR, "longtext"), DBType.ORACLE));
+		// update 2026-12-25 LONGVARCHAR的mysql透传同口径去括号长度修饰(此前LONGTEXT(100)原样透传生成非法DDL)
+		for (String nt : new String[] { "LONGTEXT(100)", "MEDIUMTEXT(100)", "TINYTEXT(100)", "TEXT(2147483647)" }) {
+			String base = nt.substring(0, nt.indexOf('('));
+			assertEquals(base, DDLUtils.convertType(colNative(Types.LONGVARCHAR, nt), DBType.MYSQL),
+					"LONGVARCHAR带括号nativeType取基础类型(mysql): " + nt);
+			assertEquals(base, DDLUtils.convertType(colNative(Types.LONGVARCHAR, nt), DBType.MYSQL57),
+					"LONGVARCHAR带括号nativeType取基础类型(mysql57): " + nt);
+			assertEquals(base, DDLUtils.convertType(colNative(Types.LONGVARCHAR, nt), DBType.TIDB),
+					"LONGVARCHAR带括号nativeType取基础类型(tidb): " + nt);
+		}
+		// 无括号nativeType透传行为不变
+		assertEquals("longtext", DDLUtils.convertType(colNative(Types.LONGVARCHAR, "longtext"), DBType.MYSQL));
 		// update 2026-12-23 Oracle的NCLOB族须保留NCLOB(与DML to_nclob定型一致),不能统一降为CLOB
 		assertEquals("NCLOB", DDLUtils.convertType(colNative(Types.VARCHAR, "NCLOB"), DBType.ORACLE), "varchar+nclob");
 		assertEquals("NCLOB", DDLUtils.convertType(colNative(Types.OTHER, "NCLOB"), DBType.ORACLE11),

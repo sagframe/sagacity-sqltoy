@@ -195,12 +195,6 @@ public class DateTrunc extends IFunction {
 		// 季改 EXTRACT+CONCAT+LPAD+CAST AS DATE,周改 FROM_DAYS(TO_DAYS(...)-WEEKDAY(...)),
 		// 两者在MySQL与Kingbase mysql模式均实测可执行;tidb/starrocks保持既有组合形态不波及
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
-			// update 2026-12-24 KingbaseES V9 mysql模式原生支持trunc(date,'Q'/'IW');
-			// QUARTER/WEEK组合形态会重复引用base,若base含位置?会复制绑定参数,改为原生trunc单次引用
-			if ((unit.equals("QUARTER") || unit.equals("WEEK")) && hasPositionalArg(dialect, base)
-					&& isKingbaseMysql(dialect)) {
-				return "trunc(" + castDateIfNeeded(base) + ",'" + oracleCode(unit) + "')";
-			}
 			switch (unit) {
 			case "DAY":
 				return castDateIfNeeded(base);

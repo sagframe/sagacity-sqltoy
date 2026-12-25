@@ -10,17 +10,9 @@ import java.util.Collections;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
-import org.sagacity.sqltoy.config.SqlConfigParseUtils;
 import org.sagacity.sqltoy.config.model.ParamFilterModel;
-import org.sagacity.sqltoy.config.model.SqlToyConfig;
-import org.sagacity.sqltoy.config.model.SqlType;
-import org.sagacity.sqltoy.dialect.QueryExecutorBuilder;
-import org.sagacity.sqltoy.dialect.utils.DialectUtils;
-import org.sagacity.sqltoy.model.DBProfile;
-import org.sagacity.sqltoy.model.QueryExecutor;
 import org.sagacity.sqltoy.model.TimeUnit;
 import org.sagacity.sqltoy.plugins.function.FunctionUtils;
-import org.sagacity.sqltoy.utils.DataSourceUtils;
 import org.sagacity.sqltoy.utils.DateUtil;
 
 public class ReviewRound2ProbeTest {
@@ -103,31 +95,6 @@ public class ReviewRound2ProbeTest {
 	public void timestampUsesInconsistentZone() throws Exception {
 		String value = inZones("UTC", "Asia/Shanghai", () -> DateUtil.getTimestamp("2026-12-24").toString());
 		assertEquals("2026-12-24 00:00:00.0", value);
-	}
-
-	@Test
-	public void kingbasePagingReparseStillMissing() throws Exception {
-		FunctionUtils.setFunctionConverts(java.util.Arrays.asList("default"));
-		String raw = "select dateadd(week, 1+0, create_time) from t where id=?";
-		SqlToyConfig config = SqlConfigParseUtils.parseSqlToyConfig(raw, "mysql", SqlType.search);
-		QueryExecutor query = new QueryExecutor(raw).values(1);
-		SqlToyContext context = new SqlToyContext();
-		QueryExecutorBuilder.initQueryExecutor(context, query.getInnerModel(), config, true);
-		DBProfile old = SqlToyThreadDataHolder.getDBProfile();
-		DBProfile profile = new DBProfile("jdbc:kingbase8://probe", "kingbase", DataSourceUtils.DBType.KINGBASE,
-				"KingbaseES", 9, null, null, false).asEffective(DataSourceUtils.DBType.MYSQL, "mysql");
-		try {
-			SqlToyThreadDataHolder.setDBProfile(profile);
-			SqlToyConfig unified = DialectUtils.getUnifyParamsNamedConfig(context, config, query, profile, true);
-			String sql = unified.getSql("mysql");
-			assertEquals(true, sql.contains("TIMESTAMPADD('WEEK'"), sql);
-		} finally {
-			if (old == null) {
-				SqlToyThreadDataHolder.clearDBProfile();
-			} else {
-				SqlToyThreadDataHolder.setDBProfile(old);
-			}
-		}
 	}
 
 	@Test

@@ -148,12 +148,15 @@ public class SqlUtilsExt {
 				}
 			} else if (jdbcType == java.sql.Types.TIMESTAMP_WITH_TIMEZONE) {
 				if (isBlank || isCurrentTime(defaultValue)) {
-					realValue = OffsetDateTime.now();
+					// update 2026-12-24 当前时间跟随框架时区(getZoneId),与下方解析分支口径一致
+					realValue = OffsetDateTime.now(SqlToyConstants.getZoneId());
 				} else {
 					// update 2026-9-14 解析失败容错返回null,避免此前getDateTime为null时atZone抛NPE
-					LocalDateTime dateTime = DateUtil.getDateTime(defaultValue);
-					realValue = (dateTime == null) ? null
-							: dateTime.atZone(SqlToyConstants.getZoneId()).toOffsetDateTime();
+					// update 2026-12-25 瞬时保留:convertDateObject按遗留日历归一为util.Date,toInstant().atZone
+					// 不重解释墙钟(原getDateTime().atZone()对1901年前按LMT偏移5分43秒,与BeanUtil同口径收口)
+					java.util.Date parsedTstz = DateUtil.convertDateObject(defaultValue);
+					realValue = (parsedTstz == null) ? null
+							: parsedTstz.toInstant().atZone(SqlToyConstants.getZoneId()).toOffsetDateTime();
 				}
 			} else if (jdbcType == java.sql.Types.DECIMAL || jdbcType == java.sql.Types.NUMERIC) {
 				if (isBlank) {
@@ -175,22 +178,23 @@ public class SqlUtilsExt {
 				realValue = new BigDecimal(defaultValue).toBigInteger();
 			} else if (jdbcType == java.sql.Types.TIME) {
 				if (isBlank || isCurrentTime(defaultValue)) {
-					realValue = LocalTime.now();
+					// update 2026-12-24 当前时间跟随框架时区(getZoneId),与下方解析分支口径一致
+					realValue = LocalTime.now(SqlToyConstants.getZoneId());
 				} else {
 					realValue = DateUtil.asLocalTime(DateUtil.convertDateObject(defaultValue));
 				}
 			} else if (jdbcType == java.sql.Types.TIME_WITH_TIMEZONE) {
 				if (isBlank || isCurrentTime(defaultValue)) {
-					realValue = OffsetTime.now();
+					realValue = OffsetTime.now(SqlToyConstants.getZoneId());
 				} else {
 					LocalTime localTime = DateUtil.asLocalTime(DateUtil.convertDateObject(defaultValue));
 					// update 2026-9-14 解析失败容错返回null,避免此前localTime为null时LocalDateTime.of抛NPE
 					if (localTime == null) {
 						realValue = null;
 					} else {
-						// 2. 获取该时区在当前日期的偏移量（需结合日期，这里用当天）
+						// 2. 获取该时区在当前日期的偏移量（需结合日期，这里用当天,日期也取框架时区当天）
 						ZoneOffset offset = SqlToyConstants.getZoneId().getRules()
-								.getOffset(LocalDateTime.of(LocalDate.now(), localTime));
+								.getOffset(LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), localTime));
 						realValue = localTime.atOffset(offset);
 					}
 				}
@@ -434,10 +438,11 @@ public class SqlUtilsExt {
 					|| jdbcType == java.sql.Types.NCHAR || jdbcType == java.sql.Types.CHAR) {
 				rs.updateString(columnName, DateUtil.formatDate(paramValue, "yyyy-MM-dd HH:mm:ss"));
 			} else {
+				// update 2026-12-24 JDBC墙钟口径:按框架时区转Local*后用JVM默认时区编码为java.sql值
 				if (dbType == DBType.CLICKHOUSE) {
-					rs.updateDate(columnName, new java.sql.Date(((java.util.Date) paramValue).getTime()));
+					rs.updateDate(columnName, DateUtil.getSqlDate((java.util.Date) paramValue));
 				} else {
-					rs.updateTimestamp(columnName, new Timestamp(((java.util.Date) paramValue).getTime()));
+					rs.updateTimestamp(columnName, DateUtil.getTimestamp((java.util.Date) paramValue));
 				}
 			}
 		} else if (paramValue instanceof java.math.BigInteger) {

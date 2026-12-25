@@ -68,17 +68,11 @@ public class AddMonths extends IFunction {
 				return "DATE_ADD(" + base + ", INTERVAL '" + cnt + "' MONTH)";
 			}
 			// update 2026-12-24 base与cnt均含位置占位符时TIMESTAMPADD(cnt,base)会颠倒绑定顺序:
-			// MySQL改用DATE_ADD(base,INTERVAL cnt MONTH)保持源顺序;Kingbase不接受INTERVAL后接占位符,保留源函数
+			// 改用DATE_ADD(base,INTERVAL cnt MONTH)保持源顺序
 			if (hasPositionalArg(dialect, base) && hasPositionalArg(dialect, cnt)) {
-				if (isKingbaseMysql(dialect)) {
-					return super.IGNORE;
-				}
 				return "DATE_ADD(" + base + ", INTERVAL " + cnt + " MONTH)";
 			}
-			// update 2026-12-24 KingbaseES V9(部分构建)MySQL兼容模式TIMESTAMPADD首参须为字符串字面量
-			// (裸MONTH被解析为列名报column "MONTH" does not exist),MySQL要求裸关键字,按真实库类型区分
-			String unit = isKingbaseMysql(dialect) ? "'MONTH'" : "MONTH";
-			return "TIMESTAMPADD(" + unit + ", " + cnt + ", " + base + ")";
+			return "TIMESTAMPADD(MONTH, " + cnt + ", " + base + ")";
 		}
 		// mysql系:DATE_ADD(x, INTERVAL n MONTH)(月末钳制语义与oracle一致)
 		if (dialect == DBType.TIDB || dialect == DBType.DORIS

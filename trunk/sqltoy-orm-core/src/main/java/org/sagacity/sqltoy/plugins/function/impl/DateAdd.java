@@ -162,10 +162,7 @@ public class DateAdd extends IFunction {
 			if (!"dateadd".equals(funLow) && hasPositionalArg(dialect, base) && hasPositionalArg(dialect, n)) {
 				return super.IGNORE;
 			}
-			// update 2026-12-24 KingbaseES V9(部分构建)MySQL兼容模式TIMESTAMPADD首参须为字符串字面量
-			// (裸WEEK/DAY/MONTH被解析为列名),MySQL要求裸关键字,按真实库类型区分
-			String unitArg = isKingbaseMysql(dialect) ? "'" + unit + "'" : unit;
-			return "TIMESTAMPADD(" + unitArg + ", " + nn + ", " + base + ")";
+			return "TIMESTAMPADD(" + unit + ", " + nn + ", " + base + ")";
 		}
 		// mysql系(含OB/tidb/doris/starrocks):date_add原生;本库原生拼写date_add/adddate透传,
 		// 外来拼写(dateadd)与date_sub/subdate统一归一为DATE_ADD形态。

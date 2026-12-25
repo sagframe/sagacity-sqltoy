@@ -640,7 +640,7 @@ public class ParamFilterProcessor {
 						} else if (paramValues[index] instanceof Timestamp) {
 							paramValues[index] = DateUtil.getTimestamp(parseDateStr(updateValue));
 						} else if (paramValues[index] instanceof Time) {
-							paramValues[index] = new Time(parseDateStr(updateValue).getTime());
+							paramValues[index] = DateUtil.asTime(DateUtil.asLocalTime(parseDateStr(updateValue)));
 						} else if (paramValues[index] instanceof Date) {
 							paramValues[index] = parseDateStr(updateValue);
 						} else if (paramValues[index] instanceof BigDecimal) {
@@ -730,6 +730,13 @@ public class ParamFilterProcessor {
 			Object[] paramValues) {
 		String[] sources = paramFilterModel.getParams();
 		String target = paramFilterModel.getParam().toLowerCase(Locale.ROOT);
+		// update 2026-12-25 目标不得为源之一:否则差值覆盖源值,污染后续filter与装配(解析期/fluent同校验,此处兜底直构model)
+		for (String src : sources) {
+			if (target.equals(src.toLowerCase(Locale.ROOT))) {
+				throw new IllegalArgumentException("the <date-diff> filter target param [" + target
+						+ "] must not be one of its source params!");
+			}
+		}
 		Integer targetIndex = paramIndexMap.get(target);
 		Integer firstIndex = paramIndexMap.get(sources[0].toLowerCase(Locale.ROOT));
 		Integer secondIndex = paramIndexMap.get(sources[1].toLowerCase(Locale.ROOT));
@@ -1436,7 +1443,7 @@ public class ParamFilterProcessor {
 		} else if ("localtime".equals(dataType)) {
 			return DateUtil.asLocalTime(parseDateStr(value));
 		} else if ("time".equals(dataType)) {
-			return new Time(parseDateStr(value).getTime());
+			return DateUtil.asTime(DateUtil.asLocalTime(parseDateStr(value)));
 		} else if ("timestamp".equals(dataType)) {
 			return DateUtil.getTimestamp(parseDateStr(value));
 		} else if ("date".equals(dataType)) {
@@ -1529,11 +1536,11 @@ public class ParamFilterProcessor {
 			LocalDate firstOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
 			// update 2026-12-24 整条链路统一用框架时区(SqlToyConstants.getZoneId,未配置回退JVM默认):
 			// LocalDate.now/DateUtil解析格式化/asLocalDate/asDate等全部按同一时区,避免跨时区偏移一天
-			startDate = Date.from(firstOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
+			startDate = DateUtil.asDate(firstOfWeek);
 		} else if ("last_of_week".equals(firstString)) {
 			LocalDate lastOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
 			// 本周最后一天（周日）;时区同first_of_week统一框架时区
-			startDate = Date.from(lastOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
+			startDate = DateUtil.asDate(lastOfWeek);
 		} else {
 			startDate = DateUtil.parseString(firstString);
 		}
@@ -1772,13 +1779,14 @@ public class ParamFilterProcessor {
 					.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
 			// update 2026-12-24 整条链路统一用框架时区(SqlToyConstants.getZoneId,未配置回退JVM默认):
 			// 输入DateUtil.parse、asLocalDate、atStartOfDay、末尾parse往返及输出均按同一时区,避免跨时区偏移一天
-			result = Date.from(firstOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
+			// update 2026-12-25 瞬时换算收口到DateUtil.asDate(遗留日历模型,与解析/格式化同口径)
+			result = DateUtil.asDate(firstOfWeek);
 		} // 取指定日期的星期天的日期
 		else if ("last_of_week".equals(fmtStyle)) {
 			LocalDate lastOfWeek = DateUtil.asLocalDate(DateUtil.parse(paramValue, DAY_FORMAT))
 					.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
 			// 本周最后一天（周日）;时区同first_of_week统一框架时区
-			result = Date.from(lastOfWeek.atStartOfDay(SqlToyConstants.getZoneId()).toInstant());
+			result = DateUtil.asDate(lastOfWeek);
 		} else {
 			// format参与首次解析:歧义字符串(如05-03-2024)按声明的格式解析,而非依赖自动识别猜测;
 			// format与实际字符串不符时parseString内部会回退自动识别,不会因format差异导致解析失败
@@ -1840,6 +1848,7 @@ public class ParamFilterProcessor {
 			return DateUtil.asLocalDateTime((Date) result);
 		}
 		if ("timestamp".equals(type)) {
+			// update 2026-12-24 JDBC墙钟口径:先按框架时区取LocalDateTime墙钟,再经valueOf(JVM默认时区)编码为java.sql值
 			return java.sql.Timestamp.valueOf(DateUtil.asLocalDateTime((Date) result));
 		}
 		if ("localtime".equals(type)) {

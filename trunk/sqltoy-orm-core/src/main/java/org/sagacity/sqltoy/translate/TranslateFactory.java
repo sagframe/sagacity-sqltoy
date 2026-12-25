@@ -5,7 +5,6 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -111,11 +110,19 @@ public class TranslateFactory {
 			dataSourceName = sqlToyConfig.getDataSource();
 		}
 		QueryExecutor query = new QueryExecutor(checkerConfig.getSql(), sqlToyConfig.getParamsName(),
-				new Object[] { new Date(preCheckTime.getTime()) });
+				new Object[] { resolveSqlCheckTime(preCheckTime) });
 		DataSourceSelector dataSourceSelector = sqlToyContext.getDataSourceSelector();
 		DataSource dataSource = dataSourceSelector.getDataSource(sqlToyContext.getAppContext(), null, dataSourceName,
 				null, sqlToyContext.getDefaultDataSource());
 		return DialectFactory.getInstance().findByQuery(sqlToyContext, query, sqlToyConfig, null, dataSource).getRows();
+	}
+
+	/**
+	 * update 2026-12-25 SQL检测时间实参:Timestamp按墙钟容器经convertDateObject转为util.Date,
+	 * 避免getTime()后再按util.Date按框架时区换算导致跨时区(default_zone≠JVM时区)双重偏移
+	 */
+	private static Object resolveSqlCheckTime(final Timestamp preCheckTime) {
+		return DateUtil.convertDateObject(preCheckTime);
 	}
 
 	/**
@@ -160,6 +167,11 @@ public class TranslateFactory {
 
 	/**
 	 * 解析 service 回调方法第一个形参类型(仅解析失败/找不到时返回 null,由调用方保持存量语义)。
+	 * <p>
+	 * update 2026-12-25 按首个同名同参个数方法取形参类型,与 BeanUtil.invokeMethod 的首个选取口径一致:
+	 * 实参经 resolveServiceCheckTime 转换后恰与该方法形参匹配,单一签名服务(绝大多数)正常。
+	 * 同名重载属歧义声明,首个签名与实参不符时由 getServiceData 响亮报错(声明即契约,不做运行时重载适配)。
+	 * </p>
 	 */
 	private static Class<?> resolveServiceFirstParamType(final SqlToyContext sqlToyContext,
 			final CheckerConfigModel checkerConfig) {
@@ -178,11 +190,14 @@ public class TranslateFactory {
 			if (bean == null) {
 				return null;
 			}
-			Method target = BeanUtil.getMethod(bean.getClass(), checkerConfig.getMethod(), 1);
-			if (target == null || target.getParameterTypes().length == 0) {
-				return null;
+			for (Method method : bean.getClass().getMethods()) {
+				if (method.isBridge() || method.isSynthetic() || method.getParameterCount() != 1
+						|| !method.getName().equalsIgnoreCase(checkerConfig.getMethod())) {
+					continue;
+				}
+				return method.getParameterTypes()[0];
 			}
-			return target.getParameterTypes()[0];
+			return null;
 		} catch (Exception e) {
 			return null;
 		}

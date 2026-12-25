@@ -144,11 +144,6 @@ public class DateDiff extends IFunction {
 			}
 			// HOUR/MINUTE/SECOND为完整单位向零截断,timestampdiff原生即此口径,原样保留
 			realArgs[0] = getMatchedType(unitType, UNIT_CONSTRACTS);
-			// update 2026-12-24 KingbaseES V9(部分构建)MySQL兼容模式timestampdiff单位须为字符串字面量,
-			// MySQL要求裸关键字,按真实库类型区分
-			if (mysqlCompat && isKingbaseMysql(dbType)) {
-				realArgs[0] = "'" + realArgs[0] + "'";
-			}
 			return wrapArgs("timestampdiff", realArgs);
 		}
 		// 原生两参形态直接透传(与 mysql 两参语义一致 d1-d2);三参走各分支转换,避免无谓改写引入语法差异

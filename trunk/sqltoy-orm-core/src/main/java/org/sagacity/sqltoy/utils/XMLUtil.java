@@ -279,7 +279,7 @@ public class XMLUtil {
 		}
 		// 第六
 		if ("java.sql.timestamp".equals(lowCaseTypeName) || "timestamp".equals(lowCaseTypeName)) {
-			return new Timestamp(DateUtil.parseString(value).getTime());
+			return DateUtil.getTimestamp(value);
 		}
 		if ("java.lang.double".equals(lowCaseTypeName)) {
 			return Double.valueOf(value);
@@ -334,13 +334,15 @@ public class XMLUtil {
 			return Float.valueOf(value).floatValue();
 		}
 		if ("java.sql.date".equals(lowCaseTypeName)) {
-			return new java.sql.Date(DateUtil.parseString(value).getTime());
+			return DateUtil.getSqlDate(value);
 		}
 		if ("char".equals(lowCaseTypeName)) {
 			return value.charAt(0);
 		}
 		if ("java.sql.time".equals(lowCaseTypeName) || "time".equals(lowCaseTypeName)) {
-			return DateUtil.parseString(value);
+			// update 2026-12-25 与java.sql.Date/Timestamp分支对齐:返回java.sql.Time墙钟容器
+			// (原返回util.Date,声明java.sql.Time的pivot默认值下游强转ClassCastException)
+			return DateUtil.asTime(DateUtil.asLocalTime(DateUtil.parseString(value)));
 		}
 		if ("java.time.offsetdatetime".equals(lowCaseTypeName) || "offsetdatetime".equals(lowCaseTypeName)) {
 			return DateUtil.parseZonedDateTime(value).toOffsetDateTime();

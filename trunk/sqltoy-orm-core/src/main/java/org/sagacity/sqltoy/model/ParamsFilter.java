@@ -352,6 +352,13 @@ public class ParamsFilter implements Serializable {
 		if (StringUtil.isBlank(targetParam)) {
 			throw new IllegalArgumentException("dateDiff filter requires a target param name!");
 		}
+		// update 2026-12-25 目标不得为源之一:否则差值覆盖源值,污染后续filter与装配
+		for (String src : this.params) {
+			if (targetParam.equalsIgnoreCase(src)) {
+				throw new IllegalArgumentException(
+						"dateDiff target param [" + targetParam + "] must not be one of its source params!");
+			}
+		}
 		this.type = "date_diff";
 		this.asName = targetParam;
 		this.timeUnit = (unit == null) ? TimeUnit.DAYS : unit;

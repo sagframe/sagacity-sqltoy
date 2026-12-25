@@ -142,21 +142,6 @@ public class DBProfile {
 	}
 
 	/**
-	 * 是否为Kingbase系列数据库:按连接探测的真实库类型/真实方言/产品名判定,
-	 * 独立于配置dialect(dbType)——KingbaseES的MySQL兼容模式按mysql方言配置时
-	 * dialect/dbType被覆盖为mysql,但真实库仍是kingbase,供函数转换做兼容区分。
-	 */
-	public boolean isKingbase() {
-		if (realDBType == DBType.KINGBASE) {
-			return true;
-		}
-		if (realDialect != null && "kingbase".equalsIgnoreCase(realDialect)) {
-			return true;
-		}
-		return productName != null && productName.toLowerCase(Locale.ROOT).contains("kingbase");
-	}
-
-	/**
 	 * mysql协议族(语法谱系):反引号引用、string_to_vector、date_format、ifnull等分派组。
 	 * 与ReservedWordsUtil/FunctionUtils等处的mysql组一致(不含tdengine——时序库仅引号策略同组)。
 	 */

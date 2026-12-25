@@ -8,17 +8,31 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
 
+import org.sagacity.sqltoy.model.DBProfile;
 import org.sagacity.sqltoy.model.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.sagacity.sqltoy.config.SqlXMLConfigParse;
 import org.sagacity.sqltoy.config.model.ParamFilterModel;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.model.ParamsFilter;
@@ -250,6 +264,59 @@ public class ParamFilterUtilsRegressionTest {
 	}
 
 	@Test
+	public void xmlDateDiffIncrementUnitRejectsUnsupportedValue() throws Exception {
+		String xml = "<sql id=\"dateDiffBadUnit\"><filters>"
+				+ "<date-diff params=\"beginDate,endDate\" param=\"diff\" increment-unit=\"week\"/></filters>"
+				+ "<value>select * from t where diff=:diff</value></sql>";
+		IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+				() -> SqlXMLConfigParse.parseSagment(xml, "utf-8", "mysql"));
+		assertTrue(ex.getMessage().contains("increment-unit"), ex.getMessage());
+		assertTrue(ex.getMessage().contains("days/hours/minutes/seconds/milliseconds/months/years"),
+				ex.getMessage());
+	}
+
+	@Test
+	public void xmlDateDiffIncrementUnitAcceptsSingularPluralAndDefaultsDays() throws Exception {
+		String xml = "<sql id=\"dateDiffMonths\"><filters>"
+				+ "<date-diff params=\"beginDate,endDate\" param=\"diff\" increment-unit=\"month\"/></filters>"
+				+ "<value>select * from t where diff=:diff</value></sql>";
+		ParamFilterModel months = findDateDiffFilter(
+				SqlXMLConfigParse.parseSagment(xml, "utf-8", "mysql").getFilters());
+		assertEquals(TimeUnit.MONTHS, months.getTimeUnit());
+
+		xml = "<sql id=\"dateDiffDefaultUnit\"><filters>"
+				+ "<date-diff params=\"beginDate,endDate\" param=\"diff\"/></filters>"
+				+ "<value>select * from t where diff=:diff</value></sql>";
+		assertEquals(TimeUnit.DAYS, findDateDiffFilter(
+				SqlXMLConfigParse.parseSagment(xml, "utf-8", "mysql").getFilters()).getTimeUnit());
+	}
+
+	@Test
+	public void xmlToDateKeepsTolerantUnknownIncrementUnit() throws Exception {
+		String xml = "<sql id=\"toDateUnknownUnit\"><filters>"
+				+ "<to-date params=\"d\" increment-unit=\"bogus\"/></filters>"
+				+ "<value>select * from t where d=:d</value></sql>";
+		List<ParamFilterModel> filters = SqlXMLConfigParse.parseSagment(xml, "utf-8", "mysql").getFilters();
+		ParamFilterModel toDate = null;
+		for (ParamFilterModel filter : filters) {
+			if ("to-date".equals(filter.getFilterType())) {
+				toDate = filter;
+			}
+		}
+		assertNotNull(toDate);
+		assertEquals(TimeUnit.DAYS, toDate.getTimeUnit());
+	}
+
+	private static ParamFilterModel findDateDiffFilter(List<ParamFilterModel> filters) {
+		for (ParamFilterModel filter : filters) {
+			if ("date_diff".equals(filter.getFilterType())) {
+				return filter;
+			}
+		}
+		throw new AssertionError("date_diff filter not found in " + filters);
+	}
+
+	@Test
 	public void javaApiDateDiffFluentCombinesAndComputes() {
 		// Java侧简洁策略:ParamsFilter.dateDiff fluent → combineFilters 映射 asName→param → filterValue 算差
 		ParamsFilter pf = new ParamsFilter("beginDate", "endDate").dateDiff("days", TimeUnit.MONTHS);
@@ -314,6 +381,174 @@ public class ParamFilterUtilsRegressionTest {
 				System.setProperty("sqltoy.default_zone", oldZoneProp);
 			}
 		}
+	}
+
+	@Test
+	public void javaSqlDateHelpersAndFormat2ChinaFollowConfiguredZone() throws Exception {
+		// 回归:配置sqltoy.default_zone≠JVM时区时,java.sql.*辅助转换/format2China/to-date(timestamp/time)
+		// 与asLocalDate/asLocalDateTime/asLocalTime统一按getZoneId,不再出现JVM时区导致的偏一天/二次换算偏移
+		TimeZone oldTz = TimeZone.getDefault();
+		String oldZoneProp = System.getProperty("sqltoy.default_zone");
+		try {
+			// 方向一:JVM=UTC,框架时区=Asia/Shanghai
+			runJavaSqlDateZoneProbe("UTC", "Asia/Shanghai");
+			// 方向二:JVM=Asia/Shanghai,框架时区=UTC(验证asSqlDate/getSqlDate(LocalDate)不偏一天)
+			runJavaSqlDateZoneProbe("Asia/Shanghai", "UTC");
+		} finally {
+			TimeZone.setDefault(oldTz);
+			if (oldZoneProp == null) {
+				System.clearProperty("sqltoy.default_zone");
+			} else {
+				System.setProperty("sqltoy.default_zone", oldZoneProp);
+			}
+		}
+	}
+
+	@Test
+	public void jdbcWallClockBindingUnderCrossZone() throws Exception {
+		// JDBC墙钟口径端到端:JVM=UTC且框架时区=Asia/Shanghai时,各种入参经SqlUtil绑定到H2的DATE/TIMESTAMP
+		// 均写入手写墙钟2024-01-01 00:30,读回按墙钟还原(不因JVM/框架时区差异偏移)
+		TimeZone oldTz = TimeZone.getDefault();
+		String oldZoneProp = System.getProperty("sqltoy.default_zone");
+		final Throwable[] error = new Throwable[1];
+		try {
+			TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+			System.setProperty("sqltoy.default_zone", "Asia/Shanghai");
+			Thread worker = new Thread(() -> {
+				try (Connection conn = DriverManager.getConnection("jdbc:h2:mem:wallclock_probe;DB_CLOSE_DELAY=-1",
+						"sa", ""); Statement st = conn.createStatement()) {
+					st.execute("drop table if exists wall_probe");
+					// H2的java.sql.Date/Timestamp换算跟随会话时区(默认取进程首次加载时JVM时区),
+					// 显式把会话时区对齐本worker的JVM默认时区,模拟JVM默认=UTC的真实运行环境
+					st.execute("SET TIME ZONE 'UTC'");
+					st.execute("create table wall_probe(id int primary key, ts timestamp, d date)");
+					DBProfile profile = DataSourceUtils.getDBProfile(conn);
+					// 1.LocalDateTime/LocalDate 2.字符串(按框架时区解析) 3.java.util.Date(框架时区instant)
+					// 4.to-date filter产出的Timestamp
+					ParamFilterModel filter = toDateFilter("ts", "yyyy-MM-dd HH:mm:ss", null);
+					filter.setType("timestamp");
+					Timestamp filterTs = (Timestamp) ParamFilterProcessor.filterValue(null, new String[] { "ts" },
+							new Object[] { "2024-01-01 00:30:00" }, Collections.singletonList(filter))[0];
+					Object[][] cases = {
+							{ LocalDateTime.of(2024, 1, 1, 0, 30), LocalDate.of(2024, 1, 1) },
+							{ "2024-01-01 00:30:00", "2024-01-01" },
+							{ DateUtil.parse("2024-01-01 00:30:00", "yyyy-MM-dd HH:mm:ss"),
+									DateUtil.parse("2024-01-01", "yyyy-MM-dd") },
+							{ filterTs, DateUtil.getSqlDate("2024-01-01") } };
+					int id = 0;
+					try (PreparedStatement pst = conn.prepareStatement("insert into wall_probe values(?,?,?)")) {
+						for (Object[] cs : cases) {
+							id++;
+							SqlUtil.setParamsValue(null, conn, profile, pst,
+									new Object[] { id, cs[0], cs[1] },
+									new Integer[] { Types.INTEGER, Types.TIMESTAMP, Types.DATE }, 0);
+							pst.executeUpdate();
+						}
+					}
+					// 用数据库侧CAST成文本断言实际落入的墙钟(H2驱动getDate/getTimestamp按进程启动时默认时区换算,
+					// 本测试运行期改了JVM默认时区,读回对象毫秒会受H2缓存时区影响,不代表写入值)
+					int rowCnt = 0;
+					try (PreparedStatement pst = conn.prepareStatement(
+							"select id, CAST(d AS VARCHAR), CAST(ts AS VARCHAR) from wall_probe order by id");
+							ResultSet rs = pst.executeQuery()) {
+						while (rs.next()) {
+							rowCnt++;
+							assertEquals("2024-01-01", rs.getString(2), "row" + rs.getInt(1) + " date wall");
+							assertTrue(rs.getString(3).startsWith("2024-01-01 00:30"),
+									"row" + rs.getInt(1) + " ts wall=" + rs.getString(3));
+						}
+					}
+					assertEquals(cases.length, rowCnt);
+				} catch (Throwable e) {
+					error[0] = e;
+				}
+			});
+			worker.start();
+			worker.join();
+			if (error[0] != null) {
+				throw new RuntimeException(error[0]);
+			}
+		} finally {
+			TimeZone.setDefault(oldTz);
+			if (oldZoneProp == null) {
+				System.clearProperty("sqltoy.default_zone");
+			} else {
+				System.setProperty("sqltoy.default_zone", oldZoneProp);
+			}
+		}
+	}
+
+	private static void runJavaSqlDateZoneProbe(String jvmZone, String sqltoyZone) throws Exception {
+		TimeZone.setDefault(TimeZone.getTimeZone(jvmZone));
+		System.setProperty("sqltoy.default_zone", sqltoyZone);
+		final Object[][] out = new Object[19][1];
+		Thread worker = new Thread(() -> {
+			LocalDate d = LocalDate.of(2024, 1, 1);
+			LocalDateTime ldt = LocalDateTime.of(2024, 1, 1, 0, 30);
+			out[0][0] = DateUtil.format2China("2024-01-01");
+			out[1][0] = DateUtil.format2China("2024-01-01 00:30:00");
+			out[2][0] = DateUtil.asLocalDate(DateUtil.getSqlDate(d));
+			out[3][0] = DateUtil.asLocalDate(DateUtil.getSqlDate(ldt));
+			out[4][0] = DateUtil.asLocalDateTime(DateUtil.getTimestamp(ldt));
+			// JDBC墙钟口径:OffsetDateTime取自身墙钟字段(LocalDateTime),经JVM默认时区编码为Timestamp
+			out[5][0] = DateUtil.asLocalDateTime(DateUtil
+					.getTimestamp(OffsetDateTime.of(2024, 1, 1, 0, 30, 0, 0, ZoneOffset.ofHours(8))));
+			out[6][0] = DateUtil.asLocalDate(DateUtil.asSqlDate(d));
+			out[7][0] = DateUtil.asLocalTime(DateUtil.asTime(LocalTime.of(0, 30)));
+			// to-date type=timestamp/time: 按框架时区取墙钟Local*,再valueOf(JVM默认时区)编码
+			ParamFilterModel tsFilter = toDateFilter("ts", "yyyy-MM-dd HH:mm:ss", null);
+			tsFilter.setType("timestamp");
+			Object ts = ParamFilterProcessor.filterValue(null, new String[] { "ts" },
+					new Object[] { "2024-01-01 00:30:00" }, Collections.singletonList(tsFilter))[0];
+			out[8][0] = DateUtil.asLocalDateTime((Date) ts);
+			out[9][0] = (ts instanceof java.sql.Timestamp);
+			ParamFilterModel timeFilter = toDateFilter("tm", "HH:mm:ss", null);
+			timeFilter.setType("time");
+			Object tm = ParamFilterProcessor.filterValue(null, new String[] { "tm" }, new Object[] { "00:30:00" },
+					Collections.singletonList(timeFilter))[0];
+			out[10][0] = DateUtil.asLocalTime((Date) tm);
+			out[11][0] = (tm instanceof java.sql.Time);
+			// SqlUtilsExt.getDefaultValue 当前时间默认分支: LocalTime/OffsetTime/OffsetDateTime 按框架时区
+			out[12][0] = SqlUtilsExt.getDefaultValue(null, "", java.sql.Types.TIME, false);
+			out[13][0] = ((java.time.OffsetTime) SqlUtilsExt.getDefaultValue(null, "",
+					java.sql.Types.TIME_WITH_TIMEZONE, false)).getOffset();
+			out[14][0] = ((OffsetDateTime) SqlUtilsExt.getDefaultValue(null, "",
+					java.sql.Types.TIMESTAMP_WITH_TIMEZONE, false)).getOffset();
+			// 字符串入参的java.sql墙钟容器:toString按JVM默认时区渲染应等于配置时区的墙钟(探针两项)
+			out[15][0] = DateUtil.getSqlDate("2024-01-01").toString();
+			out[16][0] = DateUtil.getTimestamp("2024-01-01").toString();
+			out[17][0] = ts.toString();
+			out[18][0] = tm.toString();
+		});
+		worker.start();
+		worker.join();
+		assertEquals("2024年1月1日", out[0][0], "format2China date, zone=" + sqltoyZone);
+		assertEquals("2024年1月1日0时30分0秒", out[1][0], "format2China datetime, zone=" + sqltoyZone);
+		assertEquals(LocalDate.of(2024, 1, 1), out[2][0], "getSqlDate(LocalDate), zone=" + sqltoyZone);
+		assertEquals(LocalDate.of(2024, 1, 1), out[3][0], "getSqlDate(LocalDateTime), zone=" + sqltoyZone);
+		assertEquals(LocalDateTime.of(2024, 1, 1, 0, 30), out[4][0], "getTimestamp(LocalDateTime), zone=" + sqltoyZone);
+		assertEquals(LocalDateTime.of(2024, 1, 1, 0, 30), out[5][0],
+				"getTimestamp(OffsetDateTime) wall clock, zone=" + sqltoyZone);
+		assertEquals(LocalDate.of(2024, 1, 1), out[6][0], "asSqlDate, zone=" + sqltoyZone);
+		assertEquals(LocalTime.of(0, 30), out[7][0], "asTime, zone=" + sqltoyZone);
+		assertEquals(LocalDateTime.of(2024, 1, 1, 0, 30), out[8][0], "to-date timestamp, zone=" + sqltoyZone);
+		assertEquals(Boolean.TRUE, out[9][0], "to-date timestamp type, zone=" + sqltoyZone);
+		assertEquals(LocalTime.of(0, 30), out[10][0], "to-date time, zone=" + sqltoyZone);
+		assertEquals(Boolean.TRUE, out[11][0], "to-date time type, zone=" + sqltoyZone);
+		assertEquals("2024-01-01", out[15][0], "getSqlDate(String) wall clock toString, zone=" + sqltoyZone);
+		assertEquals("2024-01-01 00:00:00.0", out[16][0],
+				"getTimestamp(String) wall clock toString, zone=" + sqltoyZone);
+		assertEquals("2024-01-01 00:30:00.0", out[17][0], "to-date timestamp toString, zone=" + sqltoyZone);
+		assertEquals("00:30:00", out[18][0], "to-date time toString, zone=" + sqltoyZone);
+		// SqlUtilsExt 默认当前时间分支按框架时区(与JVM时区无关)
+		LocalTime actualDefaultTime = (LocalTime) out[12][0];
+		LocalTime expectedDefaultTime = LocalTime.now(ZoneId.of(sqltoyZone));
+		long diffSec = Math.abs(actualDefaultTime.toSecondOfDay() - expectedDefaultTime.toSecondOfDay());
+		diffSec = Math.min(diffSec, 86400 - diffSec);
+		assertTrue(diffSec <= 5, "getDefaultValue TIME uses framework zone, zone=" + sqltoyZone);
+		ZoneOffset expectedOffset = ZoneId.of(sqltoyZone).getRules().getOffset(Instant.now());
+		assertEquals(expectedOffset, out[13][0], "getDefaultValue TIME_WITH_TIMEZONE offset, zone=" + sqltoyZone);
+		assertEquals(expectedOffset, out[14][0], "getDefaultValue TIMESTAMP_WITH_TIMEZONE offset, zone=" + sqltoyZone);
 	}
 
 	@Test
@@ -480,5 +715,34 @@ public class ParamFilterUtilsRegressionTest {
 		List<Object> processed = (List<Object>) result[0];
 		assertEquals("100,%", processed.get(0));
 		assertEquals("200,%", processed.get(1));
+	}
+
+	/**
+	 * update 2026-12-25 date_diff目标不得为源之一:运行期兜底(直构model)与fluent入口均响亮报错,
+	 * 大小写无关;正常目标不受影响
+	 */
+	@Test
+	public void dateDiffTargetMustNotBeSourceParam() {
+		ParamFilterModel f = new ParamFilterModel();
+		f.setFilterType("date_diff");
+		f.setParams(new String[] { "beginDate", "endDate" });
+		f.setParam("beginDate");
+		assertThrows(IllegalArgumentException.class, () -> ParamFilterProcessor.filterValue(null,
+				new String[] { "beginDate", "endDate" }, new Object[] { "2026-01-01", "2026-01-10" },
+				Collections.singletonList(f)));
+		f.setParam("BEGINDATE");
+		assertThrows(IllegalArgumentException.class, () -> ParamFilterProcessor.filterValue(null,
+				new String[] { "beginDate", "endDate" }, new Object[] { "2026-01-01", "2026-01-10" },
+				Collections.singletonList(f)));
+		assertThrows(IllegalArgumentException.class,
+				() -> new ParamsFilter("beginDate", "endDate").dateDiff("endDate"));
+		// 正常目标不受影响
+		ParamFilterModel ok = new ParamFilterModel();
+		ok.setFilterType("date_diff");
+		ok.setParams(new String[] { "beginDate", "endDate" });
+		ok.setParam("days");
+		Object[] result = ParamFilterProcessor.filterValue(null, new String[] { "beginDate", "endDate", "days" },
+				new Object[] { "2026-01-01", "2026-01-10", null }, Collections.singletonList(ok));
+		assertEquals(9L, result[2]);
 	}
 }
