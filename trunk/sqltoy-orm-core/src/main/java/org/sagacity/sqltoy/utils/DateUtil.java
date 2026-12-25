@@ -29,10 +29,12 @@ import java.util.GregorianCalendar;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.SqlToyConstants;
+import org.sagacity.sqltoy.model.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -666,7 +668,7 @@ public class DateUtil {
 			// update 2026-9-9 复用FORMATTER_CACHE(避免每次ofPattern现场解析格式串,解析路径高频)
 			if (isTime) {
 				LocalTime timeResult = LocalTime.parse(dateStr, getFormatter(realDF, SqlToyConstants.getLocale()));
-				return LocalDateTime.of(LocalDate.now(), timeResult);
+				return LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), timeResult);
 			} else if (isDate) {
 				// update 2026-9-14 复用线程内SDF缓存;new SimpleDateFormat(realDF)原用JVM默认
 				// locale,与兄弟分支(:643/:649)的SqlToyConstants.getLocale()对齐
@@ -715,7 +717,7 @@ public class DateUtil {
 		} else if (dt instanceof java.lang.Number) {
 			return parseLocalDateTime(dt.toString().trim());
 		} else if (dt instanceof java.time.LocalTime) {
-			result = LocalDateTime.of(LocalDate.now(), (LocalTime) dt);
+			result = LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), (LocalTime) dt);
 		}
 		return result;
 	}
@@ -741,6 +743,14 @@ public class DateUtil {
 			} else {
 				result = parseString(dtStr, format, locale);
 			}
+		} // update 2026-12-24 JDBC墙钟口径:java.sql.*按JVM默认时区渲染墙钟字段,换算为框架时区(java.util.Date)instant,
+		// 否则直接取其毫秒再按框架时区解释会在default_zone≠JVM时区时错位;未配置default_zone时与原毫秒等价
+		else if (dt instanceof java.sql.Timestamp) {
+			result = asDate(((java.sql.Timestamp) dt).toLocalDateTime());
+		} else if (dt instanceof java.sql.Time) {
+			result = asDate(LocalDate.of(1970, 1, 1).atTime(((java.sql.Time) dt).toLocalTime()));
+		} else if (dt instanceof java.sql.Date) {
+			result = asDate(((java.sql.Date) dt).toLocalDate());
 		} // 为什么要new 一个，目的是避免前面日期对象变化导致后续转化后的也变化，所以这里是新建
 		else if (dt instanceof java.util.Date) {
 			result = new java.util.Date(((java.util.Date) dt).getTime());
@@ -817,7 +827,41 @@ public class DateUtil {
 			df = new SimpleDateFormat(format, locale);
 			SDF_CACHE.get().put(key, df);
 		}
+		// update 2026-12-24 时区统一跟随框架配置(sqltoy.default_zone,未配置回退JVM默认):SDF构造时
+		// 会捕获默认时区,缓存复用后须每次按当前getZoneId设置,避免与asLocalDate/asDate等转换口径不一致
+		df.setTimeZone(TimeZone.getTimeZone(SqlToyConstants.getZoneId()));
 		return df;
+	}
+
+	// update 2026-12-25 瞬时↔墙钟字段互转统一走遗留日历(GregorianCalendar)模型:JDBC驱动、java.sql取值
+	// (valueOf/toLocal*)与SimpleDateFormat均按该模型解释时区首个转换点之前的偏移(如Asia/Shanghai在1901-01-01前
+	// 按+08:00),java.time则按地方平时LMT(+08:05:43);两套规则混用会使1901年前的墙钟偏移5分43秒(2026-12-25真库实证)。
+	// 时区首个转换点之后:非DST重叠时刻两套规则一致;DST重叠时刻遗留日历取后一偏移(与java.sql.valueOf/SDF一致,
+	// java.time atZone取前一偏移,差一个DST量,如America/New_York回拨1小时)。按线程缓存(同SDF_CACHE思路),每次按当前getZoneId设置时区
+	private static final ThreadLocal<GregorianCalendar> WALL_CALENDAR_CACHE = new ThreadLocal<GregorianCalendar>() {
+		@Override
+		protected GregorianCalendar initialValue() {
+			return new GregorianCalendar();
+		}
+	};
+
+	/**
+	 * 取线程内缓存的遗留日历(时区=框架时区SqlToyConstants.getZoneId,字段已清空),供墙钟字段→瞬时换算
+	 */
+	private static GregorianCalendar getWallCalendar() {
+		GregorianCalendar calendar = WALL_CALENDAR_CACHE.get();
+		calendar.setTimeZone(TimeZone.getTimeZone(SqlToyConstants.getZoneId()));
+		calendar.clear();
+		return calendar;
+	}
+
+	/**
+	 * 瞬时→墙钟字段:按框架时区的遗留日历解释(与java.sql取值、SimpleDateFormat同一模型)
+	 */
+	private static GregorianCalendar toWallCalendar(Date date) {
+		GregorianCalendar calendar = getWallCalendar();
+		calendar.setTime(date);
+		return calendar;
 	}
 
 	public static String formatDate(Object dt, String format, Locale locale) {
@@ -901,27 +945,32 @@ public class DateUtil {
 	 * @return 对应的java.sql.Date对象(仅保留年月日)
 	 */
 	public static java.sql.Date getSqlDate(Object date) {
+		// update 2026-12-24 JDBC墙钟口径:java.sql.*按JVM默认时区渲染墙钟容器;解析/换算在框架时区(getZoneId),
+		// 再经asSqlDate(valueOf,JVM默认时区)编码,未配置default_zone时与原结果等价
 		if (date == null) {
-			return new java.sql.Date(System.currentTimeMillis());
+			return asSqlDate(getDate());
 		}
 		if (date instanceof LocalDate) {
-			return java.sql.Date.valueOf((LocalDate) date);
+			return asSqlDate((LocalDate) date);
 		}
 		if (date instanceof LocalDateTime) {
-			return java.sql.Date.valueOf(((LocalDateTime) date).toLocalDate());
+			return asSqlDate(((LocalDateTime) date).toLocalDate());
 		}
 		if (date instanceof OffsetDateTime) {
-			return java.sql.Date.valueOf(((OffsetDateTime) date).toLocalDate());
+			return asSqlDate(((OffsetDateTime) date).toLocalDate());
 		}
 		if (date instanceof ZonedDateTime) {
-			return java.sql.Date.valueOf(((ZonedDateTime) date).toLocalDate());
+			return asSqlDate(((ZonedDateTime) date).toLocalDate());
 		}
-		return new java.sql.Date(convertDateObject(date).getTime());
+		Date parsed = convertDateObject(date);
+		return parsed == null ? null : asSqlDate(asLocalDate(parsed));
 	}
 
 	public static java.sql.Timestamp getTimestamp(Object date) {
+		// update 2026-12-24 JDBC墙钟口径:java.sql.Timestamp按JVM默认时区渲染墙钟容器;解析/换算在框架时区,
+		// 再经Timestamp.valueOf(JVM默认时区)编码,未配置default_zone时与原结果等价
 		if (date == null) {
-			return new Timestamp(System.currentTimeMillis());
+			return Timestamp.valueOf(getDateTime());
 		}
 		if (date instanceof LocalDateTime) {
 			return Timestamp.valueOf((LocalDateTime) date);
@@ -932,7 +981,8 @@ public class DateUtil {
 		if (date instanceof ZonedDateTime) {
 			return Timestamp.valueOf(((ZonedDateTime) date).toLocalDateTime());
 		}
-		return new Timestamp(convertDateObject(date).getTime());
+		Date parsed = convertDateObject(date);
+		return parsed == null ? null : Timestamp.valueOf(asLocalDateTime(parsed));
 	}
 
 	/**
@@ -945,7 +995,7 @@ public class DateUtil {
 	}
 
 	public static LocalDate getDate() {
-		return LocalDate.now();
+		return LocalDate.now(SqlToyConstants.getZoneId());
 	}
 
 	public static LocalDate getDate(Object date) {
@@ -965,7 +1015,7 @@ public class DateUtil {
 	}
 
 	public static LocalDateTime getDateTime() {
-		return LocalDateTime.now();
+		return LocalDateTime.now(SqlToyConstants.getZoneId());
 	}
 
 	public static LocalDateTime getDateTime(Object date) {
@@ -983,7 +1033,7 @@ public class DateUtil {
 	}
 
 	public static LocalTime getTime() {
-		return LocalTime.now();
+		return LocalTime.now(SqlToyConstants.getZoneId());
 	}
 
 	// Add millisecond
@@ -1034,7 +1084,7 @@ public class DateUtil {
 
 	public static int getYear(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getYear();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getYear();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1046,7 +1096,7 @@ public class DateUtil {
 
 	public static int getMonth(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getMonthValue();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getMonthValue();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1074,7 +1124,7 @@ public class DateUtil {
 	 */
 	public static int getDayOfMonth(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getDayOfMonth();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getDayOfMonth();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1092,7 +1142,7 @@ public class DateUtil {
 	 */
 	public static int getDayOfWeek(Object dateValue) {
 		if (dateValue == null) {
-			return LocalDate.now().getDayOfWeek().getValue();
+			return LocalDate.now(SqlToyConstants.getZoneId()).getDayOfWeek().getValue();
 		}
 		LocalDateTime dateTime = convertLocalDateTime(dateValue);
 		if (dateTime == null) {
@@ -1110,11 +1160,11 @@ public class DateUtil {
 	 */
 	public static int getWeekOfYear(Object dateValue) {
 		// 默认使用当前日期
-		LocalDate targetDate = LocalDate.now();
+		LocalDate targetDate = LocalDate.now(SqlToyConstants.getZoneId());
 		if (dateValue != null) {
 			Date date = convertDateObject(dateValue);
 			if (date != null) {
-				targetDate = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+				targetDate = asLocalDate(date);
 			}
 		}
 		// 中国习惯(ISO-8601)：周一为一周第一天，第一周至少有1天；显式指定规则，避免不同JDK的Locale数据差异
@@ -1249,7 +1299,8 @@ public class DateUtil {
 		if (null == date) {
 			return null;
 		}
-		GregorianCalendar pointDate = new GregorianCalendar();
+		// update 2026-12-24 按框架时区(getZoneId)取年月日时分秒,与convertDateObject解析时区一致
+		GregorianCalendar pointDate = new GregorianCalendar(TimeZone.getTimeZone(SqlToyConstants.getZoneId()));
 		pointDate.setTime(date);
 		StringBuilder result = new StringBuilder();
 		// Date不携带输入精度(未指定部分被解析器填默认值,如"2024"与"2024-01-05 00:00:00"的Date相同)，
@@ -1405,17 +1456,99 @@ public class DateUtil {
 		return result;
 	}
 
+	/**
+	 * 获取季度的第一天
+	 *
+	 * @param objectDate 日期对象或日期字符串
+	 * @return 当季第一天(0时0分0秒)，objectDate为null时返回null
+	 */
+	public static Date firstDayOfQuarter(Object objectDate) {
+		Date date = convertDateObject(objectDate);
+		if (null == date) {
+			return null;
+		}
+		int year = getYear(date);
+		// 季度首月(1/4/7/10):getMonth为1~12
+		int quarterFirstMonth = ((getMonth(date) - 1) / 3) * 3 + 1;
+		String tmp = year + "-" + (quarterFirstMonth < 10 ? "0" + quarterFirstMonth : String.valueOf(quarterFirstMonth));
+		return parse(tmp, FORMAT.YEAR_MONTH);
+	}
+
+	/**
+	 * 获取季度的最后一天
+	 *
+	 * @param objectDate 日期对象或日期字符串
+	 * @return 当季最后一天(0时0分0秒)，objectDate为null时返回null
+	 */
+	public static Date lastDayOfQuarter(Object objectDate) {
+		Date date = convertDateObject(objectDate);
+		if (null == date) {
+			return null;
+		}
+		// 季度首日加3个月到下一季度首日,再减1天即当季末日(同lastDayOfMonth口径)
+		Date result = firstDayOfQuarter(date);
+		result = addMonth(result, 3);
+		result = addDay(result, -1);
+		return result;
+	}
+
+	/**
+	 * 两日期差值(带符号):end - start,与 sqltoy 三参datediff/timestampdiff(d2-d1)同向同口径。
+	 * MONTHS/YEARS 按日历分量差((年2-年1)*12+月2-月1 / 年2-年1,与DateDiff一致,非完整单位);
+	 * DAYS 按自然天(日期部分);HOURS/MINUTES/SECONDS/MILLISECONDS 按完整时刻;start/end 任一null返回0。
+	 * 时区统一用框架配置时区(SqlToyConstants.getZoneId(),未配置sqltoy.default_zone时回退JVM默认),
+	 * 与 convertDateObject 解析、asLocalDate/asLocalDateTime 输出及DateUtil各转换口径一致。
+	 *
+	 * @param startDate 起(减数)
+	 * @param endDate   止(被减数)
+	 * @param unit      差值单位,null默认DAYS
+	 * @return end-start 的整数差(可为负)
+	 */
+	public static long between(Object startDate, Object endDate, TimeUnit unit) {
+		Date start = convertDateObject(startDate);
+		Date end = convertDateObject(endDate);
+		if (start == null || end == null) {
+			return 0L;
+		}
+		// update 2026-12-25 瞬时→墙钟经遗留日历(见getWallCalendar),1901年前的差值口径与JDBC取值一致
+		LocalDateTime s = asLocalDateTime(start);
+		LocalDateTime e = asLocalDateTime(end);
+		TimeUnit u = (unit == null) ? TimeUnit.DAYS : unit;
+		switch (u) {
+		case MONTHS:
+			// 日历分量差,与DateDiff的YEAR/MONTH口径一致(2026-01-15→2026-02-10=1,非完整月0)
+			return (e.getYear() - s.getYear()) * 12L + (e.getMonthValue() - s.getMonthValue());
+		case YEARS:
+			return e.getYear() - s.getYear();
+		case HOURS:
+			return ChronoUnit.HOURS.between(s, e);
+		case MINUTES:
+			return ChronoUnit.MINUTES.between(s, e);
+		case SECONDS:
+			return ChronoUnit.SECONDS.between(s, e);
+		case MILLISECONDS:
+			return ChronoUnit.MILLIS.between(s, e);
+		case DAYS:
+		default:
+			return ChronoUnit.DAYS.between(s.toLocalDate(), e.toLocalDate());
+		}
+	}
+
 	public static Date asDate(LocalDate localDate) {
 		if (localDate == null) {
 			return null;
 		}
-		return Date.from(localDate.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant());
+		// update 2026-12-25 墙钟→瞬时经遗留日历(见getWallCalendar),不再用java.time的atZone
+		GregorianCalendar calendar = getWallCalendar();
+		calendar.set(localDate.getYear(), localDate.getMonthValue() - 1, localDate.getDayOfMonth(), 0, 0, 0);
+		return new Date(calendar.getTimeInMillis());
 	}
 
 	public static java.sql.Date asSqlDate(LocalDate localDate) {
 		if (localDate == null) {
 			return null;
 		}
+		// update 2026-12-24 JDBC墙钟口径:java.sql.Date按JVM默认时区编码墙钟字段(驱动按同一时区渲染),未配置时零变化
 		return java.sql.Date.valueOf(localDate);
 	}
 
@@ -1423,14 +1556,15 @@ public class DateUtil {
 		if (localTime == null) {
 			return null;
 		}
-		LocalDateTime localDateTime = LocalDateTime.of(LocalDate.now(), localTime);
-		return Date.from(localDateTime.atZone(ZoneId.systemDefault()).toInstant());
+		LocalDateTime localDateTime = LocalDateTime.of(LocalDate.now(SqlToyConstants.getZoneId()), localTime);
+		return asDate(localDateTime);
 	}
 
 	public static Time asTime(LocalTime localTime) {
 		if (localTime == null) {
 			return null;
 		}
+		// update 2026-12-24 JDBC墙钟口径:java.sql.Time按JVM默认时区编码墙钟字段,未配置时零变化
 		return java.sql.Time.valueOf(localTime);
 	}
 
@@ -1438,28 +1572,91 @@ public class DateUtil {
 		if (localDateTime == null) {
 			return null;
 		}
-		return Date.from(localDateTime.atZone(ZoneId.systemDefault()).toInstant());
+		// update 2026-12-25 墙钟→瞬时经遗留日历(见getWallCalendar),不再用java.time的atZone;
+		// 纳秒截断为毫秒(与原Date.from(instant)一致)
+		GregorianCalendar calendar = getWallCalendar();
+		calendar.set(localDateTime.getYear(), localDateTime.getMonthValue() - 1, localDateTime.getDayOfMonth(),
+				localDateTime.getHour(), localDateTime.getMinute(), localDateTime.getSecond());
+		return new Date(calendar.getTimeInMillis() + localDateTime.getNano() / 1000000);
+	}
+
+	/**
+	 * update 2026-12-25 墙钟→瞬时(保留纳秒精度):遗留日历取秒级瞬时后挂回原纳秒,
+	 * 供ZonedDateTime/OffsetDateTime等java.time目标映射使用,避免经asDate(java.util.Date)
+	 * 的毫秒截断丢失亚毫秒精度。现代日期与java.time atZone逐纳秒一致;1901年前/DST重叠
+	 * 时刻按遗留日历口径(见getWallCalendar)。
+	 *
+	 * @param localDateTime 墙钟字段,可null
+	 * @return 对应瞬时(纳秒精度),入参null时返回null
+	 */
+	public static Instant asInstant(LocalDateTime localDateTime) {
+		if (localDateTime == null) {
+			return null;
+		}
+		GregorianCalendar calendar = getWallCalendar();
+		calendar.set(localDateTime.getYear(), localDateTime.getMonthValue() - 1, localDateTime.getDayOfMonth(),
+				localDateTime.getHour(), localDateTime.getMinute(), localDateTime.getSecond());
+		// clear后MILLISECOND=0,getTimeInMillis为1000整数倍(含1970年前负值),整除精确
+		return Instant.ofEpochSecond(calendar.getTimeInMillis() / 1000, localDateTime.getNano());
 	}
 
 	public static LocalDate asLocalDate(Date date) {
 		if (date == null) {
 			return null;
 		}
-		return Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()).toLocalDate();
+		// update 2026-12-24 JDBC墙钟口径:java.sql.*按其JVM默认时区墙钟字段还原,不用getZoneId二次换算毫秒
+		if (date instanceof java.sql.Timestamp) {
+			return ((java.sql.Timestamp) date).toLocalDateTime().toLocalDate();
+		}
+		if (date instanceof java.sql.Time) {
+			return LocalDate.of(1970, 1, 1);
+		}
+		if (date instanceof java.sql.Date) {
+			return ((java.sql.Date) date).toLocalDate();
+		}
+		// update 2026-12-25 瞬时→墙钟经遗留日历(见getWallCalendar),不再用java.time的atZone
+		GregorianCalendar calendar = toWallCalendar(date);
+		return LocalDate.of(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1,
+				calendar.get(Calendar.DAY_OF_MONTH));
 	}
 
 	public static LocalTime asLocalTime(Date date) {
 		if (date == null) {
 			return null;
 		}
-		return Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()).toLocalTime();
+		if (date instanceof java.sql.Timestamp) {
+			return ((java.sql.Timestamp) date).toLocalDateTime().toLocalTime();
+		}
+		if (date instanceof java.sql.Time) {
+			return ((java.sql.Time) date).toLocalTime();
+		}
+		if (date instanceof java.sql.Date) {
+			return LocalTime.MIDNIGHT;
+		}
+		// update 2026-12-25 瞬时→墙钟经遗留日历(见getWallCalendar),不再用java.time的atZone
+		GregorianCalendar calendar = toWallCalendar(date);
+		return LocalTime.of(calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE),
+				calendar.get(Calendar.SECOND), calendar.get(Calendar.MILLISECOND) * 1000000);
 	}
 
 	public static LocalDateTime asLocalDateTime(Date date) {
 		if (date == null) {
 			return null;
 		}
-		return Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()).toLocalDateTime();
+		if (date instanceof java.sql.Timestamp) {
+			return ((java.sql.Timestamp) date).toLocalDateTime();
+		}
+		if (date instanceof java.sql.Time) {
+			return LocalDateTime.of(LocalDate.of(1970, 1, 1), ((java.sql.Time) date).toLocalTime());
+		}
+		if (date instanceof java.sql.Date) {
+			return ((java.sql.Date) date).toLocalDate().atStartOfDay();
+		}
+		// update 2026-12-25 瞬时→墙钟经遗留日历(见getWallCalendar),不再用java.time的atZone
+		GregorianCalendar calendar = toWallCalendar(date);
+		return LocalDateTime.of(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1,
+				calendar.get(Calendar.DAY_OF_MONTH), calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE),
+				calendar.get(Calendar.SECOND), calendar.get(Calendar.MILLISECOND) * 1000000);
 	}
 
 	/**

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
 import java.sql.PreparedStatement;
+import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -179,6 +180,73 @@ public class CrossDbDialectFixTest {
 		SqlUtil.setParamValue(null, null, profile(DBType.DB2), pst, odt, java.sql.Types.TIMESTAMP_WITH_TIMEZONE, 1);
 		assertTrue(arg.get() instanceof java.time.LocalDateTime, "db2应转LocalDateTime: " + arg.get());
 		assertEquals(odt.toLocalDateTime(), arg.get(), "保墙钟时间");
+	}
+
+	/**
+	 * update 2026-12-25 java.sql.Date/Time绑定TIMESTAMP_WITH_TIMEZONE:按框架时区取墙钟后带偏移,
+	 * 不再因重写toInstant抛UnsupportedOperationException;跨时区(JVM=UTC、default_zone=Asia/Shanghai)保持墙钟
+	 */
+	@Test
+	public void sqlDateAndTimeWithTimeZoneBindingUseWallClock() throws Exception {
+		TimeZone oldTz = TimeZone.getDefault();
+		String oldZoneProp = System.getProperty("sqltoy.default_zone");
+		final Object[][] captured = new Object[2][1];
+		final Throwable[] error = new Throwable[1];
+		try {
+			TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+			System.setProperty("sqltoy.default_zone", "Asia/Shanghai");
+			Thread worker = new Thread(() -> {
+				try {
+					AtomicReference<Object> arg = new AtomicReference<>();
+					PreparedStatement pst = (PreparedStatement) Proxy.newProxyInstance(getClass().getClassLoader(),
+							new Class[] { PreparedStatement.class }, (proxy, m, a) -> {
+								if ("setObject".equals(m.getName())) {
+									arg.set(a[1]);
+								}
+								Class<?> rt = m.getReturnType();
+								if (rt == boolean.class) {
+									return false;
+								}
+								if (rt.isPrimitive() && rt != void.class) {
+									return 0;
+								}
+								return null;
+							});
+					SqlUtil.setParamValue(null, null, profile(DBType.POSTGRESQL), pst,
+							java.sql.Date.valueOf("2026-12-25"), java.sql.Types.TIMESTAMP_WITH_TIMEZONE, 1);
+					captured[0][0] = arg.get();
+					arg.set(null);
+					SqlUtil.setParamValue(null, null, profile(DBType.POSTGRESQL), pst,
+							java.sql.Time.valueOf("10:20:30"), java.sql.Types.TIMESTAMP_WITH_TIMEZONE, 1);
+					captured[1][0] = arg.get();
+				} catch (Throwable t) {
+					error[0] = t;
+				}
+			});
+			worker.start();
+			worker.join();
+		} finally {
+			TimeZone.setDefault(oldTz);
+			if (oldZoneProp == null) {
+				System.clearProperty("sqltoy.default_zone");
+			} else {
+				System.setProperty("sqltoy.default_zone", oldZoneProp);
+			}
+		}
+		if (error[0] != null) {
+			if (error[0] instanceof Exception) {
+				throw (Exception) error[0];
+			}
+			throw new AssertionError(error[0]);
+		}
+		assertTrue(captured[0][0] instanceof java.time.OffsetDateTime, "sql.Date应绑定OffsetDateTime: " + captured[0][0]);
+		java.time.OffsetDateTime dateOdt = (java.time.OffsetDateTime) captured[0][0];
+		assertEquals(java.time.LocalDateTime.of(2026, 12, 25, 0, 0), dateOdt.toLocalDateTime(), "sql.Date按墙钟取零点");
+		assertEquals(java.time.ZoneOffset.ofHours(8), dateOdt.getOffset(), "按框架时区附带偏移");
+		assertTrue(captured[1][0] instanceof java.time.OffsetDateTime, "sql.Time应绑定OffsetDateTime: " + captured[1][0]);
+		java.time.OffsetDateTime timeOdt = (java.time.OffsetDateTime) captured[1][0];
+		assertEquals(java.time.LocalDateTime.of(1970, 1, 1, 10, 20, 30), timeOdt.toLocalDateTime(), "sql.Time按墙钟取时分秒");
+		assertEquals(java.time.ZoneOffset.ofHours(8), timeOdt.getOffset(), "按框架时区附带偏移");
 	}
 
 	/** oracle OTHER字段(数组族等未定型)null绑定→setNull(VARCHAR)(拒1111报ORA-17004,真库实证) */

@@ -296,6 +296,7 @@ public class MysqlRealDbSmokeTest {
 
 	@Test
 	public void negativeSubstrUsesCharacterLengthAndKeepsPlaceholderBinding() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "mysql探针环境不可用,跳过");
 		// 多字节字符:MySQL原生substr('中文',-3)应返回空串,不能用字节长度length()判断
 		assertEquals("", querySingle(convert("select substr('\u4e2d\u6587',-3) from dual", "mysql")).toString());
 		assertEquals("", querySingle(convert("select substr('\u4e2d\u6587',-3,1) from dual", "mysql")).toString());
@@ -320,6 +321,7 @@ public class MysqlRealDbSmokeTest {
 
 	@Test
 	public void dynamicDateExpressionsExecute() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeTrue(available, "mysql探针环境不可用,跳过");
 		// Kingbase mysql兼容模式不接受INTERVAL后接列/表达式,MySQL mysql57同样走TIMESTAMPADD形态
 		assertTrue(querySingle(convert("select dateadd(week,id,create_time) from sqltoy_probe_t1 where id=1",
 				"mysql")).toString().startsWith("2026-01-22"), "周表达式");

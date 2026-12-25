@@ -903,6 +903,9 @@ public class SqlXMLConfigParse {
 							filterType = "sql-injection";
 						} else if ("escapeLike".equalsIgnoreCase(filterType)) {
 							filterType = "escapeLike";
+						} else if ("date-diff".equalsIgnoreCase(filterType) || "dateDiff".equalsIgnoreCase(filterType)) {
+							// update 2026-12-24 两日期参数差值filter:Java侧算差绑定单个int,替代datediff(?,?)双?
+							filterType = "date_diff";
 						}
 						filterModel.setFilterType(filterType);
 						parseFilterElt(sqlToyConfig, filterModel, filter, local);
@@ -919,6 +922,37 @@ public class SqlXMLConfigParse {
 			return;
 		}
 		sqlToyConfig.addFilters(filterModels);
+	}
+
+	private static TimeUnit parseTimeUnit(String timeUnit) {
+		if (timeUnit == null) {
+			return null;
+		}
+		switch (timeUnit.trim().toUpperCase(Locale.ROOT)) {
+		case "DAYS":
+		case "DAY":
+			return TimeUnit.DAYS;
+		case "HOURS":
+		case "HOUR":
+			return TimeUnit.HOURS;
+		case "MINUTES":
+		case "MINUTE":
+			return TimeUnit.MINUTES;
+		case "SECONDS":
+		case "SECOND":
+			return TimeUnit.SECONDS;
+		case "MILLISECONDS":
+		case "MILLISECOND":
+			return TimeUnit.MILLISECONDS;
+		case "MONTHS":
+		case "MONTH":
+			return TimeUnit.MONTHS;
+		case "YEARS":
+		case "YEAR":
+			return TimeUnit.YEARS;
+		default:
+			return null;
+		}
 	}
 
 	/**
@@ -980,22 +1014,12 @@ public class SqlXMLConfigParse {
 		else if (filter.hasAttribute("increment-days")) {
 			filterModel.setIncrementTime(clearParamSign(filter.getAttribute("increment-days")));
 		}
+		boolean timeUnitMatched = !filter.hasAttribute("increment-unit");
 		if (filter.hasAttribute("increment-unit")) {
-			String timeUnit = filter.getAttribute("increment-unit").toUpperCase(Locale.ROOT);
-			if ("DAYS".equals(timeUnit) || "DAY".equals(timeUnit)) {
-				filterModel.setTimeUnit(TimeUnit.DAYS);
-			} else if ("HOURS".equals(timeUnit) || "HOUR".equals(timeUnit)) {
-				filterModel.setTimeUnit(TimeUnit.HOURS);
-			} else if ("MINUTES".equals(timeUnit) || "MINUTE".equals(timeUnit)) {
-				filterModel.setTimeUnit(TimeUnit.MINUTES);
-			} else if ("SECONDS".equals(timeUnit) || "SECOND".equals(timeUnit)) {
-				filterModel.setTimeUnit(TimeUnit.SECONDS);
-			} else if ("MILLISECONDS".equals(timeUnit) || "MILLISECOND".equals(timeUnit)) {
-				filterModel.setTimeUnit(TimeUnit.MILLISECONDS);
-			} else if ("MONTHS".equals(timeUnit) || "MONTH".equals(timeUnit)) {
-				filterModel.setTimeUnit(TimeUnit.MONTHS);
-			} else if ("YEARS".equals(timeUnit) || "YEAR".equals(timeUnit)) {
-				filterModel.setTimeUnit(TimeUnit.YEARS);
+			TimeUnit parsedTimeUnit = parseTimeUnit(filter.getAttribute("increment-unit"));
+			if (parsedTimeUnit != null) {
+				filterModel.setTimeUnit(parsedTimeUnit);
+				timeUnitMatched = true;
 			}
 		}
 		// to-date filter
@@ -1010,6 +1034,10 @@ public class SqlXMLConfigParse {
 				filterModel.setFormat("FIRST_OF_YEAR");
 			} else if ("last_year_day".equalsIgnoreCase(fmt)) {
 				filterModel.setFormat("LAST_OF_YEAR");
+			} else if ("first_quarter_day".equalsIgnoreCase(fmt) || "first_day_of_quarter".equalsIgnoreCase(fmt)) {
+				filterModel.setFormat("FIRST_OF_QUARTER");
+			} else if ("last_quarter_day".equalsIgnoreCase(fmt) || "last_day_of_quarter".equalsIgnoreCase(fmt)) {
+				filterModel.setFormat("LAST_OF_QUARTER");
 			} else if ("first_week_day".equalsIgnoreCase(fmt)) {
 				filterModel.setFormat("FIRST_OF_WEEK");
 			} else if ("last_week_day".equalsIgnoreCase(fmt)) {
@@ -1058,6 +1086,28 @@ public class SqlXMLConfigParse {
 		// exclusive 和primary filter、cache-arg 专用参数
 		if (filter.hasAttribute("param")) {
 			filterModel.setParam(filter.getAttribute("param").toLowerCase(Locale.ROOT));
+		}
+		// update 2026-12-24 date_diff 必须恰两个源日期参数(params)+一个目标参数(param),解析期响亮校验
+		if ("date_diff".equals(filterModel.getFilterType())) {
+			if (filterModel.getParams() == null || filterModel.getParams().length != 2
+					|| StringUtil.isBlank(filterModel.getParam())) {
+				throw new IllegalArgumentException(
+						"the <date-diff> filter requires [params=\"dateParam1,dateParam2\"] (exactly two) and [param=\"targetParam\"]!");
+			}
+			// update 2026-12-25 目标不得为源之一:否则差值覆盖源值,污染后续filter与装配
+			for (String src : filterModel.getParams()) {
+				if (filterModel.getParam().equalsIgnoreCase(src)) {
+					throw new IllegalArgumentException("the <date-diff> filter target param [" + filterModel.getParam()
+							+ "] must not be one of its source params [" + String.join(",", filterModel.getParams())
+							+ "]!");
+				}
+			}
+			// update 2026-12-25 显式increment-unit拼写错误不得静默回退DAYS
+			if (!timeUnitMatched) {
+				throw new IllegalArgumentException("the <date-diff> filter has unsupported [increment-unit=\""
+						+ filter.getAttribute("increment-unit")
+						+ "\"], supported values: days/hours/minutes/seconds/milliseconds/months/years (singular or plural, case-insensitive)!");
+			}
 		}
 
 		// 给r-like/l-like 在拼接%号时补充额外的字符(2026-09-09)

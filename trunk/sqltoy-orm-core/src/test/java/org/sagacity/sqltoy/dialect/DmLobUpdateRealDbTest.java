@@ -57,6 +57,9 @@ public class DmLobUpdateRealDbTest {
 
 	private static final String TABLE = "sqltoy_probe_lob";
 
+	/** update 2026-12-25 二进制LOB探针表(与文本表分离,互不干扰计划缓存) */
+	private static final String TABLE_BIN = "sqltoy_probe_lob_bin";
+
 	/** 超过dm VARCHAR上限(32767字节)的已有数据长度 */
 	private static final int LONG_LEN = 40000;
 
@@ -150,6 +153,86 @@ public class DmLobUpdateRealDbTest {
 		}
 	}
 
+	/** update 2026-12-25 二进制LOB对称回归:quickvo按源库(mysql)元数据生成 jdbcType=VARBINARY + nativeType=LONGBLOB,达梦实际列为BLOB */
+	@Entity(tableName = TABLE_BIN)
+	public static class LongBlobAsVarbinaryVO implements Serializable {
+		private static final long serialVersionUID = 1L;
+
+		@Id
+		@Column(name = "ID", type = java.sql.Types.INTEGER)
+		private Integer id;
+
+		@Column(name = "PAYLOAD", type = java.sql.Types.VARBINARY, nativeType = "LONGBLOB")
+		private byte[] payload;
+
+		@Column(name = "MEMO", type = java.sql.Types.VARCHAR, length = 100)
+		private String memo;
+
+		public Integer getId() {
+			return id;
+		}
+
+		public void setId(Integer id) {
+			this.id = id;
+		}
+
+		public byte[] getPayload() {
+			return payload;
+		}
+
+		public void setPayload(byte[] payload) {
+			this.payload = payload;
+		}
+
+		public String getMemo() {
+			return memo;
+		}
+
+		public void setMemo(String memo) {
+			this.memo = memo;
+		}
+	}
+
+	/** update 2026-12-25 按达梦列实际类型映射: jdbcType=BLOB */
+	@Entity(tableName = TABLE_BIN)
+	public static class LongBlobAsBlobVO implements Serializable {
+		private static final long serialVersionUID = 1L;
+
+		@Id
+		@Column(name = "ID", type = java.sql.Types.INTEGER)
+		private Integer id;
+
+		@Column(name = "PAYLOAD", type = java.sql.Types.BLOB)
+		private byte[] payload;
+
+		@Column(name = "MEMO", type = java.sql.Types.VARCHAR, length = 100)
+		private String memo;
+
+		public Integer getId() {
+			return id;
+		}
+
+		public void setId(Integer id) {
+			this.id = id;
+		}
+
+		public byte[] getPayload() {
+			return payload;
+		}
+
+		public void setPayload(byte[] payload) {
+			this.payload = payload;
+		}
+
+		public String getMemo() {
+			return memo;
+		}
+
+		public void setMemo(String memo) {
+			this.memo = memo;
+		}
+	}
+
 	@BeforeAll
 	public static void init() throws Exception {
 		File cfg = new File("target/dm-probe.properties");
@@ -194,6 +277,11 @@ public class DmLobUpdateRealDbTest {
 		if (conn != null) {
 			try (Statement st = conn.createStatement()) {
 				st.execute("drop table " + TABLE);
+			} catch (Exception e) {
+				// ignore
+			}
+			try (Statement st = conn.createStatement()) {
+				st.execute("drop table " + TABLE_BIN);
 			} catch (Exception e) {
 				// ignore
 			}
@@ -586,5 +674,166 @@ public class DmLobUpdateRealDbTest {
 		char[] chars = new char[len];
 		java.util.Arrays.fill(chars, ch);
 		return new String(chars);
+	}
+
+	// ==================== update 2026-12-25 二进制LOB弹性修改对称回归 ====================
+
+	/**
+	 * 不依赖真库:update语句对二进制LOB字段以cast(? as BLOB)定型(与文本LOB cast CLOB、merge侧cast BLOB同口径),
+	 * 普通字符串字段保持裸?形态
+	 */
+	@Test
+	public void updateSqlCastsBinaryLobParam() throws Exception {
+		DBProfile dm = new DBProfile("jdbc:dm://localhost:5236", "dm", DataSourceUtils.DBType.DM, "DM DBMS", 8, null,
+				null, false);
+		String varbinaryMapped = updateSql(LongBlobAsVarbinaryVO.class, dm);
+		assertTrue(varbinaryMapped.contains("PAYLOAD=COALESCE(cast(? as BLOB),PAYLOAD)"), varbinaryMapped);
+		assertTrue(varbinaryMapped.contains("MEMO=COALESCE(?,MEMO)"), varbinaryMapped);
+		String blobMapped = updateSql(LongBlobAsBlobVO.class, dm);
+		assertTrue(blobMapped.contains("PAYLOAD=COALESCE(cast(? as BLOB),PAYLOAD)"), blobMapped);
+	}
+
+	/**
+	 * 字段为null的弹性修改: 列中已有超32767字节二进制原值保留,其余字段正常更新(两种映射形态)
+	 */
+	@Test
+	public void updateKeepsLongBlobWhenFieldIsNull() throws Exception {
+		assumeTrue(available, "dm探针环境不可用,跳过");
+		recreateBinTable();
+		seedBinRow(1, LONG_LEN);
+		LongBlobAsVarbinaryVO vo = new LongBlobAsVarbinaryVO();
+		vo.setId(1);
+		vo.setMemo("u1");
+		assertEquals(Long.valueOf(1), dialect.update(context, vo, null, false, null, null, conn, profile, null));
+		assertBinRow(1, LONG_LEN, "u1");
+
+		recreateBinTable();
+		seedBinRow(2, LONG_LEN);
+		LongBlobAsBlobVO blobVo = new LongBlobAsBlobVO();
+		blobVo.setId(2);
+		blobVo.setMemo("u2");
+		assertEquals(Long.valueOf(1), dialect.update(context, blobVo, null, false, null, null, conn, profile, null));
+		assertBinRow(2, LONG_LEN, "u2");
+	}
+
+	/**
+	 * 字段有值的修改: 超长二进制正确写入且内容一致,为null的普通字段保持原值
+	 */
+	@Test
+	public void updateAssignsLongBlobWhenFieldHasValue() throws Exception {
+		assumeTrue(available, "dm探针环境不可用,跳过");
+		recreateBinTable();
+		seedBinRow(1, LONG_LEN);
+		byte[] data = bytes(LONG_LEN, (byte) 7);
+		LongBlobAsVarbinaryVO vo = new LongBlobAsVarbinaryVO();
+		vo.setId(1);
+		vo.setPayload(data);
+		assertEquals(Long.valueOf(1), dialect.update(context, vo, null, false, null, null, conn, profile, null));
+		assertBinRow(1, LONG_LEN, "seed");
+		assertTrue(java.util.Arrays.equals(data, readPayload(1)), "payload content mismatch");
+
+		recreateBinTable();
+		seedBinRow(2, LONG_LEN);
+		LongBlobAsBlobVO blobVo = new LongBlobAsBlobVO();
+		blobVo.setId(2);
+		blobVo.setPayload(bytes(LONG_LEN, (byte) 9));
+		assertEquals(Long.valueOf(1), dialect.update(context, blobVo, null, false, null, null, conn, profile, null));
+		assertBinRow(2, LONG_LEN, "seed");
+	}
+
+	/**
+	 * 批量弹性修改(updateAll): 多行超长二进制均原值保留(两种映射形态)
+	 */
+	@Test
+	public void updateAllKeepsLongBlobWhenFieldIsNull() throws Exception {
+		assumeTrue(available, "dm探针环境不可用,跳过");
+		recreateBinTable();
+		seedBinRow(1, LONG_LEN);
+		seedBinRow(2, LONG_LEN);
+		List<LongBlobAsVarbinaryVO> list = new ArrayList<LongBlobAsVarbinaryVO>();
+		LongBlobAsVarbinaryVO a = new LongBlobAsVarbinaryVO();
+		a.setId(1);
+		a.setMemo("b1");
+		LongBlobAsVarbinaryVO b = new LongBlobAsVarbinaryVO();
+		b.setId(2);
+		b.setMemo("b2");
+		list.add(a);
+		list.add(b);
+		assertEquals(Long.valueOf(2),
+				dialect.updateAll(context, list, 200, null, null, null, conn, profile, null, null));
+		assertBinRow(1, LONG_LEN, "b1");
+		assertBinRow(2, LONG_LEN, "b2");
+
+		recreateBinTable();
+		seedBinRow(1, LONG_LEN);
+		seedBinRow(2, LONG_LEN);
+		List<LongBlobAsBlobVO> blobList = new ArrayList<LongBlobAsBlobVO>();
+		LongBlobAsBlobVO c = new LongBlobAsBlobVO();
+		c.setId(1);
+		c.setMemo("c1");
+		LongBlobAsBlobVO d = new LongBlobAsBlobVO();
+		d.setId(2);
+		d.setMemo("c2");
+		blobList.add(c);
+		blobList.add(d);
+		assertEquals(Long.valueOf(2),
+				dialect.updateAll(context, blobList, 200, null, null, null, conn, profile, null, null));
+		assertBinRow(1, LONG_LEN, "c1");
+		assertBinRow(2, LONG_LEN, "c2");
+	}
+
+	/** 重建二进制探针表(同时使dm服务端计划缓存失效) */
+	private static void recreateBinTable() throws Exception {
+		try (Statement st = conn.createStatement()) {
+			try {
+				st.execute("drop table " + TABLE_BIN);
+			} catch (Exception e) {
+				// 首次运行表不存在,忽略
+			}
+			st.execute("create table " + TABLE_BIN + " (id number(10) primary key, payload blob, memo varchar(100))");
+		}
+	}
+
+	/** 写入一行指定长度的二进制(memo为seed) */
+	private static void seedBinRow(int id, int len) throws Exception {
+		try (PreparedStatement pst = conn.prepareStatement("delete from " + TABLE_BIN + " where id=?")) {
+			pst.setInt(1, id);
+			pst.executeUpdate();
+		}
+		try (PreparedStatement pst = conn.prepareStatement("insert into " + TABLE_BIN + " values(?,?,?)")) {
+			pst.setInt(1, id);
+			pst.setBytes(2, bytes(len, (byte) 1));
+			pst.setString(3, "seed");
+			pst.executeUpdate();
+		}
+	}
+
+	private static byte[] readPayload(int id) throws Exception {
+		try (PreparedStatement pst = conn.prepareStatement("select payload from " + TABLE_BIN + " where id=?")) {
+			pst.setInt(1, id);
+			try (ResultSet rs = pst.executeQuery()) {
+				rs.next();
+				return rs.getBytes(1);
+			}
+		}
+	}
+
+	private static void assertBinRow(int id, int expectedLen, String expectedMemo) throws Exception {
+		try (PreparedStatement pst = conn
+				.prepareStatement("select payload, memo from " + TABLE_BIN + " where id=?")) {
+			pst.setInt(1, id);
+			try (ResultSet rs = pst.executeQuery()) {
+				assertTrue(rs.next(), "row " + id + " absent");
+				byte[] payload = rs.getBytes(1);
+				assertEquals(expectedLen, payload == null ? -1 : payload.length, "payload length of row " + id);
+				assertEquals(expectedMemo, rs.getString(2), "memo of row " + id);
+			}
+		}
+	}
+
+	private static byte[] bytes(int len, byte fill) {
+		byte[] data = new byte[len];
+		java.util.Arrays.fill(data, fill);
+		return data;
 	}
 }

@@ -158,6 +158,9 @@ public class ParamFilterProcessor {
 				filterCache(sqlToyContext, paramIndexMap, paramFilterModel, paramValues, sqlParamsName);
 			} else if ("clone".equals(filterType)) {
 				filterClone(paramIndexMap, paramFilterModel, paramValues);
+			} // update 2026-12-24 两日期参数差值:Java侧算差写入目标参数(单个int),替代datediff(?,?)双?
+			else if ("date_diff".equals(filterType)) {
+				filterDateDiff(paramIndexMap, paramFilterModel, paramValues);
 			}
 			// 决定性参数不为null时即条件成立时，需要保留的参数(其他的参数全部设置为null)
 			else if ("primary".equals(filterType)) {
@@ -637,7 +640,7 @@ public class ParamFilterProcessor {
 						} else if (paramValues[index] instanceof Timestamp) {
 							paramValues[index] = DateUtil.getTimestamp(parseDateStr(updateValue));
 						} else if (paramValues[index] instanceof Time) {
-							paramValues[index] = new Time(parseDateStr(updateValue).getTime());
+							paramValues[index] = DateUtil.asTime(DateUtil.asLocalTime(parseDateStr(updateValue)));
 						} else if (paramValues[index] instanceof Date) {
 							paramValues[index] = parseDateStr(updateValue);
 						} else if (paramValues[index] instanceof BigDecimal) {
@@ -716,6 +719,45 @@ public class ParamFilterProcessor {
 				paramValues[updateIndex] = cloneValue;
 			}
 		}
+	}
+
+	/**
+	 * update 2026-12-24 两日期参数差值:在Java侧计算 params[1]-params[0] 的整数差(默认自然天),
+	 * 写入目标参数(param)绑定单个int/long,彻底替代 datediff(?,?) 双占位符在kingbase等库的untyped重载问题。
+	 * 任一源为null/空白时目标置null(与#[...]动态段空值语义一致);源/目标参数缺失响亮报错。
+	 */
+	private static void filterDateDiff(HashMap<String, Integer> paramIndexMap, ParamFilterModel paramFilterModel,
+			Object[] paramValues) {
+		String[] sources = paramFilterModel.getParams();
+		String target = paramFilterModel.getParam().toLowerCase(Locale.ROOT);
+		// update 2026-12-25 目标不得为源之一:否则差值覆盖源值,污染后续filter与装配(解析期/fluent同校验,此处兜底直构model)
+		for (String src : sources) {
+			if (target.equals(src.toLowerCase(Locale.ROOT))) {
+				throw new IllegalArgumentException("the <date-diff> filter target param [" + target
+						+ "] must not be one of its source params!");
+			}
+		}
+		Integer targetIndex = paramIndexMap.get(target);
+		Integer firstIndex = paramIndexMap.get(sources[0].toLowerCase(Locale.ROOT));
+		Integer secondIndex = paramIndexMap.get(sources[1].toLowerCase(Locale.ROOT));
+		if (targetIndex == null || firstIndex == null || secondIndex == null) {
+			throw new IllegalArgumentException("the <date-diff> filter params [" + sources[0] + "," + sources[1]
+					+ "] and target [" + target + "] must all be declared sql parameters!");
+		}
+		Object first = paramValues[firstIndex];
+		Object second = paramValues[secondIndex];
+		if (first == null || second == null || StringUtil.isBlank(first.toString())
+				|| StringUtil.isBlank(second.toString())) {
+			paramValues[targetIndex] = null;
+			return;
+		}
+		Date firstDate = DateUtil.convertDateObject(first);
+		Date secondDate = DateUtil.convertDateObject(second);
+		if (firstDate == null || secondDate == null) {
+			paramValues[targetIndex] = null;
+			return;
+		}
+		paramValues[targetIndex] = DateUtil.between(firstDate, secondDate, paramFilterModel.getTimeUnit());
 	}
 
 	/**
@@ -1401,7 +1443,7 @@ public class ParamFilterProcessor {
 		} else if ("localtime".equals(dataType)) {
 			return DateUtil.asLocalTime(parseDateStr(value));
 		} else if ("time".equals(dataType)) {
-			return new Time(parseDateStr(value).getTime());
+			return DateUtil.asTime(DateUtil.asLocalTime(parseDateStr(value)));
 		} else if ("timestamp".equals(dataType)) {
 			return DateUtil.getTimestamp(parseDateStr(value));
 		} else if ("date".equals(dataType)) {
@@ -1481,17 +1523,24 @@ public class ParamFilterProcessor {
 			startDate = DateUtil.firstDayOfMonth(DateUtil.getNowTime());
 		} else if ("first_of_year".equals(firstString)) {
 			startDate = DateUtil.parse((DateUtil.getYear(DateUtil.getNowTime()) + "-01-01"), "yyyy-MM-dd");
+		} else if ("first_of_quarter".equals(firstString)) {
+			// update 2026-12-24 补季度关键字,与to-date口径一致
+			startDate = DateUtil.firstDayOfQuarter(DateUtil.getNowTime());
 		} else if ("last_of_month".equals(firstString)) {
 			startDate = DateUtil.lastDayOfMonth(DateUtil.getNowTime());
 		} else if ("last_of_year".equals(firstString)) {
 			startDate = DateUtil.parse((DateUtil.getYear(DateUtil.getNowTime()) + "-12-31"), "yyyy-MM-dd");
+		} else if ("last_of_quarter".equals(firstString)) {
+			startDate = DateUtil.lastDayOfQuarter(DateUtil.getNowTime());
 		} else if ("first_of_week".equals(firstString)) {
-			LocalDate firstOfWeek = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-			startDate = Date.from(firstOfWeek.atStartOfDay(ZoneId.systemDefault()).toInstant());
+			LocalDate firstOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+			// update 2026-12-24 整条链路统一用框架时区(SqlToyConstants.getZoneId,未配置回退JVM默认):
+			// LocalDate.now/DateUtil解析格式化/asLocalDate/asDate等全部按同一时区,避免跨时区偏移一天
+			startDate = DateUtil.asDate(firstOfWeek);
 		} else if ("last_of_week".equals(firstString)) {
-			LocalDate lastOfWeek = LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-			// 本周最后一天（周日）
-			startDate = Date.from(lastOfWeek.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+			LocalDate lastOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+			// 本周最后一天（周日）;时区同first_of_week统一框架时区
+			startDate = DateUtil.asDate(lastOfWeek);
 		} else {
 			startDate = DateUtil.parseString(firstString);
 		}
@@ -1712,23 +1761,32 @@ public class ParamFilterProcessor {
 		} // 年的第一天
 		else if ("first_of_year".equals(fmtStyle)) {
 			result = DateUtil.asDate(LocalDate.of(DateUtil.getYear(paramValue), 1, 1));
+		} // 取当前季度的第一天
+		else if ("first_of_quarter".equals(fmtStyle)) {
+			result = DateUtil.firstDayOfQuarter(paramValue);
 		} // 取当前月份的最后一天
 		else if ("last_of_month".equals(fmtStyle)) {
 			result = DateUtil.lastDayOfMonth(paramValue);
 		} // 年的最后一天
 		else if ("last_of_year".equals(fmtStyle)) {
 			result = DateUtil.asDate(LocalDate.of(DateUtil.getYear(paramValue), 12, 31));
+		} // 取当前季度的最后一天
+		else if ("last_of_quarter".equals(fmtStyle)) {
+			result = DateUtil.lastDayOfQuarter(paramValue);
 		} // 取指定日期的星期一的日期
 		else if ("first_of_week".equals(fmtStyle)) {
 			LocalDate firstOfWeek = DateUtil.asLocalDate(DateUtil.parse(paramValue, DAY_FORMAT))
 					.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-			result = Date.from(firstOfWeek.atStartOfDay(ZoneId.systemDefault()).toInstant());
+			// update 2026-12-24 整条链路统一用框架时区(SqlToyConstants.getZoneId,未配置回退JVM默认):
+			// 输入DateUtil.parse、asLocalDate、atStartOfDay、末尾parse往返及输出均按同一时区,避免跨时区偏移一天
+			// update 2026-12-25 瞬时换算收口到DateUtil.asDate(遗留日历模型,与解析/格式化同口径)
+			result = DateUtil.asDate(firstOfWeek);
 		} // 取指定日期的星期天的日期
 		else if ("last_of_week".equals(fmtStyle)) {
 			LocalDate lastOfWeek = DateUtil.asLocalDate(DateUtil.parse(paramValue, DAY_FORMAT))
 					.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-			// 本周最后一天（周日）
-			result = Date.from(lastOfWeek.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+			// 本周最后一天（周日）;时区同first_of_week统一框架时区
+			result = DateUtil.asDate(lastOfWeek);
 		} else {
 			// format参与首次解析:歧义字符串(如05-03-2024)按声明的格式解析,而非依赖自动识别猜测;
 			// format与实际字符串不符时parseString内部会回退自动识别,不会因format差异导致解析失败
@@ -1790,6 +1848,7 @@ public class ParamFilterProcessor {
 			return DateUtil.asLocalDateTime((Date) result);
 		}
 		if ("timestamp".equals(type)) {
+			// update 2026-12-24 JDBC墙钟口径:先按框架时区取LocalDateTime墙钟,再经valueOf(JVM默认时区)编码为java.sql值
 			return java.sql.Timestamp.valueOf(DateUtil.asLocalDateTime((Date) result));
 		}
 		if ("localtime".equals(type)) {
@@ -2188,6 +2247,11 @@ public class ParamFilterProcessor {
 			paramFilter.setLikeEscapePercent(filter.isLikeEscapePercent());
 			if (filter.getParams().length == 1) {
 				paramFilter.setParam(filter.getParams()[0]);
+			}
+			// update 2026-12-24 date_diff:params为两源(长度2)不触发上面单参映射,
+			// 目标参数经asName传入(dateDiff fluent),映射到param供filterDateDiff写回
+			if ("date_diff".equals(filter.getType())) {
+				paramFilter.setParam(filter.getAsName());
 			}
 			if (filter.getExcludes() != null) {
 				for (String s : filter.getExcludes()) {

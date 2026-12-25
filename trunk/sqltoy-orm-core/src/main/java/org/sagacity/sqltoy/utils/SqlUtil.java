@@ -591,11 +591,13 @@ public class SqlUtil {
 			} else if (jdbcType == java.sql.Types.INTEGER) {
 				pst.setInt(paramIndex, Integer.valueOf(tmpStr));
 			} else if (jdbcType == java.sql.Types.DATE) {
-				pst.setDate(paramIndex, new java.sql.Date(parseTextDateParam(tmpStr, jdbcType).getTime()));
+				// update 2026-12-24 JDBC墙钟口径:文本按框架时区解析后统一用DateUtil转墙钟java.sql值
+				pst.setDate(paramIndex, DateUtil.getSqlDate(parseTextDateParam(tmpStr, jdbcType)));
 			} else if (jdbcType == java.sql.Types.TIMESTAMP) {
-				pst.setTimestamp(paramIndex, new Timestamp(parseTextDateParam(tmpStr, jdbcType).getTime()));
+				pst.setTimestamp(paramIndex, DateUtil.getTimestamp(parseTextDateParam(tmpStr, jdbcType)));
 			} else if (jdbcType == java.sql.Types.TIME) {
-				pst.setTime(paramIndex, new Time(parseTextDateParam(tmpStr, jdbcType).getTime()));
+				pst.setTime(paramIndex,
+						DateUtil.asTime(DateUtil.asLocalTime(parseTextDateParam(tmpStr, jdbcType))));
 			} else {
 				if (jdbcType == java.sql.Types.BOOLEAN) {
 					if (tmpStr.equalsIgnoreCase("true") || tmpStr.equals("1")) {
@@ -786,8 +788,9 @@ public class SqlUtil {
 		if (paramValue instanceof java.sql.Timestamp) {
 			// 带时区的日期类型
 			if (jdbcType == java.sql.Types.TIMESTAMP_WITH_TIMEZONE) {
-				pst.setObject(paramIndex, (DateUtil.asLocalDateTime((java.sql.Timestamp) paramValue))
-						.atZone(SqlToyConstants.getZoneId()).toOffsetDateTime());
+				// 带时区列按瞬时保留(不受墙钟口径影响)
+				pst.setObject(paramIndex, ((Date) paramValue).toInstant().atZone(SqlToyConstants.getZoneId())
+						.toOffsetDateTime());
 			} else if (jdbcType == java.sql.Types.VARCHAR || jdbcType == java.sql.Types.NCHAR
 					|| jdbcType == java.sql.Types.NVARCHAR) {
 				pst.setString(paramIndex, DateUtil.formatDate(paramValue, DateUtil.FORMAT.DATETIME_HORIZONTAL));
@@ -799,16 +802,24 @@ public class SqlUtil {
 		if (paramValue instanceof java.util.Date) {
 			// 带时区的日期类型
 			if (jdbcType == java.sql.Types.TIMESTAMP_WITH_TIMEZONE) {
-				pst.setObject(paramIndex, (DateUtil.asLocalDateTime((Date) paramValue))
-						.atZone(SqlToyConstants.getZoneId()).toOffsetDateTime());
+				// update 2026-12-25 sql.Date/sql.Time重写toInstant抛UnsupportedOperationException且仅承载墙钟字段,
+				// 按框架时区取LocalDateTime墙钟后再带偏移;util.Date/Timestamp按瞬时保留(不受墙钟口径影响)
+				if (paramValue instanceof java.sql.Date || paramValue instanceof java.sql.Time) {
+					pst.setObject(paramIndex, DateUtil.asLocalDateTime((Date) paramValue)
+							.atZone(SqlToyConstants.getZoneId()).toOffsetDateTime());
+				} else {
+					pst.setObject(paramIndex, ((Date) paramValue).toInstant().atZone(SqlToyConstants.getZoneId())
+							.toOffsetDateTime());
+				}
 			} else if (jdbcType == java.sql.Types.VARCHAR || jdbcType == java.sql.Types.NCHAR
 					|| jdbcType == java.sql.Types.NVARCHAR) {
 				pst.setString(paramIndex, DateUtil.formatDate(paramValue, DateUtil.FORMAT.DATETIME_HORIZONTAL));
 			} else {
+				// update 2026-12-24 JDBC墙钟口径:按框架时区转Local*后用JVM默认时区编码为java.sql值
 				if (dbType == DBType.CLICKHOUSE) {
-					pst.setDate(paramIndex, new java.sql.Date(((java.util.Date) paramValue).getTime()));
+					pst.setDate(paramIndex, DateUtil.getSqlDate((Date) paramValue));
 				} else {
-					pst.setTimestamp(paramIndex, new Timestamp(((java.util.Date) paramValue).getTime()));
+					pst.setTimestamp(paramIndex, DateUtil.getTimestamp((Date) paramValue));
 				}
 			}
 			return true;

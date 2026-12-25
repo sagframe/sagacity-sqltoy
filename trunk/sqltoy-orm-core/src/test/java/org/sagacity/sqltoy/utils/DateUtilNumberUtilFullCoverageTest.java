@@ -39,6 +39,27 @@ public class DateUtilNumberUtilFullCoverageTest {
 	}
 
 	@Test
+	public void firstAndLastDayOfQuarter() {
+		// Q3(7~9月):8月26日所在季度首日7月1日、末日9月30日
+		assertEquals(LocalDate.of(2026, 7, 1), DateUtil.asLocalDate(DateUtil.firstDayOfQuarter("2026-08-26")),
+				"firstDayOfQuarter(Q3)");
+		assertEquals(LocalDate.of(2026, 9, 30), DateUtil.asLocalDate(DateUtil.lastDayOfQuarter("2026-08-26")),
+				"lastDayOfQuarter(Q3)");
+		// 四个季度边界
+		assertEquals(LocalDate.of(2026, 1, 1), DateUtil.asLocalDate(DateUtil.firstDayOfQuarter("2026-02-15")), "Q1首");
+		assertEquals(LocalDate.of(2026, 3, 31), DateUtil.asLocalDate(DateUtil.lastDayOfQuarter("2026-02-15")), "Q1末");
+		assertEquals(LocalDate.of(2026, 4, 1), DateUtil.asLocalDate(DateUtil.firstDayOfQuarter("2026-06-30")), "Q2首");
+		assertEquals(LocalDate.of(2026, 6, 30), DateUtil.asLocalDate(DateUtil.lastDayOfQuarter("2026-06-30")), "Q2末");
+		assertEquals(LocalDate.of(2026, 10, 1), DateUtil.asLocalDate(DateUtil.firstDayOfQuarter("2026-12-31")), "Q4首");
+		assertEquals(LocalDate.of(2026, 12, 31), DateUtil.asLocalDate(DateUtil.lastDayOfQuarter("2026-12-31")), "Q4末");
+		// 季度首末日输入自身幂等
+		assertEquals(LocalDate.of(2026, 7, 1), DateUtil.asLocalDate(DateUtil.firstDayOfQuarter("2026-07-01")), "季度首日幂等");
+		assertEquals(LocalDate.of(2026, 9, 30), DateUtil.asLocalDate(DateUtil.lastDayOfQuarter("2026-09-30")), "季度末日幂等");
+		assertNull(DateUtil.firstDayOfQuarter(null), "null输入");
+		assertNull(DateUtil.lastDayOfQuarter(null), "null输入");
+	}
+
+	@Test
 	public void getDateVariants() {
 		LocalDate now = DateUtil.getDate();
 		assertNotNull(now, "getDate()取当前日期");

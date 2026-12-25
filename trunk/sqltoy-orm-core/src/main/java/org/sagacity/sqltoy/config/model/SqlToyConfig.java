@@ -732,6 +732,9 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 		boolean hasDynIncrementParam = false;
 		// clone型filter的param是取值来源,允许不出现在sql中,必须参与参数名合并
 		boolean hasCloneSourceParam = false;
+		// update 2026-12-24 date_diff的params源参数由调用方传入、可不出现在sql中(sql只写:days),
+		// 不合并则装配阶段源值被丢弃,filterDateDiff找不到源参数响亮报错,与clone同类坑
+		boolean hasDateDiffParam = false;
 		if (filters != null && !filters.isEmpty()) {
 			for (ParamFilterModel filter : filters) {
 				if (filter.getIncrementTime() != null && !NumberUtil.isNumber(filter.getIncrementTime())) {
@@ -740,12 +743,16 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 				if ("clone".equals(filter.getFilterType()) && StringUtil.isNotBlank(filter.getParam())) {
 					hasCloneSourceParam = true;
 				}
-				if (hasDynIncrementParam && hasCloneSourceParam) {
+				if ("date_diff".equals(filter.getFilterType())) {
+					hasDateDiffParam = true;
+				}
+				if (hasDynIncrementParam && hasCloneSourceParam && hasDateDiffParam) {
 					break;
 				}
 			}
 		}
-		if ((cacheArgNames == null || cacheArgNames.isEmpty()) && !hasDynIncrementParam && !hasCloneSourceParam) {
+		if ((cacheArgNames == null || cacheArgNames.isEmpty()) && !hasDynIncrementParam && !hasCloneSourceParam
+				&& !hasDateDiffParam) {
 			return this.paramsName;
 		}
 		Set<String> keys = new HashSet<String>();
@@ -795,6 +802,26 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 						params.add(filter.getParam());
 					}
 				}
+				// update 2026-12-24 date_diff:源参数(params)由调用方传入、目标参数(param)接收差值,
+				// 二者均须并入完整参数名,否则装配丢弃源值致filterDateDiff报错
+				if ("date_diff".equals(filter.getFilterType())) {
+					if (filter.getParams() != null) {
+						for (String src : filter.getParams()) {
+							key = src.toLowerCase(Locale.ROOT);
+							if (!"*".equals(key) && !keys.contains(key)) {
+								keys.add(key);
+								params.add(src);
+							}
+						}
+					}
+					if (StringUtil.isNotBlank(filter.getParam())) {
+						key = filter.getParam().toLowerCase(Locale.ROOT);
+						if (!"*".equals(key) && !keys.contains(key)) {
+							keys.add(key);
+							params.add(filter.getParam());
+						}
+					}
+				}
 			}
 		}
 		return params.toArray(new String[0]);
@@ -824,8 +851,8 @@ public class SqlToyConfig implements Serializable, java.lang.Cloneable {
 		// update 2026-10-18 CTE物化hint按目标dbType保留/剔除:AS [NOT]
 		// MATERIALIZED仅PG12+及同内核衍生库(openGauss/金仓/
 		// Vastbase/瀚高,真库实测)支持,其余库混入即报语法错误,对不支持库剔除(仅失物化优化、不改查询语义)。
-		// 方言匹配时跳过函数/保留字转换(原零变化行为)但仍适配物化hint,且直接返回不入缓存(规避setSql后读到陈旧缓存);方言不一致走转换缓存路径
 		int convertDbType = DataSourceUtils.getDBType(convertDialect);
+		// 方言匹配时跳过函数/保留字转换(原零变化行为)但仍适配物化hint,且直接返回不入缓存(规避setSql后读到陈旧缓存);方言不一致走转换缓存路径
 		if (convertDialect.equals(this.dialect)) {
 			return SqlWithAnalysis.adaptCteMaterialized(sqlContent, convertDbType);
 		}

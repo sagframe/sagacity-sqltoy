@@ -326,6 +326,46 @@ public class ParamsFilter implements Serializable {
 	}
 
 	/**
+	 * update 2026-12-24 两日期参数差值(默认自然天):构造时传入恰两个源日期参数,
+	 * 差值=第二源-第一源(带符号),结果写入 targetParam 绑定单个int/long,替代 datediff(?,?)。
+	 * 如:new ParamsFilter("beginDate","endDate").dateDiff("days")
+	 *
+	 * @param targetParam 接收差值的目标参数名(须为sql声明参数)
+	 * @return this
+	 */
+	public ParamsFilter dateDiff(String targetParam) {
+		return dateDiff(targetParam, TimeUnit.DAYS);
+	}
+
+	/**
+	 * update 2026-12-24 两日期参数差值,指定单位(days/hours/minutes/seconds/milliseconds/months/years)。
+	 * MONTHS/YEARS 为日历分量差(与datediff一致)。
+	 *
+	 * @param targetParam 接收差值的目标参数名
+	 * @param unit        差值单位
+	 * @return this
+	 */
+	public ParamsFilter dateDiff(String targetParam, TimeUnit unit) {
+		if (this.params == null || this.params.length != 2) {
+			throw new IllegalArgumentException("dateDiff filter requires exactly two source date params!");
+		}
+		if (StringUtil.isBlank(targetParam)) {
+			throw new IllegalArgumentException("dateDiff filter requires a target param name!");
+		}
+		// update 2026-12-25 目标不得为源之一:否则差值覆盖源值,污染后续filter与装配
+		for (String src : this.params) {
+			if (targetParam.equalsIgnoreCase(src)) {
+				throw new IllegalArgumentException(
+						"dateDiff target param [" + targetParam + "] must not be one of its source params!");
+			}
+		}
+		this.type = "date_diff";
+		this.asName = targetParam;
+		this.timeUnit = (unit == null) ? TimeUnit.DAYS : unit;
+		return this;
+	}
+
+	/**
 	 * between
 	 * 
 	 * @param startValue

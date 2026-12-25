@@ -53,9 +53,9 @@ public class DateAdd extends IFunction {
 			if (args.length < 3) {
 				return super.IGNORE;
 			}
-			// 引号单位形态('MONTH')为本框架各适配器的渲染产物(如AddMonths的h2形态),
-			// 二次加工会破坏既有输出(链式改写干扰),视为已归一形态透传
-			if (args[0].trim().startsWith("'")) {
+			// update 2026-12-24 引号单位形态:仅H2渲染产物(DATEADD('MONTH',n,x))需原样透传防止链式改写,
+			// 其它方言下开发直接书写dateadd('week',n,x)等带引号单位仍按目标方言正常转换(引号只是源写法)
+			if (dialect == DBType.H2 && args[0].trim().startsWith("'")) {
 				return super.IGNORE;
 			}
 			unit = args[0].trim().replace("'", "").toUpperCase(Locale.ROOT);
@@ -156,6 +156,11 @@ public class DateAdd extends IFunction {
 					}
 				}
 				return "DATE_ADD(" + base + ", INTERVAL '" + (negative ? "-" : "") + magnitude + "' " + unit + ")";
+			}
+			// update 2026-12-24 date_add/date_sub/adddate/subdate源参数序为(base,n),动态分支TIMESTAMPADD(n,base)
+			// 在base与n均含位置占位符时会颠倒绑定顺序,保留源函数(dateadd源序为(unit,n,base),与输出一致)
+			if (!"dateadd".equals(funLow) && hasPositionalArg(dialect, base) && hasPositionalArg(dialect, n)) {
+				return super.IGNORE;
 			}
 			return "TIMESTAMPADD(" + unit + ", " + nn + ", " + base + ")";
 		}

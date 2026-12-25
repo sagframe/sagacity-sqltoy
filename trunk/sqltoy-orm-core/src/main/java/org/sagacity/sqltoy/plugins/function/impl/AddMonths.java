@@ -67,6 +67,11 @@ public class AddMonths extends IFunction {
 			if (cnt.matches("[-+]?\\d+(\\.\\d+)?")) {
 				return "DATE_ADD(" + base + ", INTERVAL '" + cnt + "' MONTH)";
 			}
+			// update 2026-12-24 base与cnt均含位置占位符时TIMESTAMPADD(cnt,base)会颠倒绑定顺序:
+			// 改用DATE_ADD(base,INTERVAL cnt MONTH)保持源顺序
+			if (hasPositionalArg(dialect, base) && hasPositionalArg(dialect, cnt)) {
+				return "DATE_ADD(" + base + ", INTERVAL " + cnt + " MONTH)";
+			}
 			return "TIMESTAMPADD(MONTH, " + cnt + ", " + base + ")";
 		}
 		// mysql系:DATE_ADD(x, INTERVAL n MONTH)(月末钳制语义与oracle一致)
