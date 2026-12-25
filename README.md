@@ -46,13 +46,13 @@ https://github.com/sagframe/sqltoy-online-doc/blob/master/docs/sqltoy/search.md
 # 码云地址: https://gitee.com/sagacity/sagacity-sqltoy
 
 # 最新版本 
-* 5.6.103.jre8 (jdk1.8+/springboot2.x，core与6.0.22同步（6.0.20全量+6.0.21关键缺陷+6.0.22函数与LOB修复），支持quickvo-maven-plugin插件)      发版日期: 2026-12-24
+* 5.6.104.jre8 (jdk1.8+/springboot2.x，core与6.0.22同步并跟进其后日期时区修复（java.sql墙钟口径统一+1901年前遗留日历修正+date-diff过滤器），支持quickvo-maven-plugin插件)      发版日期: 2026-12-25
 ```xml
 <dependency>
 	<groupId>com.sagframe</groupId>
 	<artifactId>sagacity-sqltoy-spring-starter</artifactId>
 	<!-- solon 适配版本 <artifactId>sagacity-sqltoy-solon-plugin</artifactId> -->
-	<version>5.6.103.jre8</version>
+	<version>5.6.104.jre8</version>
 </dependency>
 ```
 * 6.0.22 (jdk17+/springboot3.x)      发版日期: 2026-12-24

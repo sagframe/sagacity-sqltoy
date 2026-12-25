@@ -176,6 +176,8 @@
 >
 > **(2026-12-24 补)**:5.6.102.jre8 已发布;第十七轮同步后 **5.6.103.jre8 的内容等同上游 6.0.22**(6.0.22 tag c2c06eb25,其上 9ad602042 仅新增 release-6.0.22.md)。本轮同时补回第十六轮遗漏的 core pom 依赖升级:httpclient5 5.6.6→5.7、HANA ngdbc 2.30.12→2.31.8(上游 6.0.21 条目9;均为 class 52 兼容版本,详见 pom 差异基线),上游 spring-framework 7.1.1/spring-boot 4.2.1/quarkus 1.0.6 不适用本线仍不跟进。下一轮 anchor = gitee 6.0 分支 9ad602042(6.0.22 内容+发布说明)。
 >
+> **(2026-12-25 补,第十八轮,版本 5.6.104.jre8)**:同步 6.0.22 之后的日期时区批次 d9fd88b3a..1e7fbfbfe——java.sql 墙钟口径统一、遗留日历(GregorianCalendar)模型修 1901 年前 LMT 偏 5 分 43 秒、format2China/getSqlDate/getTimestamp 输出端时区修复、SqlToyConstants 时区缓存、date-diff fluent(QueryExecutor/ParamsFilter)与 getFullParamNames/wrapFullParamNames 并入源+目标参数;**Kingbase-as-MySQL 特判随上游回退**(isKingbase/isKingbaseMysql/单位加引号/原生 trunc/@kingbase 缓存均移除,KingbaseMysqlModeRealDbSmokeTest 与 6.0 逐字节一致,kingbase-mysql-probe 按 6.0 默认不配置)。逐文件审计 34 文件:25 逐字节一致、7 仅 jre8 适配差异(switch→if-else/StringBuffer/String.repeat 循环/record 缺省/中文消息)、0 遗漏;迟到提交 1e7fbfbfe 已补。JDK8 全量 3733 例 0 失败 1 错误(既有 substr 探针)25 跳过,Docker 19 库真库日期时区用例全绿。下一轮 anchor = gitee 6.0 分支 1e7fbfbfe。
+>
 > **第十五轮同步完成(2026-12-18,6.0.14→6.0.20 一次跨六版,版本 5.6.101.jre8)**:上游 ac90f3021..e94a51c3a 共 241 提交,
 > 四模块 288 文件(+28369/-2958);本轮为 6.0.14(=6.0.13 内容发版号化,src 零差异)之后 6.0.16/6.0.17/6.0.18/6.0.19/6.0.20
 > 的全部内容(6.0.19 为 quarkus 扩展发版号,核心无变更;6.0.20 tag 之上仅发布公告文档提交,故同步目标即 6.0.20 tag 内容)。
