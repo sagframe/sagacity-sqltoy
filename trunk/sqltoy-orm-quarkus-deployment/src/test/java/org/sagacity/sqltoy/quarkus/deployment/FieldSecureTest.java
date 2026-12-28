@@ -23,7 +23,7 @@ import jakarta.inject.Inject;
  * @project sagacity-sqltoy
  * @description 字段加解密端到端验证:测试内生成 RSA 密钥对(密钥材料不入库),经
  *              quarkus.sqltoy.secure-public-key / secure-private-key 注入扩展配置,实体
- *              @SecureConfig/ENCRYPT 字段写入时公钥加密落库、加载时私钥解密还原
+ * @SecureConfig/ENCRYPT 字段写入时公钥加密落库、加载时私钥解密还原
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

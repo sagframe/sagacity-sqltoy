@@ -26,11 +26,12 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description PostgreSQL 专项验证(仅 mvn test -Prealdb 下执行,容器由 docker/docker-compose.yml 提供):
- *              jsonb 列的 autoDDL 类型/写入/路径取值/条件查询/更新回读、sequence 主键策略生成并回写、
- *              批量保存与 saveOrUpdate 的 insert/update 分支、updateSaveFetch 回读数据库当前行,
- *              以及镜像带 pgvector / postgis 时扩展类型(vector / geometry)在 Quarkus 类加载下的取值。
- *              这些路径依赖真实 PostgreSQL 方言,H2 下无法等价验证。
+ * @description PostgreSQL 专项验证(仅 mvn test -Prealdb 下执行,容器由
+ *              docker/docker-compose.yml 提供): jsonb 列的 autoDDL
+ *              类型/写入/路径取值/条件查询/更新回读、sequence 主键策略生成并回写、 批量保存与 saveOrUpdate 的
+ *              insert/update 分支、updateSaveFetch 回读数据库当前行, 以及镜像带 pgvector /
+ *              postgis 时扩展类型(vector / geometry)在 Quarkus 类加载下的取值。 这些路径依赖真实
+ *              PostgreSQL 方言,H2 下无法等价验证。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -77,8 +78,8 @@ public class PostgresDialectTest implements RealDbBackedTest {
 		lightDao.save(new PgJsonInfo("PGJ-1", "jsonb测试", "{\"k\":\"v1\",\"n\":42}"));
 		try {
 			// jsonb 路径取值:证明按 jsonb 存储而非字符串
-			assertEquals("v1", lightDao
-					.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGJ-1'", null, String.class));
+			assertEquals("v1", lightDao.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGJ-1'", null,
+					String.class));
 			assertEquals(42, lightDao
 					.getValue("select (payload->>'n')::int from sqltoy_pg_json where id = 'PGJ-1'", null, Integer.class)
 					.intValue());
@@ -88,8 +89,8 @@ public class PostgresDialectTest implements RealDbBackedTest {
 			// 更新 jsonb 列
 			loaded.setPayload("{\"k\":\"v2\",\"n\":7}");
 			assertEquals(1L, lightDao.update(loaded));
-			assertEquals("v2", lightDao
-					.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGJ-1'", null, String.class));
+			assertEquals("v2", lightDao.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGJ-1'", null,
+					String.class));
 		} finally {
 			lightDao.deleteByIds(PgJsonInfo.class, "PGJ-1");
 		}
@@ -137,12 +138,13 @@ public class PostgresDialectTest implements RealDbBackedTest {
 			PgJsonInfo exist = new PgJsonInfo("PGB-1", "批量1改", "{\"k\":\"b1x\"}");
 			assertEquals(1L, lightDao.saveOrUpdate(exist));
 			assertEquals("批量1改", lightDao.loadByIds(PgJsonInfo.class, "PGB-1").get(0).getName());
-			assertEquals("b1x", lightDao
-					.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGB-1'", null, String.class));
+			assertEquals("b1x", lightDao.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGB-1'", null,
+					String.class));
 			// 新增:saveOrUpdate 走 insert 分支
 			assertEquals(1L, lightDao.saveOrUpdate(new PgJsonInfo("PGB-4", "批量4", "{\"k\":\"b4\"}")));
-			assertEquals(4, lightDao.getValue("select count(1) from sqltoy_pg_json where id like 'PGB-%'", null,
-					Long.class).intValue());
+			assertEquals(4,
+					lightDao.getValue("select count(1) from sqltoy_pg_json where id like 'PGB-%'", null, Long.class)
+							.intValue());
 			// 重复主键的批量忽略插入不报错(PG on conflict do nothing)
 			lightDao.saveAllIgnoreExist(List.of(new PgJsonInfo("PGB-1", "重复", "{\"k\":\"dup\"}")));
 			assertEquals("批量1改", lightDao.loadByIds(PgJsonInfo.class, "PGB-1").get(0).getName());
@@ -164,8 +166,8 @@ public class PostgresDialectTest implements RealDbBackedTest {
 			});
 			assertNotNull(result);
 			assertTrue(result.getPayload().contains("after"), "返回实体应为更新后的行: " + result.getPayload());
-			assertEquals("after", lightDao
-					.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGF-1'", null, String.class));
+			assertEquals("after", lightDao.getValue("select payload->>'k' from sqltoy_pg_json where id = 'PGF-1'", null,
+					String.class));
 		} finally {
 			lightDao.deleteByIds(PgJsonInfo.class, "PGF-1");
 		}
@@ -197,8 +199,8 @@ public class PostgresDialectTest implements RealDbBackedTest {
 			String geometry = lightDao.getValue("select g from sqltoy_pg_geo where id = 'G-1'", null, String.class);
 			assertNotNull(geometry);
 			// 驱动返回 WKB 十六进制或文本,经 st_astext 复核几何内容
-			assertEquals("POINT(1 2)", lightDao
-					.getValue("select st_astext(g) from sqltoy_pg_geo where id = 'G-1'", null, String.class));
+			assertEquals("POINT(1 2)",
+					lightDao.getValue("select st_astext(g) from sqltoy_pg_geo where id = 'G-1'", null, String.class));
 		} finally {
 			ddl("drop table if exists sqltoy_pg_geo");
 		}

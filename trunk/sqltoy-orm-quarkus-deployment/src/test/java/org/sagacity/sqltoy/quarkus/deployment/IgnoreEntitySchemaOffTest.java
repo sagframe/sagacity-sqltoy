@@ -14,9 +14,9 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description ignoreEntitySchema 关闭态(默认)对照:解析保留 "schema.table" 完整前缀,
- *              autoDDL 对不存在的 schema 建表失败仅告警(core 既有语义:不阻断启动),
- *              数据库中不应出现任何位置的该表——锁定关闭态不发生 schema 剥离。
+ * @description ignoreEntitySchema 关闭态(默认)对照:解析保留 "schema.table" 完整前缀, autoDDL
+ *              对不存在的 schema 建表失败仅告警(core 既有语义:不阻断启动), 数据库中不应出现任何位置的该表——锁定关闭态不发生
+ *              schema 剥离。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
  */

@@ -10,8 +10,7 @@ import com.sqltoy.helloworld.vo.base.AbstractFruitOrderVO;
 /**
  * @project sqltoy-helloworld
  * @author zhongxuchen
- * @version 1.0.0
- * Table: sqltoy_fruit_order,Remark:查询汇总演示-水果订单表
+ * @version 1.0.0 Table: sqltoy_fruit_order,Remark:查询汇总演示-水果订单表
  */
 @SqlToyEntity
 public class FruitOrderVO extends AbstractFruitOrderVO {
@@ -24,17 +23,16 @@ public class FruitOrderVO extends AbstractFruitOrderVO {
 
 	/*---begin-constructor-area---don't-update-this-area--*/
 	/** pk constructor */
-	public FruitOrderVO(String fruitName,Integer orderMonth)
-	{
-		this.fruitName=fruitName;
-		this.orderMonth=orderMonth;
+	public FruitOrderVO(String fruitName, Integer orderMonth) {
+		this.fruitName = fruitName;
+		this.orderMonth = orderMonth;
 	}
 	/*---end-constructor-area---don't-update-this-area--*/
 
 	/**
-     * vo columns to String
-     */
-    @Override
+	 * vo columns to String
+	 */
+	@Override
 	public String toString() {
 		return super.toString();
 	}

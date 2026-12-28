@@ -7,9 +7,9 @@ import org.sagacity.sqltoy.plugins.function.IFunction;
 
 /**
  * @project sagacity-sqltoy
- * @description 测试用应用内函数转换器:把 sqltoy_upper(x) 转为 upper(x)。函数类位于应用自身(Quarkus 下在子加载器),
- *              用于验证 function-converts 按类名加载应用内函数类的路径(TCCL 优先)在 Quarkus 下畅通,
- *              以及构建期对该类的 native 反射登记。
+ * @description 测试用应用内函数转换器:把 sqltoy_upper(x) 转为 upper(x)。函数类位于应用自身(Quarkus
+ *              下在子加载器), 用于验证 function-converts 按类名加载应用内函数类的路径(TCCL 优先)在 Quarkus
+ *              下畅通, 以及构建期对该类的 native 反射登记。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

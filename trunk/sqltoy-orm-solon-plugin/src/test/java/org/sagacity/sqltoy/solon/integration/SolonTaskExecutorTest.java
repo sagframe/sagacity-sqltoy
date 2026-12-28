@@ -16,8 +16,7 @@ public class SolonTaskExecutorTest {
 
 	@Test
 	public void awaitTimeoutForcesShutdownNow() throws Exception {
-		ThreadPoolExecutor delegate = new ThreadPoolExecutor(1, 1, 60L, TimeUnit.SECONDS,
-				new LinkedBlockingQueue<>());
+		ThreadPoolExecutor delegate = new ThreadPoolExecutor(1, 1, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
 		SolonTaskExecutor executor = new SolonTaskExecutor(delegate, true, 1);
 		CountDownLatch started = new CountDownLatch(1);
 		CountDownLatch interrupted = new CountDownLatch(1);

@@ -39,11 +39,13 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description Elasticsearch 真实服务端到端验证:quarkus.sqltoy.elastic.* 配置在启动期装配为 ElasticEndpoint
- *              (多地址/单地址、超时、认证抢占开关)并完成 Rest5Client 初始化;lightDao.elastic() 经 &lt;eql&gt;
- *              完成 DSL 查询(条件块判空剔除、fields 提取、缓存翻译、findTop、findPage、terms 聚合)、原生 SQL
- *              查询(_sql 接口、游标分页)、端点切换(端点 id / 自定义 url)与错误响应转 DataAccessException。
- *              容器由 docker/docker-compose.yml 提供,探针取 target/elastic-probe.properties,不可达时整类跳过。
+ * @description Elasticsearch 真实服务端到端验证:quarkus.sqltoy.elastic.* 配置在启动期装配为
+ *              ElasticEndpoint (多地址/单地址、超时、认证抢占开关)并完成 Rest5Client
+ *              初始化;lightDao.elastic() 经 &lt;eql&gt; 完成 DSL 查询(条件块判空剔除、fields
+ *              提取、缓存翻译、findTop、findPage、terms 聚合)、原生 SQL 查询(_sql
+ *              接口、游标分页)、端点切换(端点 id / 自定义 url)与错误响应转 DataAccessException。 容器由
+ *              docker/docker-compose.yml 提供,探针取
+ *              target/elastic-probe.properties,不可达时整类跳过。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -101,8 +103,7 @@ public class ElasticRealServerTest implements RealDbBackedTest {
 		// TCP 可达不代表集群已就绪:等 yellow,最多 30 秒
 		boolean ready = false;
 		for (int i = 0; i < 60 && !ready; i++) {
-			ready = send("GET", "/_cluster/health?wait_for_status=yellow&timeout=1s", null, null)
-					.statusCode() == 200;
+			ready = send("GET", "/_cluster/health?wait_for_status=yellow&timeout=1s", null, null).statusCode() == 200;
 			if (!ready) {
 				Thread.sleep(500);
 			}
@@ -121,7 +122,8 @@ public class ElasticRealServerTest implements RealDbBackedTest {
 		String[][] docs = { { "E-1", "张三", "1", "28" }, { "E-2", "李四", "2", "35" }, { "E-3", "王五", "1", "42" },
 				{ "E-4", "赵六", "1", "24" } };
 		for (String[] doc : docs) {
-			bulk.append("{\"index\":{\"_index\":\"").append(INDEX).append("\",\"_id\":\"").append(doc[0]).append("\"}}\n");
+			bulk.append("{\"index\":{\"_index\":\"").append(INDEX).append("\",\"_id\":\"").append(doc[0])
+					.append("\"}}\n");
 			bulk.append("{\"staffId\":\"").append(doc[0]).append("\",\"staffName\":\"").append(doc[1])
 					.append("\",\"status\":").append(doc[2]).append(",\"age\":").append(doc[3]).append("}\n");
 		}
@@ -214,8 +216,7 @@ public class ElasticRealServerTest implements RealDbBackedTest {
 		// 参数对象:按参数名与属性名自动匹配提取
 		StaffQuery query = new StaffQuery();
 		query.setStatus(2);
-		List<?> byEntity = lightDao.elastic().sql("quarkus_es_staff").entity(query).resultType(StaffDocVO.class)
-				.find();
+		List<?> byEntity = lightDao.elastic().sql("quarkus_es_staff").entity(query).resultType(StaffDocVO.class).find();
 		assertEquals(1, byEntity.size());
 		assertEquals("李四", ((StaffDocVO) byEntity.get(0)).getStaffName());
 		// getOne:单行返回,无匹配返回 null
@@ -238,8 +239,8 @@ public class ElasticRealServerTest implements RealDbBackedTest {
 		assertEquals(1, page.getRows().size());
 		assertEquals("E-4", ((StaffDocVO) page.getRows().get(0)).getStaffId());
 		// 带条件的分页总数随条件变化
-		Page byStatus = lightDao.elastic().sql("quarkus_es_staff").names("status").values(1).resultType(StaffDocVO.class)
-				.findPage(new Page(2, 1));
+		Page byStatus = lightDao.elastic().sql("quarkus_es_staff").names("status").values(1)
+				.resultType(StaffDocVO.class).findPage(new Page(2, 1));
 		assertEquals(3, byStatus.getRecordCount());
 		assertEquals(2, byStatus.getRows().size());
 	}
@@ -277,7 +278,8 @@ public class ElasticRealServerTest implements RealDbBackedTest {
 	@Test
 	public void nativeSqlCursorPagingWalksThroughAllRows() {
 		// ES 原生 sql 不支持 limit/offset:采用 fetch_size + cursor 游标顺序翻页
-		Page first = lightDao.elastic().sql("quarkus_es_staff_sql").resultType(StaffDocVO.class).findPage(new Page(2, 1));
+		Page first = lightDao.elastic().sql("quarkus_es_staff_sql").resultType(StaffDocVO.class)
+				.findPage(new Page(2, 1));
 		assertEquals(2, first.getRows().size());
 		assertEquals("E-1", ((StaffDocVO) first.getRows().get(0)).getStaffId());
 		assertEquals("E-2", ((StaffDocVO) first.getRows().get(1)).getStaffId());
@@ -296,11 +298,11 @@ public class ElasticRealServerTest implements RealDbBackedTest {
 	@Test
 	public void endPointSelectsConfiguredOrCustomUrlEndpoint() {
 		// 端点 id:es2 为单地址端点
-		assertEquals(4, lightDao.elastic().sql("quarkus_es_staff").endPoint("es2").resultType(StaffDocVO.class).find()
-				.size());
+		assertEquals(4,
+				lightDao.elastic().sql("quarkus_es_staff").endPoint("es2").resultType(StaffDocVO.class).find().size());
 		// es1 为多地址端点(同一集群)
-		assertEquals(4, lightDao.elastic().sql("quarkus_es_staff").endPoint("es1").resultType(StaffDocVO.class).find()
-				.size());
+		assertEquals(4,
+				lightDao.elastic().sql("quarkus_es_staff").endPoint("es1").resultType(StaffDocVO.class).find().size());
 		// 未注册为端点 id 的值按自定义 url 处理:客户端在首次查询时惰性构建
 		String customUrl = baseUrl + "/" + INDEX + "/_search";
 		assertEquals(4, lightDao.elastic().sql("quarkus_es_staff").endPoint(customUrl).resultType(StaffDocVO.class)

@@ -18,8 +18,10 @@ import jakarta.inject.Inject;
 /**
  * @project sagacity-sqltoy
  * @description 启动日志健康检查(@QuarkusTest + LogCollectingTestResource):
- *              <li>quarkus.sqltoy.* 全部键被配置根识别,不产生 "Unrecognized configuration" 告警</li>
- *              <li>事务提交路径无 agroal "Closing ... prior to commit" 关闭时序告警(连接在 beforeCompletion 归还)</li>
+ *              <li>quarkus.sqltoy.* 全部键被配置根识别,不产生 "Unrecognized configuration"
+ *              告警</li>
+ *              <li>事务提交路径无 agroal "Closing ... prior to commit" 关闭时序告警(连接在
+ *              beforeCompletion 归还)</li>
  *              <li>sqltoy 出现在 "Installed features" 中(扩展被正确安装)</li>
  */
 @QuarkusTest
@@ -36,9 +38,9 @@ public class StartupLogTest implements RealDbBackedTest {
 	public void sqlToyConfigKeysAreAllRecognized() {
 		List<LogRecord> records = LogCollectingTestResource.current().getRecords();
 		assertFalse(records.isEmpty(), "应采集到启动日志");
-		List<String> unrecognized = records.stream().map(LogCollectingTestResource::format)
-				.filter(message -> message != null && message.contains("Unrecognized configuration")
-						&& message.contains("quarkus.sqltoy"))
+		List<String> unrecognized = records
+				.stream().map(LogCollectingTestResource::format).filter(message -> message != null
+						&& message.contains("Unrecognized configuration") && message.contains("quarkus.sqltoy"))
 				.toList();
 		assertTrue(unrecognized.isEmpty(), "quarkus.sqltoy.* 不应出现未识别配置告警: " + unrecognized);
 	}

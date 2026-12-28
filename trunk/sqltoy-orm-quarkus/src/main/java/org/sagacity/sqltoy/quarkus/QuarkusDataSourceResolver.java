@@ -16,12 +16,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 /**
  * @project sagacity-sqltoy
- * @description 数据源解析:默认数据源经 CDI(@Default DataSource bean)解析;
- *              命名数据源经 agroal 运行时工具 API({@link AgroalDataSourceUtil},
- *              Quarkus 不为命名数据源注册独立 CDI bean)。供 SqlToyContext 默认数据源
- *              与按名解析(getBean(数据源名))使用。
+ * @description 数据源解析:默认数据源经 CDI(@Default DataSource bean)解析; 命名数据源经 agroal
+ *              运行时工具 API({@link AgroalDataSourceUtil}, Quarkus 不为命名数据源注册独立 CDI
+ *              bean)。供 SqlToyContext 默认数据源 与按名解析(getBean(数据源名))使用。
  *              <p>
- *              不使用已标记 forRemoval 的 io.quarkus.agroal.runtime.DataSources,改用其替代 API AgroalDataSourceUtil。
+ *              不使用已标记 forRemoval 的 io.quarkus.agroal.runtime.DataSources,改用其替代
+ *              API AgroalDataSourceUtil。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -73,8 +73,8 @@ public class QuarkusDataSourceResolver {
 	}
 
 	/**
-	 * @return 默认数据源;未配置任何数据源时返回 null;仅存在唯一命名数据源时退化为该数据源,
-	 *         存在多个命名数据源且未指定默认时返回 null(由调用方明确报错,不静默落到任意库)
+	 * @return 默认数据源;未配置任何数据源时返回 null;仅存在唯一命名数据源时退化为该数据源, 存在多个命名数据源且未指定默认时返回
+	 *         null(由调用方明确报错,不静默落到任意库)
 	 */
 	public DataSource getDefault() {
 		return pickDefault(dataSources);

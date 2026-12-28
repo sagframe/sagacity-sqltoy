@@ -24,12 +24,14 @@ import io.smallrye.config.SmallRyeConfigBuilder;
 
 /**
  * @project sagacity-sqltoy
- * @description QuarkusMongoQuery 装配逻辑单测(不依赖 Mongo 服务):连接来源优先级为
- *              容器 MongoDatabase bean → 容器 MongoClient bean + 数据库名 → 按配置自建客户端
- *              (quarkus.sqltoy.mongo-connection-string → quarkus.mongodb.connection-string → 本地默认);
- *              数据库名 quarkus.sqltoy.mongo-database → quarkus.mongodb.database。另覆盖容器查询抛异常按"未找到"降级、
- *              重复 initialize 幂等、未初始化即使用的明确报错、自建客户端随登记表释放且缓存项被移除、容器连接不被关闭。
- *              真实服务端的功能验证见 deployment 模块的 MongoDB 端到端用例。
+ * @description QuarkusMongoQuery 装配逻辑单测(不依赖 Mongo 服务):连接来源优先级为 容器 MongoDatabase
+ *              bean → 容器 MongoClient bean + 数据库名 → 按配置自建客户端
+ *              (quarkus.sqltoy.mongo-connection-string →
+ *              quarkus.mongodb.connection-string → 本地默认); 数据库名
+ *              quarkus.sqltoy.mongo-database →
+ *              quarkus.mongodb.database。另覆盖容器查询抛异常按"未找到"降级、 重复 initialize
+ *              幂等、未初始化即使用的明确报错、自建客户端随登记表释放且缓存项被移除、容器连接不被关闭。 真实服务端的功能验证见
+ *              deployment 模块的 MongoDB 端到端用例。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -44,8 +46,8 @@ public class QuarkusMongoQueryTest {
 	private static final String MONGODB_CONNECTION_KEY = "quarkus.mongodb.connection-string";
 
 	/**
-	 * 指向无人监听端口且选主超时极短:未关闭的客户端执行操作会快速抛选主超时异常,
-	 * 已关闭的客户端则抛 IllegalStateException,据此区分"客户端是否被关闭"而无需真实服务
+	 * 指向无人监听端口且选主超时极短:未关闭的客户端执行操作会快速抛选主超时异常, 已关闭的客户端则抛
+	 * IllegalStateException,据此区分"客户端是否被关闭"而无需真实服务
 	 */
 	private static final String FAST_FAIL_URI = "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=300";
 
@@ -158,8 +160,8 @@ public class QuarkusMongoQueryTest {
 	public void mongoDatabaseBeanTakesPrecedenceOverClient() {
 		MongoDatabase beanDatabase = client.getDatabase("sqltoy_bean_db");
 		QuarkusMongoQuery query = new QuarkusMongoQuery();
-		sqlToyContext.setAppContext(context(beanDatabase, client,
-				runtimeConfig("quarkus.sqltoy.mongo-database=sqltoy_config_db")));
+		sqlToyContext.setAppContext(
+				context(beanDatabase, client, runtimeConfig("quarkus.sqltoy.mongo-database=sqltoy_config_db")));
 		query.initialize(sqlToyContext);
 		assertEquals("sqltoy_bean_db", databaseOf(query));
 	}
@@ -167,7 +169,8 @@ public class QuarkusMongoQueryTest {
 	@Test
 	public void containerMongoClientIsUsedWithConfiguredDatabase() {
 		QuarkusMongoQuery query = new QuarkusMongoQuery();
-		sqlToyContext.setAppContext(context(client, runtimeConfig("quarkus.sqltoy.mongo-database=sqltoy_container_db")));
+		sqlToyContext
+				.setAppContext(context(client, runtimeConfig("quarkus.sqltoy.mongo-database=sqltoy_container_db")));
 		query.initialize(sqlToyContext);
 		assertEquals("sqltoy_container_db", databaseOf(query));
 	}
@@ -249,7 +252,8 @@ public class QuarkusMongoQueryTest {
 	@Test
 	public void containerClientIsNotClosedByRegistry() {
 		QuarkusMongoQuery query = new QuarkusMongoQuery();
-		sqlToyContext.setAppContext(context(client, runtimeConfig("quarkus.sqltoy.mongo-database=sqltoy_container_db")));
+		sqlToyContext
+				.setAppContext(context(client, runtimeConfig("quarkus.sqltoy.mongo-database=sqltoy_container_db")));
 		query.initialize(sqlToyContext);
 		SqlToyResourceRegistry.closeAll();
 		// 容器提供的客户端不随登记表关闭:仍可发起操作(因地址不可达而快速失败,但不是"客户端已关闭"异常)

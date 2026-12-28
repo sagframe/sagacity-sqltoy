@@ -16,12 +16,14 @@ import jakarta.inject.Inject;
 /**
  * @project sagacity-sqltoy
  * @description sqltoy 对 Quarkus CDI(ArC) 的 IoC 桥接实现:
- *              <li>按名称获取:1、Quarkus 命名数据源优先(对应 sql xml 的 datasource 属性与 defaultDataSource);
- *              2、@Named 的 CDI bean(对应缓存翻译配置 service="beanName" 等按 bean 名称引用的场景);
- *              3、值为全限定类名时取该类型的容器实例(无则返回 null,不自行实例化)</li>
+ *              <li>按名称获取:1、Quarkus 命名数据源优先(对应 sql xml 的 datasource 属性与
+ *              defaultDataSource); 2、@Named 的 CDI bean(对应缓存翻译配置
+ *              service="beanName" 等按 bean 名称引用的场景); 3、值为全限定类名时取该类型的容器实例(无则返回
+ *              null,不自行实例化)</li>
  *              <li>按类型获取:委托 Arc 容器解析(容器内无 bean 时返回 null);按类型批量获取时逐 bean 取实例,
  *              同类型多个 bean 时各得其一</li>
- *              <li>containsBean 只做解析、不触发实例化(对齐 Spring ApplicationContext.containsBean)</li>
+ *              <li>containsBean 只做解析、不触发实例化(对齐 Spring
+ *              ApplicationContext.containsBean)</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -43,7 +45,8 @@ public class QuarkusAppContext implements AppContext {
 		if (Arc.container() == null) {
 			return false;
 		}
-		// update 2026-12-05 只做解析、不触发实例化:原实现经 getBean(name) != null 判断,而 InstanceHandle.isAvailable()
+		// update 2026-12-05 只做解析、不触发实例化:原实现经 getBean(name) != null 判断,而
+		// InstanceHandle.isAvailable()
 		// 内部就是 get() != null,一次存在性探测即把 @Dependent bean 创建出来且无人销毁
 		BeanManager beanManager = Arc.container().beanManager();
 		// 存在性只看解析集非空,不经 resolve:同名/同类型多 bean 时 resolve 按 CDI 规范抛
@@ -112,7 +115,8 @@ public class QuarkusAppContext implements AppContext {
 			return result;
 		}
 		for (Bean<?> bean : Arc.container().beanManager().getBeans(requiredType)) {
-			// update 2026-12-05 按bean逐个取实例:Bean.getQualifiers()恒含@Any,原实现拿它做instance(type, qualifiers)
+			// update 2026-12-05 按bean逐个取实例:Bean.getQualifiers()恒含@Any,原实现拿它做instance(type,
+			// qualifiers)
 			// 实际是类型级解析而非取该bean——同类型2个及以上bean时解析歧义,结果为空Map或同一实例重复
 			if (!(bean instanceof InjectableBean<?> injectable)) {
 				continue;

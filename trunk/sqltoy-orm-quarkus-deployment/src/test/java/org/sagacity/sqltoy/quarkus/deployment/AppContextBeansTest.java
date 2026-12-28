@@ -25,9 +25,9 @@ import jakarta.inject.Named;
 
 /**
  * @project sagacity-sqltoy
- * @description QuarkusAppContext 桥接语义回归:1)getBeansOfType 逐 bean 取实例(修复前拿 Bean.getQualifiers()
- *              做类型级解析,同类型多个 bean 时结果失真);2)containsBean 只解析不实例化(修复前一次存在性探测
- *              即把 @Dependent bean 创建出来),getBean 单次取用只创建一个实例
+ * @description QuarkusAppContext 桥接语义回归:1)getBeansOfType 逐 bean 取实例(修复前拿
+ *              Bean.getQualifiers() 做类型级解析,同类型多个 bean 时结果失真);2)containsBean
+ *              只解析不实例化(修复前一次存在性探测 即把 @Dependent bean 创建出来),getBean 单次取用只创建一个实例
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
  */

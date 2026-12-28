@@ -16,9 +16,10 @@ import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 
 /**
  * @project sagacity-sqltoy
- * @description updateSaveFetch(entity, EntityUpdateCallback, ...) 的实体代理预生成:core 运行期用 ByteBuddy 动态生成
- *              &lt;实体&gt;$$SqltoyEntityProxy 子类(get 取 ResultSet 当前行、set 回写当前行),native 镜像不能运行期
- *              定义新类,须在构建期生成并打入镜像,运行期 EntityResultSetProxy 按类名直接加载。与 spring-starter 的
+ * @description updateSaveFetch(entity, EntityUpdateCallback, ...) 的实体代理预生成:core
+ *              运行期用 ByteBuddy 动态生成 &lt;实体&gt;$$SqltoyEntityProxy 子类(get 取
+ *              ResultSet 当前行、set 回写当前行),native 镜像不能运行期 定义新类,须在构建期生成并打入镜像,运行期
+ *              EntityResultSetProxy 按类名直接加载。与 spring-starter 的
  *              native-entity-proxies(AOT 处理器)同能力;JVM 模式下预生成类同样优先生效(不再走动态生成)。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04

@@ -21,15 +21,18 @@ import jakarta.transaction.TransactionSynchronizationRegistry;
 /**
  * @project sagacity-sqltoy
  * @description 事务感知的连接工厂(对齐 Spring 的 DataSourceUtils / Solon 的 TranUtils 角色):
- *              事务激活时,同一数据源在同一事务内复用同一连接并随事务提交/回滚统一回收;
- *              非事务场景直开直关。连接的物理获取与事务 enlistment 由 Agroal 完成。
- *              <li>事务内连接以 DataSource 实例身份为 key 存入 TransactionSynchronizationRegistry,
- *              并注册 interposed 同步:提交路径在 beforeCompletion 归还(先于两阶段提交,
- *              消除 agroal "Closing open connection(s) prior to commit" 告警);回滚路径仅触发
+ *              事务激活时,同一数据源在同一事务内复用同一连接并随事务提交/回滚统一回收; 非事务场景直开直关。连接的物理获取与事务
+ *              enlistment 由 Agroal 完成。
+ *              <li>事务内连接以 DataSource 实例身份为 key 存入
+ *              TransactionSynchronizationRegistry, 并注册 interposed 同步:提交路径在
+ *              beforeCompletion 归还(先于两阶段提交, 消除 agroal "Closing open
+ *              connection(s) prior to commit" 告警);回滚路径仅触发
  *              afterCompletion,在此兜底归还(连接关闭幂等)</li>
- *              <li>update 2026-12-05 按事务状态分流:事务已标记回滚(rollback-only)时只复用本事务已登记的连接,
- *              否则抛出明确的 DataAccessException —— rollback-only 事务不允许再征用新连接(Agroal 在
- *              getConnection 处即拒绝 enlist,Narayana 的 TSR 也会拒绝 registerInterposedSynchronization),
+ *              <li>update 2026-12-05
+ *              按事务状态分流:事务已标记回滚(rollback-only)时只复用本事务已登记的连接, 否则抛出明确的
+ *              DataAccessException —— rollback-only 事务不允许再征用新连接(Agroal 在
+ *              getConnection 处即拒绝 enlist,Narayana 的 TSR 也会拒绝
+ *              registerInterposedSynchronization),
  *              原先统一走"取新连接+注册同步"会抛出与真实原因无关的泛化异常;需要继续执行请使用 REQUIRES_NEW</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
@@ -70,8 +73,8 @@ public class QuarkusConnectionFactory implements ConnectionFactory {
 					synchronizationRegistry.putResource(key, connection);
 				} catch (RuntimeException e) {
 					closeQuietly(connection);
-					throw new DataAccessException("failed to enlist the jdbc connection into the current JTA transaction",
-							e);
+					throw new DataAccessException(
+							"failed to enlist the jdbc connection into the current JTA transaction", e);
 				}
 				return connection;
 			}
@@ -178,8 +181,8 @@ public class QuarkusConnectionFactory implements ConnectionFactory {
 	}
 
 	/**
-	 * 事务完成前(beforeCompletion)归还连接池——agroal 在事务完成阶段自行处理提交/回滚,
-	 * 先归还可消除 "Closing open connection(s) prior to commit" 关闭时序告警
+	 * 事务完成前(beforeCompletion)归还连接池——agroal 在事务完成阶段自行处理提交/回滚, 先归还可消除 "Closing open
+	 * connection(s) prior to commit" 关闭时序告警
 	 */
 	private static final class ConnectionCleanup implements Synchronization {
 

@@ -9,8 +9,8 @@ import org.sagacity.sqltoy.config.annotation.Id;
 import org.sagacity.sqltoy.config.annotation.OneToMany;
 
 /**
- * AOT 测试夹具:被 Jandex 索引发现的父实体,经 @OneToMany 指向级联子表实体,
- * 用于验证 collectEntities 沿级联收集子表类型及其自定义主键生成器
+ * AOT 测试夹具:被 Jandex 索引发现的父实体,经 @OneToMany 指向级联子表实体, 用于验证 collectEntities
+ * 沿级联收集子表类型及其自定义主键生成器
  */
 @Entity(tableName = "sqltoy_q_cascade_parent")
 public class QCascadeParentEntity implements Serializable {

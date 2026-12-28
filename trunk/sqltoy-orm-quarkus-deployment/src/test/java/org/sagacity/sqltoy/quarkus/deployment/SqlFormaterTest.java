@@ -26,8 +26,8 @@ public class SqlFormaterTest implements RealDbBackedTest {
 	public static class FormaterProfile implements QuarkusTestProfile {
 		@Override
 		public Map<String, String> getConfigOverrides() {
-			return Map.of("quarkus.sqltoy.sql-formater", RecordingSqlFormater.class.getName(),
-					"quarkus.sqltoy.debug", "true");
+			return Map.of("quarkus.sqltoy.sql-formater", RecordingSqlFormater.class.getName(), "quarkus.sqltoy.debug",
+					"true");
 		}
 	}
 

@@ -10,8 +10,8 @@ import io.quarkus.builder.item.SimpleBuildItem;
 /**
  * @project sagacity-sqltoy
  * @description 增强期实体收集结果:实体类清单(启动期注册到 SqlToyContext 并登记反射)、关联类型清单
- *              (实体父类与 @OneToOne/@OneToMany 级联属性类型,仅登记反射)、实体上 @Id/@BusinessId 引用的
- *              主键生成器实现类清单(运行期经 Class.forName 实例化,native 下必须登记)。
+ *              (实体父类与 @OneToOne/@OneToMany 级联属性类型,仅登记反射)、实体上 @Id/@BusinessId
+ *              引用的 主键生成器实现类清单(运行期经 Class.forName 实例化,native 下必须登记)。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

@@ -20,11 +20,12 @@ import jakarta.transaction.Transactional;
 /**
  * @project sagacity-sqltoy
  * @description updateFetch 家族端到端验证(H2 / -Prealdb PostgreSQL 双模式可跑):
- *              <li>实体形态 updateFetch(entity, EntityUpdateCallback, uniqueProps):存在行→一次交互完成
- *              锁查、修改并返回更新后实体;不存在行→返回 null 且不 insert(与 updateSaveFetch 的本质差异)</li>
+ *              <li>实体形态 updateFetch(entity, EntityUpdateCallback,
+ *              uniqueProps):存在行→一次交互完成 锁查、修改并返回更新后实体;不存在行→返回 null 且不 insert(与
+ *              updateSaveFetch 的本质差异)</li>
  *              <li>updateSaveFetch 的 insert 分支:不存在行自动插入并返回</li>
- *              <li>sql 形态 updateFetch(QueryExecutor, UpdateRowHandler):可更新结果集上回调内 updateXxx、
- *              行提交由框架统一完成</li>
+ *              <li>sql 形态 updateFetch(QueryExecutor,
+ *              UpdateRowHandler):可更新结果集上回调内 updateXxx、 行提交由框架统一完成</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
  */

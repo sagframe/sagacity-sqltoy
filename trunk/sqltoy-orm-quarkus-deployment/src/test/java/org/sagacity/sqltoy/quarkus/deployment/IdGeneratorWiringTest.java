@@ -18,9 +18,10 @@ import jakarta.inject.Inject;
 /**
  * @project sagacity-sqltoy
  * @description 主键生成器装配验证:
- *              <li>@Id(generator) 声明在实体父类上:运行期沿父类链解析字段并使用该生成器(构建期收集同口径,
- *              见 SqlToyRegistrationProbeTest 的反射登记断言)</li>
- *              <li>@Id(generator="@bean(name)") 形式:经 AppContext 按 bean 名称复用容器实例,而非反射新建</li>
+ *              <li>@Id(generator) 声明在实体父类上:运行期沿父类链解析字段并使用该生成器(构建期收集同口径, 见
+ *              SqlToyRegistrationProbeTest 的反射登记断言)</li>
+ *              <li>@Id(generator="@bean(name)") 形式:经 AppContext 按 bean
+ *              名称复用容器实例,而非反射新建</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

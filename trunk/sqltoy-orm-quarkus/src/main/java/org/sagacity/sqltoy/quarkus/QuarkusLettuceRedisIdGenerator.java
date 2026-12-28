@@ -18,18 +18,25 @@ import io.lettuce.core.api.sync.RedisCommands;
  * @project sagacity-sqltoy
  * @description 基于 Lettuce 的 Quarkus 分布式 ID 生成器(应用引入 lettuce-core 后即为默认实现,也可经
  *              quarkus.sqltoy.distribute-id-generator-class 显式指定)。
- *              <li>连接地址读自 quarkus.sqltoy.redis.uri(默认 redis://127.0.0.1:6379),超时读自
- *              quarkus.sqltoy.redis.timeout-seconds;经 SqlToyContext 的 AppContext 取 CDI 托管的配置根,
- *              脱离 Quarkus 运行时(如单测)时回退到 MicroProfile Config 按键读取</li>
+ *              <li>连接地址读自 quarkus.sqltoy.redis.uri(默认
+ *              redis://127.0.0.1:6379),超时读自
+ *              quarkus.sqltoy.redis.timeout-seconds;经 SqlToyContext 的
+ *              AppContext 取 CDI 托管的配置根, 脱离 Quarkus 运行时(如单测)时回退到 MicroProfile
+ *              Config 按键读取</li>
  *              <li>本类由 sqltoy core 经 Class.forName 反射实例化(无参构造),不受容器生命周期管理,
- *              故客户端在 initialize 时登记到 {@link SqlToyResourceRegistry},应用关闭时统一释放</li>
- *              <li>update 2026-12-05 core 的 SqlToyDaoSupport 按 DAO 实例持有 DistributeIdGenerator,RedisIdGenerator
- *              也会各自实例化本类;为避免每个 DAO/主键生成器各建一套 Lettuce 客户端,同 URI+超时的实例共享
- *              一个 {@link RedisClient} 与连接,按引用计数释放(最后一个实例关闭时才真正 close/shutdown)</li>
- *              <li>计数 key 统一加固定框架标签前缀,最终形态 SQLTOY_GL_ID:[&lt;namespace&gt;:]&lt;tableName&gt;[:&lt;signature&gt;],
- *              与 Spring/Solon 版实现保持同一口径(便于 SCAN SQLTOY_GL_ID:* 检索);命名空间由框架在调用前拼入 key,
- *              distribute-id-key-namespace 配置在 Quarkus 下同样生效;直接调用 generateId 不会自动加命名空间</li>
- *              <li>本类引用 lettuce 类型,未引入 lettuce-core 的应用不会加载本类(部署模块按 classpath 条件登记)</li>
+ *              故客户端在 initialize 时登记到
+ *              {@link SqlToyResourceRegistry},应用关闭时统一释放</li>
+ *              <li>update 2026-12-05 core 的 SqlToyDaoSupport 按 DAO 实例持有
+ *              DistributeIdGenerator,RedisIdGenerator 也会各自实例化本类;为避免每个
+ *              DAO/主键生成器各建一套 Lettuce 客户端,同 URI+超时的实例共享 一个 {@link RedisClient}
+ *              与连接,按引用计数释放(最后一个实例关闭时才真正 close/shutdown)</li>
+ *              <li>计数 key 统一加固定框架标签前缀,最终形态
+ *              SQLTOY_GL_ID:[&lt;namespace&gt;:]&lt;tableName&gt;[:&lt;signature&gt;],
+ *              与 Spring/Solon 版实现保持同一口径(便于 SCAN SQLTOY_GL_ID:*
+ *              检索);命名空间由框架在调用前拼入 key, distribute-id-key-namespace 配置在 Quarkus
+ *              下同样生效;直接调用 generateId 不会自动加命名空间</li>
+ *              <li>本类引用 lettuce 类型,未引入 lettuce-core 的应用不会加载本类(部署模块按 classpath
+ *              条件登记)</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -52,8 +59,7 @@ public class QuarkusLettuceRedisIdGenerator implements DistributeIdGenerator, Au
 	private static final ConcurrentHashMap<String, SharedRedis> SHARED = new ConcurrentHashMap<String, SharedRedis>();
 
 	/**
-	 * 按 URI+超时 分段的初始化/关闭锁;避免不同 Redis 实例互相阻塞。锁对象随首次使用保留,
-	 * 不同 URI 数量有限,换取并发安全与无锁清理竞态。
+	 * 按 URI+超时 分段的初始化/关闭锁;避免不同 Redis 实例互相阻塞。锁对象随首次使用保留, 不同 URI 数量有限,换取并发安全与无锁清理竞态。
 	 */
 	private static final ConcurrentHashMap<String, Object> KEY_LOCKS = new ConcurrentHashMap<String, Object>();
 
@@ -159,8 +165,7 @@ public class QuarkusLettuceRedisIdGenerator implements DistributeIdGenerator, Au
 	}
 
 	/**
-	 * 释放当前实例持有的共享引用(幂等);最后一个引用释放时才关闭连接与客户端。应用关闭时由
-	 * SqlToyLifecycleObserver 经登记表调用
+	 * 释放当前实例持有的共享引用(幂等);最后一个引用释放时才关闭连接与客户端。应用关闭时由 SqlToyLifecycleObserver 经登记表调用
 	 */
 	public void shutdown() {
 		SharedRedis current;

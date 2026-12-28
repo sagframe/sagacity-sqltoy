@@ -8,8 +8,9 @@ import org.sagacity.sqltoy.config.annotation.Id;
 
 /**
  * @project sagacity-sqltoy
- * @description updateSaveFetch 验证实体:配置在 quarkus.sqltoy.native-entity-proxies 中,构建期预生成
- *              StockInfo$$SqltoyEntityProxy,运行期回调里 get 取 ResultSet 当前行、set 回写当前行
+ * @description updateSaveFetch 验证实体:配置在 quarkus.sqltoy.native-entity-proxies
+ *              中,构建期预生成 StockInfo$$SqltoyEntityProxy,运行期回调里 get 取 ResultSet
+ *              当前行、set 回写当前行
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

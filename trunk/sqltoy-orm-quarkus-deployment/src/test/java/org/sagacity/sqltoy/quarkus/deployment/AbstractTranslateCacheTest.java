@@ -21,9 +21,11 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description 缓存翻译验证(基类):sql.xml 中的 &lt;translate&gt; 经 translate 配置(sqltoy-translate.xml)加载字典
- *              到翻译缓存并完成列翻译;缓存实现由 quarkus.sqltoy.cache-type 决定(默认 ehcache,可选 caffeine),
- *              分别由 {@link EhcacheTranslateCacheTest} 与 {@link CaffeineTranslateCacheTest} 以不同 profile 启动验证。
+ * @description 缓存翻译验证(基类):sql.xml 中的 &lt;translate&gt; 经 translate
+ *              配置(sqltoy-translate.xml)加载字典 到翻译缓存并完成列翻译;缓存实现由
+ *              quarkus.sqltoy.cache-type 决定(默认 ehcache,可选 caffeine), 分别由
+ *              {@link EhcacheTranslateCacheTest} 与
+ *              {@link CaffeineTranslateCacheTest} 以不同 profile 启动验证。
  */
 public abstract class AbstractTranslateCacheTest implements RealDbBackedTest {
 
@@ -76,8 +78,7 @@ public abstract class AbstractTranslateCacheTest implements RealDbBackedTest {
 			// 参数全部为空时 #[...] 片段整体剔除,不做过滤
 			Map<String, Object> noFilter = new HashMap<>();
 			List<StaffInfoVO> all = lightDao.find("quarkus_find_by_name", noFilter, StaffInfoVO.class);
-			assertTrue(all.stream().anyMatch(row -> "OTHER-9".equals(row.getStaffId())),
-					"无条件查询应能查到 OTHER-9");
+			assertTrue(all.stream().anyMatch(row -> "OTHER-9".equals(row.getStaffId())), "无条件查询应能查到 OTHER-9");
 		} finally {
 			lightDao.deleteByIds(StaffInfo.class, "TRANS-1", "TRANS-2", "OTHER-9");
 		}
@@ -86,9 +87,9 @@ public abstract class AbstractTranslateCacheTest implements RealDbBackedTest {
 	@Test
 	public void translateConfigIsParsedIntoNamedCaches() {
 		TestDataSet.seedStatusDict(lightDao);
-		// sqltoy-translate.xml 位于 core 默认位置 classpath:sqltoy-translate.xml(未显式配置 translate-config)
-		assertTrue(sqlToyContext.getTranslateManager().existCache(TestDataSet.CACHE_STATUS),
-				"默认位置的翻译配置应被加载");
+		// sqltoy-translate.xml 位于 core 默认位置 classpath:sqltoy-translate.xml(未显式配置
+		// translate-config)
+		assertTrue(sqlToyContext.getTranslateManager().existCache(TestDataSet.CACHE_STATUS), "默认位置的翻译配置应被加载");
 		assertNotNull(sqlToyContext.getTranslateManager().getCacheConfig(TestDataSet.CACHE_STATUS));
 		// 首次使用后缓存数据来自字典表 sql(数组含 key 本身,index 1 为名称)
 		Map<String, Object[]> cacheData = sqlToyContext.getTranslateManager().getCacheData(TestDataSet.CACHE_STATUS,
@@ -103,10 +104,12 @@ public abstract class AbstractTranslateCacheTest implements RealDbBackedTest {
 		TestDataSet.seedStatusDict(lightDao);
 		// 单行源用 count 子查询(恒返 1 行)而非 (values ...) 表值构造器:oracle 不支持 values 构造器(ORA-63814),
 		// count 子查询带别名在 oracle/pg/H2/mssql 均可
-		List<StaffInfoVO> rows = lightDao.find("select 2 as status from (select count(1) as c from sqltoy_dict_detail) t",
-				(Map<String, Object>) null, StaffInfoVO.class);
+		List<StaffInfoVO> rows = lightDao.find(
+				"select 2 as status from (select count(1) as c from sqltoy_dict_detail) t", (Map<String, Object>) null,
+				StaffInfoVO.class);
 		assertEquals(1, rows.size());
-		// lightDao.translate(dataSet, cacheName, cacheType, cacheNameIndex, handler) 直接走翻译缓存
+		// lightDao.translate(dataSet, cacheName, cacheType, cacheNameIndex, handler)
+		// 直接走翻译缓存
 		lightDao.translate(rows, TestDataSet.CACHE_STATUS, "STATUS", 1, new TranslateHandler() {
 			@Override
 			public Object getKey(Object row) {

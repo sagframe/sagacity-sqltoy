@@ -13,10 +13,11 @@ import org.junit.jupiter.api.Assumptions;
 
 /**
  * @project sagacity-sqltoy
- * @description 真实服务探针(与 core 的 RealDbProbeSupport 同约定):用例读取 target/&lt;db&gt;-probe.properties
- *              (由 docker/probe-properties 模板在构建期复制而来)判定 PostgreSQL / MongoDB / Elasticsearch 是否就绪,
- *              不可达时<b>整类跳过</b>而不是报错,有容器时照常全量执行;加 -Dsqltoy.realdb.strict=true 则改为失败
- *              (避免 CI 里"没起容器也绿了")。
+ * @description 真实服务探针(与 core 的 RealDbProbeSupport 同约定):用例读取
+ *              target/&lt;db&gt;-probe.properties (由 docker/probe-properties
+ *              模板在构建期复制而来)判定 PostgreSQL / MongoDB / Elasticsearch 是否就绪,
+ *              不可达时<b>整类跳过</b>而不是报错,有容器时照常全量执行;加 -Dsqltoy.realdb.strict=true
+ *              则改为失败 (避免 CI 里"没起容器也绿了")。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -38,7 +39,8 @@ public final class RealServiceProbe {
 	private static final int TCP_TIMEOUT_MS = 800;
 
 	/**
-	 * 从地址中提取 host:port(兼容 jdbc:xxx://h:p/db、http://h:p、mongodb://h:p 与 oracle thin @//h:p/service)
+	 * 从地址中提取 host:port(兼容 jdbc:xxx://h:p/db、http://h:p、mongodb://h:p 与 oracle
+	 * thin @//h:p/service)
 	 */
 	private static final Pattern HOST_PORT_PATTERN = Pattern
 			.compile("(?:@//|://)(?:\\[([^\\]]+)\\]|([^/:;?]+)):(\\d+)");
@@ -105,8 +107,8 @@ public final class RealServiceProbe {
 	/**
 	 * 服务不可达即中止当前测试类(整类跳过);严格模式下抛出 AssertionError
 	 *
-	 * @param dbPrefix    探针前缀
-	 * @param defaultUrl  探针缺失时的默认地址
+	 * @param dbPrefix   探针前缀
+	 * @param defaultUrl 探针缺失时的默认地址
 	 */
 	public static void assumeReachable(String dbPrefix, String defaultUrl) {
 		String url = value(dbPrefix, "url", defaultUrl);

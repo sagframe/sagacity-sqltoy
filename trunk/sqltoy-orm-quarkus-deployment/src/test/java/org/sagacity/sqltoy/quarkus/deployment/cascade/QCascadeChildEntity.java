@@ -7,8 +7,8 @@ import org.sagacity.sqltoy.config.annotation.Entity;
 import org.sagacity.sqltoy.config.annotation.Id;
 
 /**
- * AOT 测试夹具:级联子表实体,@Id 引用自定义生成器。单元测试中刻意不放入 Jandex 索引,
- * 使其只能经父实体 @OneToMany 级联被发现,以隔离验证关联类型的生成器收集
+ * AOT 测试夹具:级联子表实体,@Id 引用自定义生成器。单元测试中刻意不放入 Jandex 索引, 使其只能经父实体 @OneToMany
+ * 级联被发现,以隔离验证关联类型的生成器收集
  */
 @Entity(tableName = "sqltoy_q_cascade_child")
 public class QCascadeChildEntity implements Serializable {

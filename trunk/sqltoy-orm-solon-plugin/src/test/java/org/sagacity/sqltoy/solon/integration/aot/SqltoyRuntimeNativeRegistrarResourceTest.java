@@ -40,8 +40,8 @@ public class SqltoyRuntimeNativeRegistrarResourceTest {
 	}
 
 	/**
-	 * solon 的资源 pattern 是正则:真实资源名里的 [ ] { } ? + 等必须被 quote,
-	 * 否则 x[y] 成字符类静默匹配错名、brace{a} 是非法量词致 native 构建失败
+	 * solon 的资源 pattern 是正则:真实资源名里的 [ ] { } ? + 等必须被 quote, 否则 x[y]
+	 * 成字符类静默匹配错名、brace{a} 是非法量词致 native 构建失败
 	 */
 	@Test
 	public void trickyNamesAreQuotedAndMatchExactly() throws Exception {
@@ -62,6 +62,7 @@ public class SqltoyRuntimeNativeRegistrarResourceTest {
 		// 目录名含元字符同样须 quote 后再补通配
 		Set<String> dirPatterns = patternsFor("classpath:sqltoy[1]");
 		String dirPattern = dirPatterns.stream().filter(p -> p.contains("sqltoy")).findFirst().orElseThrow();
-		assertTrue(Pattern.compile(dirPattern).matcher("sqltoy[1]/a.sql.xml").matches(), "目录名元字符须 quote: " + dirPattern);
+		assertTrue(Pattern.compile(dirPattern).matcher("sqltoy[1]/a.sql.xml").matches(),
+				"目录名元字符须 quote: " + dirPattern);
 	}
 }

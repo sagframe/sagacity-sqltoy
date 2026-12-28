@@ -28,8 +28,10 @@ import jakarta.inject.Inject;
 /**
  * @project sagacity-sqltoy
  * @description 显式配置覆盖与构建期包扫描的装配验证:
- *              <li>task-executor.target-pool-name 指向应用内 Executor bean 时复用容器实例,任务跑在应用池线程上</li>
- *              <li>mongo-query-class / distribute-id-generator-class 显式覆盖优先于按 classpath 的默认装配</li>
+ *              <li>task-executor.target-pool-name 指向应用内 Executor bean
+ *              时复用容器实例,任务跑在应用池线程上</li>
+ *              <li>mongo-query-class / distribute-id-generator-class 显式覆盖优先于按
+ *              classpath 的默认装配</li>
  *              <li>native-reflection-packages 在构建期按包扫描并登记反射(探针逐项断言)</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04

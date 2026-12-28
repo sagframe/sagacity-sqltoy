@@ -17,10 +17,11 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description quarkus.sqltoy.native-entity-proxies 实体代理预生成验证:updateSaveFetch(entity, EntityUpdateCallback)
- *              依赖 &lt;实体&gt;$$SqltoyEntityProxy 子类,配置后该类在构建期生成并进入运行时类路径(应用启动前即可加载,
- *              不依赖运行期 ByteBuddy 动态生成),回调中 get 读 ResultSet 当前行、set 回写当前行;native 镜像下这是
- *              该能力可用的前提。同时验证未配置的实体仍走 JVM 下的动态生成回退路径。
+ * @description quarkus.sqltoy.native-entity-proxies
+ *              实体代理预生成验证:updateSaveFetch(entity, EntityUpdateCallback) 依赖
+ *              &lt;实体&gt;$$SqltoyEntityProxy 子类,配置后该类在构建期生成并进入运行时类路径(应用启动前即可加载,
+ *              不依赖运行期 ByteBuddy 动态生成),回调中 get 读 ResultSet 当前行、set 回写当前行;native
+ *              镜像下这是 该能力可用的前提。同时验证未配置的实体仍走 JVM 下的动态生成回退路径。
  */
 @QuarkusTest
 public class EntityProxyTest implements RealDbBackedTest {
@@ -52,8 +53,7 @@ public class EntityProxyTest implements RealDbBackedTest {
 			});
 			assertNotNull(result);
 			// 回调拿到的实体是预生成的代理类(与启动前加载到的同一个 Class)
-			assertEquals(EntityResultSetProxy.proxyClassName(StockInfo.class),
-					callbackEntityClass.get().getName());
+			assertEquals(EntityResultSetProxy.proxyClassName(StockInfo.class), callbackEntityClass.get().getName());
 			assertEquals(90, result.getStockNum().intValue());
 			// set 已回写数据库
 			List<StockInfo> reloaded = lightDao.loadByIds(StockInfo.class, "ST-1");

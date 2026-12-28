@@ -26,8 +26,7 @@ public class SqlToyContextBuilderScanResourcesTest {
 	}
 
 	private static boolean foundHelloWorld(List<String> paths) {
-		return paths.stream()
-				.anyMatch(path -> path.replace('\\', '/').endsWith("mapper/sqltoy-helloworld.sql.xml"));
+		return paths.stream().anyMatch(path -> path.replace('\\', '/').endsWith("mapper/sqltoy-helloworld.sql.xml"));
 	}
 
 	@Test

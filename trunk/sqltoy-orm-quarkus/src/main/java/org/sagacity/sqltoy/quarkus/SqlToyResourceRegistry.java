@@ -13,8 +13,8 @@ import org.slf4j.LoggerFactory;
  *              {@link SqlToyLifecycleObserver} 在应用关闭时统一释放。
  *              <p>
  *              closeAll/closeAllAndSeal 先在同一把锁内原子取走当前全部登记项,再在锁外逐项关闭;并发关闭不会重复关闭
- *              同一资源,单项关闭失败(含 LinkageError)只记录日志、不中断其余资源。closeAllAndSeal 额外进入 closed
- *              状态,关闭开始后新登记的资源会立即关闭,避免应用关闭窗口内晚登记资源泄漏;open 供新应用生命周期开始时
+ *              同一资源,单项关闭失败(含 LinkageError)只记录日志、不中断其余资源。closeAllAndSeal 额外进入
+ *              closed 状态,关闭开始后新登记的资源会立即关闭,避免应用关闭窗口内晚登记资源泄漏;open 供新应用生命周期开始时
  *              清理上一批残留并重新开放登记。登记表的 JVM 静态作用域与 ClassLoader 一致,不支持同 ClassLoader 下
  *              多应用重叠运行(Quarkus 正常单应用;测试/热部署按 open → closeAllAndSeal 顺序复用)。
  *              </p>

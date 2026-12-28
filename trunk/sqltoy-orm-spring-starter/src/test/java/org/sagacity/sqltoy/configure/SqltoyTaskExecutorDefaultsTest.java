@@ -8,9 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 /**
- * 并行查询线程池的关闭语义默认值与装配:awaitTerminationSeconds 默认 30(原 -1 不等待),
- * 使关闭成为有界等待。Spring 侧超时后由 ThreadPoolTaskExecutor 仅告警、不中断剩余任务,
- * 与 Quarkus/Solon 自建池的强制 shutdownNow 有意不同,此处锁定 Spring 侧的默认值与装配不漂移
+ * 并行查询线程池的关闭语义默认值与装配:awaitTerminationSeconds 默认 30(原 -1 不等待), 使关闭成为有界等待。Spring
+ * 侧超时后由 ThreadPoolTaskExecutor 仅告警、不中断剩余任务, 与 Quarkus/Solon 自建池的强制 shutdownNow
+ * 有意不同,此处锁定 Spring 侧的默认值与装配不漂移
  */
 public class SqltoyTaskExecutorDefaultsTest {
 

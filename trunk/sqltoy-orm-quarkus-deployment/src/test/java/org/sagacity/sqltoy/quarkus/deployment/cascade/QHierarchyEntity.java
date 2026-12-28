@@ -8,8 +8,8 @@ import org.sagacity.sqltoy.config.annotation.Id;
 import org.sagacity.sqltoy.config.annotation.OneToMany;
 
 /**
- * AOT 测试夹具:继承声明了映射字段的父类,并经 @OneToMany 级联到同样带父类的子表实体,
- * 用于验证 collectEntities 的父类链/级联类型收集在"实体不在 Jandex 索引中"时经反射兜底
+ * AOT 测试夹具:继承声明了映射字段的父类,并经 @OneToMany 级联到同样带父类的子表实体, 用于验证 collectEntities
+ * 的父类链/级联类型收集在"实体不在 Jandex 索引中"时经反射兜底
  */
 @Entity(tableName = "sqltoy_q_hierarchy")
 public class QHierarchyEntity extends QHierarchyBase {

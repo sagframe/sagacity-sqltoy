@@ -38,8 +38,10 @@ import io.quarkus.paths.PathCollection;
  * @project sagacity-sqltoy
  * @description sqltoy 扩展的 native 支持:构建期登记 sqltoy 运行所需的反射(实体/级联类型/主键生成器/XML 解析
  *              模型/按类名配置的扩展点/条件集成类)与资源(sql.xml、缓存翻译配置、加解密密钥),登记清单与
- *              spring-starter 的 SqltoyBeanFactoryInitializationAotProcessor、solon-plugin 的
- *              SqltoyRuntimeNativeRegistrar 对称。JVM 模式下这些登记无副作用(仅进入 native 镜像配置)。
+ *              spring-starter 的
+ *              SqltoyBeanFactoryInitializationAotProcessor、solon-plugin 的
+ *              SqltoyRuntimeNativeRegistrar 对称。JVM 模式下这些登记无副作用(仅进入 native
+ *              镜像配置)。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -55,7 +57,8 @@ class SqlToyNativeProcessor {
 	private static final DotName NAMED = DotName.createSimple("jakarta.inject.Named");
 
 	/**
-	 * 框架固定反射:sql/翻译配置 XML 解析经 XMLUtil.setAttributes 反射赋值的模型类(缺失时 unpivot/tree-sort/环比等标签属性静默丢失)
+	 * 框架固定反射:sql/翻译配置 XML 解析经 XMLUtil.setAttributes 反射赋值的模型类(缺失时
+	 * unpivot/tree-sort/环比等标签属性静默丢失)
 	 */
 	private static final String[] XML_MODEL_CLASSES = { "org.sagacity.sqltoy.config.model.UnpivotModel",
 			"org.sagacity.sqltoy.config.model.ColsChainRelativeModel",
@@ -65,10 +68,12 @@ class SqlToyNativeProcessor {
 			"org.sagacity.sqltoy.translate.model.CheckerConfigModel" };
 
 	/**
-	 * lambda 条件体系(lambdaQuery/lambdaUpdate)经 writeReplace/SerializedLambda 序列化镜像提取属性元数据,
-	 * native 下需要 java 序列化注册;镜像类 org.sagacity.sqltoy.lambda.toolkit.SerializedLambda 是反序列化目标。
-	 * 注:此处仅登记序列化镜像,lambda 代理类本身须应用按方法显式 @LambdaDescriptor(interfaces=LambdaFn.class)
-	 * 注册(Quarkus 4.0.1 已废弃 class 级 lambdaCapturingTypes),否则代理类未注册致 writeReplace/序列化两路径均失败
+	 * lambda 条件体系(lambdaQuery/lambdaUpdate)经 writeReplace/SerializedLambda
+	 * 序列化镜像提取属性元数据, native 下需要 java 序列化注册;镜像类
+	 * org.sagacity.sqltoy.lambda.toolkit.SerializedLambda 是反序列化目标。
+	 * 注:此处仅登记序列化镜像,lambda
+	 * 代理类本身须应用按方法显式 @LambdaDescriptor(interfaces=LambdaFn.class) 注册(Quarkus 4.0.1
+	 * 已废弃 class 级 lambdaCapturingTypes),否则代理类未注册致 writeReplace/序列化两路径均失败
 	 */
 	private static final String[] SERIALIZATION_CLASSES = { "java.lang.invoke.SerializedLambda",
 			"org.sagacity.sqltoy.lambda.toolkit.SerializedLambda" };
@@ -80,7 +85,8 @@ class SqlToyNativeProcessor {
 			"org.opengauss.util.PGobject", "cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
 			"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
 			"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes",
-			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO 几何四元组,
+			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO
+			// 几何四元组,
 			// 漏登记则 native 下 available=false 静默回退 setString,报 ORA-00932 类型不匹配
 			"oracle.sql.ArrayDescriptor", "oracle.sql.ARRAY", "oracle.sql.StructDescriptor", "oracle.sql.STRUCT" };
 
@@ -90,21 +96,23 @@ class SqlToyNativeProcessor {
 	private static final String[] EXTENSION_CLASS_KEYS = { "unify-fields-handler", "translate-cache-manager",
 			"first-biz-code-trace", "type-handler", "data-source-selector", "connection-factory",
 			"fields-secure-provider", "desensitize-provider", "custom-filter-handler", "over-time-sql-handler",
-			"dialect-ddl-generator", "dynamic-cache-fetch", "dynamic-fecth-cache-manager", "distribute-id-generator-class",
-			"mongo-query-class", "json-provider" };
+			"dialect-ddl-generator", "dynamic-cache-fetch", "dynamic-fecth-cache-manager",
+			"distribute-id-generator-class", "mongo-query-class", "json-provider" };
 
 	/**
 	 * 缓存翻译配置的约定位置(与 sqltoy 默认 translateConfig 一致),任何模式下均登记进镜像
 	 */
-	private static final String[] DEFAULT_TRANSLATE_LOCATIONS = { "sqltoy-translate.xml", "translates/**", "sqltoy/**" };
+	private static final String[] DEFAULT_TRANSLATE_LOCATIONS = { "sqltoy-translate.xml", "translates/**",
+			"sqltoy/**" };
 
 	/**
 	 * 内置主键生成器实现类(实体 @Id 以别名引用时运行期按类名实例化);与 spring-starter 登记器同口径
 	 */
 	private static final String[] BUILT_IN_ID_GENERATORS = { "org.sagacity.sqltoy.plugins.id.impl.DefaultIdGenerator",
-			"org.sagacity.sqltoy.plugins.id.impl.NanoTimeIdGenerator", "org.sagacity.sqltoy.plugins.id.impl.RedisIdGenerator",
-			"org.sagacity.sqltoy.plugins.id.impl.SnowflakeIdGenerator", "org.sagacity.sqltoy.plugins.id.impl.ULIDGenerator",
-			"org.sagacity.sqltoy.plugins.id.impl.UUIDGenerator" };
+			"org.sagacity.sqltoy.plugins.id.impl.NanoTimeIdGenerator",
+			"org.sagacity.sqltoy.plugins.id.impl.RedisIdGenerator",
+			"org.sagacity.sqltoy.plugins.id.impl.SnowflakeIdGenerator",
+			"org.sagacity.sqltoy.plugins.id.impl.ULIDGenerator", "org.sagacity.sqltoy.plugins.id.impl.UUIDGenerator" };
 
 	/**
 	 * 内置 JsonProvider 候选 {marker 类, 实现类}(顺序即 core 运行期探测优先级)
@@ -112,16 +120,20 @@ class SqlToyNativeProcessor {
 	private static final String[][] JSON_PROVIDER_CANDIDATES = {
 			{ "com.alibaba.fastjson2.JSON", "org.sagacity.sqltoy.plugins.json.FastjsonJsonProvider" },
 			{ "tools.jackson.databind.ObjectMapper", "org.sagacity.sqltoy.plugins.json.Jackson3JsonProvider" },
-			{ "com.fasterxml.jackson.databind.ObjectMapper", "org.sagacity.sqltoy.plugins.json.Jackson2JsonProvider" } };
+			{ "com.fasterxml.jackson.databind.ObjectMapper",
+					"org.sagacity.sqltoy.plugins.json.Jackson2JsonProvider" } };
 
 	/**
-	 * Caffeine native 反射清单(与 GraalVM reachability 元数据仓库 caffeine 条目同口径,Spring Boot native
-	 * 经该仓库自动登记,Quarkus 不启用仓库故由扩展自行登记):LocalCacheFactory 运行期按配置 Class.forName
+	 * Caffeine native 反射清单(与 GraalVM reachability 元数据仓库 caffeine 条目同口径,Spring Boot
+	 * native 经该仓库自动登记,Quarkus 不启用仓库故由扩展自行登记):LocalCacheFactory 运行期按配置 Class.forName
 	 * 加载预生成缓存类(SSMSW 等),计数器/队列经 Unsafe.objectFieldOffset 反射取字段偏移,缺失则 native 运行期
-	 * ClassNotFoundException/字段偏移失败。按 caffeine 在 classpath 条件登记,版本差异缺失类由 addLoadable 跳过
+	 * ClassNotFoundException/字段偏移失败。按 caffeine 在 classpath 条件登记,版本差异缺失类由
+	 * addLoadable 跳过
 	 */
-	private static final String[] CAFFEINE_NATIVE_CLASSES = { "com.github.benmanes.caffeine.cache.BBHeader$ReadAndWriteCounterRef",
-			"com.github.benmanes.caffeine.cache.BBHeader$ReadCounterRef", "com.github.benmanes.caffeine.cache.BLCHeader$DrainStatusRef",
+	private static final String[] CAFFEINE_NATIVE_CLASSES = {
+			"com.github.benmanes.caffeine.cache.BBHeader$ReadAndWriteCounterRef",
+			"com.github.benmanes.caffeine.cache.BBHeader$ReadCounterRef",
+			"com.github.benmanes.caffeine.cache.BLCHeader$DrainStatusRef",
 			"com.github.benmanes.caffeine.cache.BaseMpscLinkedArrayQueueColdProducerFields",
 			"com.github.benmanes.caffeine.cache.BaseMpscLinkedArrayQueueConsumerFields",
 			"com.github.benmanes.caffeine.cache.BaseMpscLinkedArrayQueueProducerFields",
@@ -158,7 +170,8 @@ class SqlToyNativeProcessor {
 	void registerNativeResources(SqlToyNativeResourcesBuildItem resources,
 			BuildProducer<NativeImageResourceBuildItem> nativeResources,
 			BuildProducer<NativeImageResourcePatternsBuildItem> patterns) {
-		patterns.produce(NativeImageResourcePatternsBuildItem.builder().includeGlobs(DEFAULT_TRANSLATE_LOCATIONS).build());
+		patterns.produce(
+				NativeImageResourcePatternsBuildItem.builder().includeGlobs(DEFAULT_TRANSLATE_LOCATIONS).build());
 		List<String> explicit = new ArrayList<>(resources.getSqlXmlResources());
 		explicit.addAll(resources.getTranslateConfigResources());
 		// 字段加解密密钥:以 classpath: 形式配置时是 classpath 资源(其余形态为密钥内容或文件系统路径);
@@ -185,8 +198,8 @@ class SqlToyNativeProcessor {
 	/**
 	 * core 中需推迟到运行期初始化的类(native-only,JVM 模式忽略,零功能影响):
 	 * NumberUtil/StandardUUIDv7Generator 持有静态 SecureRandom,构建期初始化会把 Random 实例固化进镜像堆
-	 * (种子不变,GraalVM 禁止);TranslateEhcacheManager/ULIDGenerator 硬引用 optional 的 ehcache/ulid-creator,
-	 * 推迟到运行期初始化避免未引入相应依赖的应用构建期初始化失败
+	 * (种子不变,GraalVM 禁止);TranslateEhcacheManager/ULIDGenerator 硬引用 optional 的
+	 * ehcache/ulid-creator, 推迟到运行期初始化避免未引入相应依赖的应用构建期初始化失败
 	 */
 	@BuildStep
 	void runtimeInitCoreClasses(BuildProducer<RuntimeInitializedClassBuildItem> runtimeInit) {
@@ -199,11 +212,11 @@ class SqlToyNativeProcessor {
 	}
 
 	/**
-	 * sqltoy 含大量 optional 集成(elastic/httpclient5、各 JDBC 驱动的扩展类型、ehcache/ulid 等),core 的
-	 * 结果集/参数/方言处理对这些驱动类型有硬引用。Quarkus 默认 --link-at-build-time 会在构建期强制链接
-	 * 所有可达类,未引入相应 optional 依赖的应用即构建失败。产出本构建项让 Quarkus 改用运行期链接
-	 * (跳过 --link-at-build-time,与 Spring Boot native 的 --future-defaults 同效),缺失的 optional 类
-	 * 推迟到真正使用时才加载——用到才加依赖,无需解耦 core
+	 * sqltoy 含大量 optional 集成(elastic/httpclient5、各 JDBC 驱动的扩展类型、ehcache/ulid
+	 * 等),core 的 结果集/参数/方言处理对这些驱动类型有硬引用。Quarkus 默认 --link-at-build-time 会在构建期强制链接
+	 * 所有可达类,未引入相应 optional 依赖的应用即构建失败。产出本构建项让 Quarkus 改用运行期链接 (跳过
+	 * --link-at-build-time,与 Spring Boot native 的 --future-defaults 同效),缺失的
+	 * optional 类 推迟到真正使用时才加载——用到才加依赖,无需解耦 core
 	 */
 	@BuildStep
 	NativeImageAllowIncompleteClasspathBuildItem allowIncompleteClasspath() {
@@ -243,11 +256,12 @@ class SqlToyNativeProcessor {
 				addLoadable(full, List.of(CAFFEINE_NATIVE_CLASSES));
 			}
 			if (present(appClassLoader, "io.lettuce.core.RedisClient")) {
-				addLoadable(full,
-						List.of("io.lettuce.core.RedisClient", "org.sagacity.sqltoy.quarkus.QuarkusLettuceRedisIdGenerator"));
+				addLoadable(full, List.of("io.lettuce.core.RedisClient",
+						"org.sagacity.sqltoy.quarkus.QuarkusLettuceRedisIdGenerator"));
 			}
 			if (present(appClassLoader, "com.mongodb.client.MongoClient")) {
-				addLoadable(full, List.of("com.mongodb.client.MongoClient", "org.sagacity.sqltoy.quarkus.QuarkusMongoQuery"));
+				addLoadable(full,
+						List.of("com.mongodb.client.MongoClient", "org.sagacity.sqltoy.quarkus.QuarkusMongoQuery"));
 			}
 			// 内置 JsonProvider:marker 与实现均登记(支持运行期切换与探测降级,运行期按 marker 探测)
 			for (String[] candidate : JSON_PROVIDER_CANDIDATES) {
@@ -272,8 +286,8 @@ class SqlToyNativeProcessor {
 					full.add(clazz.getName());
 				}
 			} catch (Exception e) {
-				LOGGER.warn("sqltoy: native reflection package scan failed for [{}], classes may be incomplete!", pattern,
-						e);
+				LOGGER.warn("sqltoy: native reflection package scan failed for [{}], classes may be incomplete!",
+						pattern, e);
 			}
 		}
 		// lambda 序列化镜像
@@ -285,8 +299,8 @@ class SqlToyNativeProcessor {
 	}
 
 	/**
-	 * 为按类名配置的扩展点登记反射:值为类名(含 ".")才登记,bean 名称形式由 CDI 容器保障;
-	 * 构建期索引中 @Named 声明的名称视为 bean 名称跳过(含点的 bean 名不再误判为类名产生告警)
+	 * 为按类名配置的扩展点登记反射:值为类名(含 ".")才登记,bean 名称形式由 CDI 容器保障; 构建期索引中 @Named 声明的名称视为 bean
+	 * 名称跳过(含点的 bean 名不再误判为类名产生告警)
 	 */
 	private static void addConfiguredExtensionClasses(LinkedHashSet<String> out, Set<String> namedBeans) {
 		for (String key : EXTENSION_CLASS_KEYS) {
@@ -333,9 +347,9 @@ class SqlToyNativeProcessor {
 	}
 
 	/**
-	 * 以应用运行期依赖模型构建独立类加载器:仅含应用自身与其运行期/测试依赖,parent 取平台类加载器
-	 * (只暴露 JDK 平台类),从而隔离增强期类加载器里的 Quarkus 构建工具类(如 jackson),避免条件装配误判;
-	 * 不依赖 Jandex 索引,未索引的可选依赖(lettuce/caffeine 等)也能正确探测
+	 * 以应用运行期依赖模型构建独立类加载器:仅含应用自身与其运行期/测试依赖,parent 取平台类加载器 (只暴露 JDK
+	 * 平台类),从而隔离增强期类加载器里的 Quarkus 构建工具类(如 jackson),避免条件装配误判; 不依赖 Jandex
+	 * 索引,未索引的可选依赖(lettuce/caffeine 等)也能正确探测
 	 */
 	private static URLClassLoader applicationClassLoader(CurateOutcomeBuildItem curateOutcome) {
 		ApplicationModel model = curateOutcome.getApplicationModel();
@@ -367,8 +381,8 @@ class SqlToyNativeProcessor {
 	}
 
 	/**
-	 * classpath: 前缀配置值归一为镜像资源名:前缀大小写不敏感、去掉前缀与可能的起始"/"(与 core 的
-	 * FileUtil 解析口径一致);非 classpath: 形态返回 null(值为密钥内容或文件系统路径,不登记镜像资源)
+	 * classpath: 前缀配置值归一为镜像资源名:前缀大小写不敏感、去掉前缀与可能的起始"/"(与 core 的 FileUtil 解析口径一致);非
+	 * classpath: 形态返回 null(值为密钥内容或文件系统路径,不登记镜像资源)
 	 */
 	static String toClasspathResource(String value) {
 		String trimmed = value.trim();
@@ -383,9 +397,10 @@ class SqlToyNativeProcessor {
 	}
 
 	/**
-	 * 资源名转只命中自身的 glob 字面模式:Graal 把 ? [ ] { } 视为 glob 元字符,未转义直接判非法模式
-	 * (native 构建报 invalid glob patterns),须加 \ 转义;* 由 Quarkus 的 NativeImageResourceConfigStep
+	 * 资源名转只命中自身的 glob 字面模式:Graal 把 ? [ ] { } 视为 glob 元字符,未转义直接判非法模式 (native 构建报
+	 * invalid glob patterns),须加 \ 转义;* 由 Quarkus 的 NativeImageResourceConfigStep
 	 * 统一转义,此处不处理以免双重转义。转义只作用于镜像登记,运行期加载用的是未转义的真实资源名
+	 * 
 	 * @param resource 真实 classpath 资源名
 	 * @return 只命中该资源名的 glob 模式
 	 */

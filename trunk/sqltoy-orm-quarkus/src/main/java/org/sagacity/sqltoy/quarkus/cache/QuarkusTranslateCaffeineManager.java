@@ -16,11 +16,13 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 
 /**
  * @project sagacity-sqltoy
- * @description 基于原生 Caffeine 的缓存翻译管理器(Quarkus 环境无 Spring 的 CaffeineCacheManager,故不依赖
- *              Spring Cache 抽象直接管理 Cache 对象):应用引入 caffeine 依赖并配置
- *              quarkus.sqltoy.cache-type=caffeine 时启用(扩展按 classpath 条件装配为本管理器)。
- *              <li>规格语义与 Spring 版 TranslateCaffeineManager 对齐:heap 为缓存最大条数(<100 时统一按 1000),
- *              keepAlive 为写入后过期秒数;caffeine 仅 heap 层,offHeap/diskSize 配置被忽略</li>
+ * @description 基于原生 Caffeine 的缓存翻译管理器(Quarkus 环境无 Spring 的
+ *              CaffeineCacheManager,故不依赖 Spring Cache 抽象直接管理 Cache 对象):应用引入
+ *              caffeine 依赖并配置 quarkus.sqltoy.cache-type=caffeine 时启用(扩展按
+ *              classpath 条件装配为本管理器)。
+ *              <li>规格语义与 Spring 版 TranslateCaffeineManager 对齐:heap 为缓存最大条数(<100
+ *              时统一按 1000), keepAlive 为写入后过期秒数;caffeine 仅 heap
+ *              层,offHeap/diskSize 配置被忽略</li>
  *              <li>缓存对象按 cacheName 隔离、随本管理器实例销毁而释放;put(null) 表示清空</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
@@ -110,8 +112,8 @@ public class QuarkusTranslateCaffeineManager extends TranslateCacheManager {
 	}
 
 	/**
-	 * 驱动全部缓存执行挂起的维护动作(条数驱逐/过期清理)。caffeine 的驱逐是摊销异步进行的,
-	 * 写入高峰后缓存规模可能短暂超过 heap 上限,需要即时收敛(如加载完初始缓存)时可显式调用
+	 * 驱动全部缓存执行挂起的维护动作(条数驱逐/过期清理)。caffeine 的驱逐是摊销异步进行的, 写入高峰后缓存规模可能短暂超过 heap
+	 * 上限,需要即时收敛(如加载完初始缓存)时可显式调用
 	 */
 	public void cleanUp() {
 		for (Cache<String, HashMap<String, Object[]>> cache : caches.values()) {

@@ -21,16 +21,17 @@ import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 /**
  * @project sagacity-sqltoy
  * @description 测试探针(仅测试类路径):把增强期产出的 native 相关注册结果(反射/资源/模式/序列化/特性/生成类)
- *              作为生成资源放进应用归档,供 JVM 模式下的测试断言——相当于 Spring 侧对 AOT 生成元数据的校验。
- *              本机无 GraalVM 时,这是对"native 登记是否齐备"最接近真实构建的验证层。
+ *              作为生成资源放进应用归档,供 JVM 模式下的测试断言——相当于 Spring 侧对 AOT 生成元数据的校验。 本机无
+ *              GraalVM 时,这是对"native 登记是否齐备"最接近真实构建的验证层。
  *              <p>
  *              用生成资源而非临时文件:多 profile 的增强会交错发生,共享临时文件会被其他 profile 的增强覆盖,
- *              导致断言读到别的 profile 的登记结果;生成资源随各自应用归档隔离,测试经 classpath 读到的必然是本次启动的结果。
+ *              导致断言读到别的 profile 的登记结果;生成资源随各自应用归档隔离,测试经 classpath
+ *              读到的必然是本次启动的结果。
  *              <p>
  *              调度说明:Quarkus 构建链只纳入"从终态 build item 可达"的步骤。只消费不产出的步骤会被剪枝;
- *              {@code @Produce} 属弱产出,同样不会让步骤被执行(实测 ArtifactResultBuildItem 亦无效)。
- *              dev/test 模式下 {@link RuntimeApplicationShutdownBuildItem} 被注册为终态 item,
- *              故本步骤真实产出它(携带空关闭任务)以保证必然进入构建链。
+ *              {@code @Produce} 属弱产出,同样不会让步骤被执行(实测 ArtifactResultBuildItem
+ *              亦无效)。 dev/test 模式下 {@link RuntimeApplicationShutdownBuildItem}
+ *              被注册为终态 item, 故本步骤真实产出它(携带空关闭任务)以保证必然进入构建链。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -70,8 +71,8 @@ class SqlToyRegistrationProbe {
 			}
 		}
 		lines.add("charsets-all:" + !charsets.isEmpty());
-		generatedResources.produce(new GeneratedResourceBuildItem(RESOURCE,
-				String.join("\n", lines).getBytes(StandardCharsets.UTF_8)));
+		generatedResources.produce(
+				new GeneratedResourceBuildItem(RESOURCE, String.join("\n", lines).getBytes(StandardCharsets.UTF_8)));
 		// 空关闭任务:仅为取得调度资格,应用关闭时无任何副作用
 		return new RuntimeApplicationShutdownBuildItem(() -> {
 		});

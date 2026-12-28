@@ -8,8 +8,9 @@ import org.sagacity.sqltoy.integration.DistributeIdGenerator;
 
 /**
  * @project sagacity-sqltoy
- * @description 测试用分布式 ID 生成器(不依赖 Redis):验证 quarkus.sqltoy.distribute-id-generator-class
- *              显式覆盖时,sqltoy 使用配置指定的实现而非按 classpath 装配的内置 Lettuce 实现
+ * @description 测试用分布式 ID 生成器(不依赖 Redis):验证
+ *              quarkus.sqltoy.distribute-id-generator-class 显式覆盖时,sqltoy
+ *              使用配置指定的实现而非按 classpath 装配的内置 Lettuce 实现
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

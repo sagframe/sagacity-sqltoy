@@ -82,7 +82,8 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 			"org.opengauss.util.PGobject", "cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
 			"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
 			"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes",
-			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO 几何四元组,
+			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO
+			// 几何四元组,
 			// 漏登记则 native 下 available=false 静默回退 setString,报 ORA-00932 类型不匹配
 			"oracle.sql.ArrayDescriptor", "oracle.sql.ARRAY", "oracle.sql.StructDescriptor", "oracle.sql.STRUCT" };
 
@@ -176,8 +177,8 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	}
 
 	/**
-	 * 登记实体的父类链与 @OneToOne/@OneToMany 级联属性类型(与 Quarkus deployment 实体收集同口径):
-	 * sqltoy 解析实体沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记则继承字段静默丢失
+	 * 登记实体的父类链与 @OneToOne/@OneToMany 级联属性类型(与 Quarkus deployment 实体收集同口径): sqltoy
+	 * 解析实体沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记则继承字段静默丢失
 	 */
 	private void registerEntityHierarchy(RuntimeHints hints, Class<?> entityClass) {
 		Class<?> superClass = entityClass.getSuperclass();
@@ -238,8 +239,8 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	}
 
 	/**
-	 * 非 @Entity 的反射类:resultType DTO/VO、SQL按名引用的类等,由应用按全限定类名人工登记;
-	 * 逐个注册 MemberCategory.values(),避免 native 运行期反射字段/方法时
+	 * 非 @Entity 的反射类:resultType DTO/VO、SQL按名引用的类等,由应用按全限定类名人工登记; 逐个注册
+	 * MemberCategory.values(),避免 native 运行期反射字段/方法时
 	 * MissingReflectionRegistrationError
 	 */
 	private void registerNativeReflectionClasses(RuntimeHints hints, SqlToyContextProperties properties) {
@@ -255,8 +256,8 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	}
 
 	/**
-	 * 非 @Entity 的反射类包路径:VO/DTO 较多时按包批量扫描,包下全部类注册
-	 * MemberCategory.values(),避免 native 运行期反射字段/方法时 MissingReflectionRegistrationError
+	 * 非 @Entity 的反射类包路径:VO/DTO 较多时按包批量扫描,包下全部类注册 MemberCategory.values(),避免 native
+	 * 运行期反射字段/方法时 MissingReflectionRegistrationError
 	 */
 	private void registerNativeReflectionPackages(RuntimeHints hints, SqlToyContextProperties properties) {
 		if (properties.getNativeReflectionPackages() == null) {
@@ -282,8 +283,8 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 
 	/**
 	 * native-entity-proxies:为使用 updateSaveFetch(EntityUpdateCallback) 的实体在构建期预生成
-	 * EntityResultSetProxy 子类,写入镜像并注册反射;运行期 EntityResultSetProxy 直接按类名加载,
-	 * 不再做 ByteBuddy 动态类生成
+	 * EntityResultSetProxy 子类,写入镜像并注册反射;运行期 EntityResultSetProxy 直接按类名加载, 不再做
+	 * ByteBuddy 动态类生成
 	 */
 	private void registerNativeEntityProxies(RuntimeHints hints, GeneratedFiles code,
 			SqlToyContextProperties properties) {
@@ -312,17 +313,17 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 				}
 			} catch (Throwable e) {
 				logger.warn("sqltoy aot: failed to generate EntityResultSetProxy for [{}], native updateSaveFetch "
-						+ "callback for this entity will not work; check final/constructor/byte-buddy dependency!", className,
-						e);
+						+ "callback for this entity will not work; check final/constructor/byte-buddy dependency!",
+						className, e);
 			}
 		}
 	}
 
 	/**
-	 * 构建期把 sql 与翻译配置展开成具体 classpath 资源名清单并烤成资源:native 运行期直接读清单,
-	 * 不再依赖 Spring resolver 枚举目录。GraalVM 各版本给运行期的 resource: URL 形态不同
-	 * (CE 25.0.5.1 为 resource:/N!/path 且百分号编码、Oracle 25.0.4 为 resource:/path),
-	 * Spring 的 jar 根判定在前者下会漏掉依赖 jar 中的 sql 资源;构建期在 JVM 上枚举可绕开该差异
+	 * 构建期把 sql 与翻译配置展开成具体 classpath 资源名清单并烤成资源:native 运行期直接读清单, 不再依赖 Spring
+	 * resolver 枚举目录。GraalVM 各版本给运行期的 resource: URL 形态不同 (CE 25.0.5.1 为
+	 * resource:/N!/path 且百分号编码、Oracle 25.0.4 为 resource:/path), Spring 的 jar
+	 * 根判定在前者下会漏掉依赖 jar 中的 sql 资源;构建期在 JVM 上枚举可绕开该差异
 	 */
 	private void bakeNativeResourceLists(RuntimeHints hints, GeneratedFiles files, SqlToyContextProperties properties,
 			ConfigurableListableBeanFactory beanFactory) {
@@ -392,8 +393,7 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 				}
 			}
 			List<File> fileRoots = new ArrayList<>();
-			for (Resource root : resolver
-					.getResources(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX + base)) {
+			for (Resource root : resolver.getResources(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX + base)) {
 				if ("file".equals(root.getURL().getProtocol())) {
 					fileRoots.add(new File(root.getURL().toURI()));
 				}
@@ -479,7 +479,8 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 		}
 		String trimmed = path.trim();
 		// update 2026-12-06 前缀剥离与运行期同口径:core 对 classpath:/classpath*: 大小写不敏感
-		// (SqlResourceScanner/TranslateConfigParse/FieldsRSASecureProvider 均 toLowerCase 后判别),
+		// (SqlResourceScanner/TranslateConfigParse/FieldsRSASecureProvider 均
+		// toLowerCase 后判别),
 		// 任意大小写的前缀都按 classpath: 剥离,避免 CLASSPATH:foo 连前缀整串落成 pattern、
 		// 真实资源反而在镜像内缺失;资源名本体保持原样
 		String lower = trimmed.toLowerCase(Locale.ROOT);
@@ -505,8 +506,8 @@ class SqltoyBeanFactoryInitializationAotProcessor implements BeanFactoryInitiali
 	}
 
 	/**
-	 * 资源名里的 ? [ ] { } 是 Graal 的 glob 元字符,未转义会被判非法模式致 native 构建失败
-	 * (invalid glob patterns),须加 \ 转义;* 是配置里有意的通配(目录 /** 与 Ant 形态),保留不转义。
+	 * 资源名里的 ? [ ] { } 是 Graal 的 glob 元字符,未转义会被判非法模式致 native 构建失败 (invalid glob
+	 * patterns),须加 \ 转义;* 是配置里有意的通配(目录 /** 与 Ant 形态),保留不转义。
 	 * 转义只作用于镜像登记,运行期加载用的是未转义的真实资源名。与 Quarkus 部署模块同口径
 	 */
 	private static String escapeResourceGlob(String pattern) {

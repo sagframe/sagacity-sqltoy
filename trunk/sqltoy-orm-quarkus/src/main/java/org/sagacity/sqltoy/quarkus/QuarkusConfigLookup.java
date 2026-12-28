@@ -7,9 +7,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * @project sagacity-sqltoy
- * @description 扩展内"非 CDI 管理"组件(由 sqltoy core 反射实例化的分布式 ID 生成器、Mongo 查询实现等)读取配置的统一入口:
- *              优先取 CDI 托管的配置根/bean,AppContext 不可用或容器内无该 bean(脱离 Quarkus 的单测、
- *              合成 bean 未注册等)时回退到 MicroProfile Config 按键读取;容器查询抛异常按"未找到"处理,不阻断回退。
+ * @description 扩展内"非 CDI 管理"组件(由 sqltoy core 反射实例化的分布式 ID 生成器、Mongo
+ *              查询实现等)读取配置的统一入口: 优先取 CDI 托管的配置根/bean,AppContext 不可用或容器内无该
+ *              bean(脱离 Quarkus 的单测、 合成 bean 未注册等)时回退到 MicroProfile Config
+ *              按键读取;容器查询抛异常按"未找到"处理,不阻断回退。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

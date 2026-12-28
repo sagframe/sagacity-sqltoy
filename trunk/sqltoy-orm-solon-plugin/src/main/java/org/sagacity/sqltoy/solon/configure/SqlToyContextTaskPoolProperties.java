@@ -13,10 +13,10 @@ import org.sagacity.sqltoy.SqlToyConstants;
  */
 public class SqlToyContextTaskPoolProperties {
 	/**
-	 * name of an existing thread pool to use as the default pool when set;
-	 * when unset/empty a default pool is built from these parameters, an
-	 * explicit "none" builds no pool and falls back to the JDK commonPool
-	 * (same semantics as the spring starter)
+	 * name of an existing thread pool to use as the default pool when set; when
+	 * unset/empty a default pool is built from these parameters, an explicit "none"
+	 * builds no pool and falls back to the JDK commonPool (same semantics as the
+	 * spring starter)
 	 */
 	private String targetPoolName;
 
@@ -52,8 +52,8 @@ public class SqlToyContextTaskPoolProperties {
 	/**
 	 * seconds to await task termination on shutdown, default 30; <=0 means no
 	 * waiting; forces shutdownNow after timeout/interruption. Deliberately
-	 * different from Spring: Spring's ThreadPoolTaskExecutor only warns on
-	 * timeout and leaves remaining tasks running
+	 * different from Spring: Spring's ThreadPoolTaskExecutor only warns on timeout
+	 * and leaves remaining tasks running
 	 */
 	private Integer awaitTerminationSeconds = SqlToyConstants.DEFAULT_AWAIT_TERMINATION_SECONDS;
 	/**

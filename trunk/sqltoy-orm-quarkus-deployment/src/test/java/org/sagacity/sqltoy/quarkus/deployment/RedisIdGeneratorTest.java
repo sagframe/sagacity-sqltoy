@@ -24,9 +24,11 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description 嵌入式 Redis(jedis-mock)端到端验证:内置 Lettuce 分布式 ID 生成器在应用启动后被 sqltoy 懒加载
- *              初始化,连接地址来自 quarkus.sqltoy.redis.uri(测试资源注入),distribute-id-key-namespace /
- *              distribute-id-cache-expire-days 配置真实落到 Redis 计数 key;测试内用独立 Lettuce 连接直查复核。
+ * @description 嵌入式 Redis(jedis-mock)端到端验证:内置 Lettuce 分布式 ID 生成器在应用启动后被 sqltoy
+ *              懒加载 初始化,连接地址来自
+ *              quarkus.sqltoy.redis.uri(测试资源注入),distribute-id-key-namespace /
+ *              distribute-id-cache-expire-days 配置真实落到 Redis 计数 key;测试内用独立
+ *              Lettuce 连接直查复核。
  */
 @QuarkusTest
 @TestProfile(RedisIdGeneratorTest.NamespaceProfile.class)

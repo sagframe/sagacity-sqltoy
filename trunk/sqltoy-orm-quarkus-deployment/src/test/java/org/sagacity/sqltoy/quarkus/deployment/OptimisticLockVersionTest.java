@@ -14,8 +14,8 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description 乐观锁(@DataVersion)端到端验证(H2 / -Prealdb PostgreSQL 双模式可跑):
- *              正常更新版本号 +1、过期版本冲突抛 DataAccessException 且行不被覆盖、版本号为 null 直接拒绝。
+ * @description 乐观锁(@DataVersion)端到端验证(H2 / -Prealdb PostgreSQL 双模式可跑): 正常更新版本号
+ *              +1、过期版本冲突抛 DataAccessException 且行不被覆盖、版本号为 null 直接拒绝。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
  */

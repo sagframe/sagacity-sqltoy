@@ -40,8 +40,8 @@ import jakarta.transaction.Status;
  * @project sagacity-sqltoy
  * @description @QuarkusTest 真实运行时(Arc+Agroal+Narayana)端到端验证:对象 CRUD(含公共字段统一赋值与
  *              继承字段)、@OneToOne 级联加载、自定义主键生成器、事务提交/整体回滚(实体操作与 xml sql 混用)、
- *              多数据源按名解析与 sql 级 datasource 路由、默认分页大小、并行查询线程池。
- *              默认跑 H2 内存库;mvn test -Prealdb 时整套落到 PostgreSQL(经 {@link RealDbBackedTest})。
+ *              多数据源按名解析与 sql 级 datasource 路由、默认分页大小、并行查询线程池。 默认跑 H2 内存库;mvn
+ *              test -Prealdb 时整套落到 PostgreSQL(经 {@link RealDbBackedTest})。
  */
 @QuarkusTest
 public class CrudTransactionTest implements RealDbBackedTest {
@@ -159,7 +159,8 @@ public class CrudTransactionTest implements RealDbBackedTest {
 		assertEquals(second, appContext.getBean("second"));
 		assertEquals(defaultDataSource, appContext.getBean("default"));
 		// sql.xml 中 dataSource="second" 的语句实际路由到命名数据源执行
-		// oracle 无 information_schema,按方言取等价计数语句(pg/H2/mssql 走 information_schema.tables)
+		// oracle 无 information_schema,按方言取等价计数语句(pg/H2/mssql 走
+		// information_schema.tables)
 		String secondTablesSql = "oracle".equalsIgnoreCase(System.getProperty("sqltoy.test.db"))
 				? "quarkus_second_tables_oracle"
 				: "quarkus_second_tables";
@@ -222,13 +223,11 @@ public class CrudTransactionTest implements RealDbBackedTest {
 		CustomUnifyHandler.resetTransactionStatus();
 		StaffInfo first = new StaffInfo("TX-ROLLBACK-1", "回滚甲", 1);
 		StaffInfo duplicated = new StaffInfo("TX-ROLLBACK-1", "回滚乙", 1);
-		assertThrows(RuntimeException.class, () -> crudService.saveAll(List.of(first, duplicated)),
-				"同一批内主键冲突应抛出异常");
+		assertThrows(RuntimeException.class, () -> crudService.saveAll(List.of(first, duplicated)), "同一批内主键冲突应抛出异常");
 		// 插入时 unify-fields-handler 在事务内被回调:证明写方法确实由 @Transactional 拦截
 		assertEquals(Integer.valueOf(Status.STATUS_ACTIVE), CustomUnifyHandler.lastTransactionStatus(),
 				"CRUD Service 写方法应在活动事务中执行");
-		assertTrue(lightDao.loadByIds(StaffInfo.class, "TX-ROLLBACK-1").isEmpty(),
-				"批量保存失败应整体回滚,不应残留首条数据");
+		assertTrue(lightDao.loadByIds(StaffInfo.class, "TX-ROLLBACK-1").isEmpty(), "批量保存失败应整体回滚,不应残留首条数据");
 	}
 
 	@Test

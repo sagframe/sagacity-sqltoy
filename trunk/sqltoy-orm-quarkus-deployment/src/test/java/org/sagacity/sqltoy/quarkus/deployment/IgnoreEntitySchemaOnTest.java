@@ -16,9 +16,10 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description ignoreEntitySchema 开启态端到端(quarkus.sqltoy.ignore-entity-schema=true):
- *              解析期剥离 "schema.table" 的隐含 schema(实体声明的 sqltoy_q_ignx 在测试库中不存在),
- *              autoDDL 落到连接默认 schema、CRUD 全链路可用,EntityMeta 中不再携带 schema 信息。
+ * @description ignoreEntitySchema
+ *              开启态端到端(quarkus.sqltoy.ignore-entity-schema=true): 解析期剥离
+ *              "schema.table" 的隐含 schema(实体声明的 sqltoy_q_ignx 在测试库中不存在), autoDDL
+ *              落到连接默认 schema、CRUD 全链路可用,EntityMeta 中不再携带 schema 信息。
  *              对照(关闭态保持前缀、表不被创建)见 {@link IgnoreEntitySchemaOffTest}。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
@@ -44,8 +45,8 @@ public class IgnoreEntitySchemaOnTest implements RealDbBackedTest {
 	public void parseStripsSchemaPrefixFromEntityMeta() {
 		EntityMeta entityMeta = sqlToyContext.getEntityMeta(QIgnStaff.class);
 		assertEquals("sqltoy_q_ign_staff", entityMeta.getTableName(), "解析期应剥离隐含 schema 前缀");
-		assertTrue(entityMeta.getSchema() == null || entityMeta.getSchema().isBlank(), "不应再携带 schema: "
-				+ entityMeta.getSchema());
+		assertTrue(entityMeta.getSchema() == null || entityMeta.getSchema().isBlank(),
+				"不应再携带 schema: " + entityMeta.getSchema());
 	}
 
 	@Test

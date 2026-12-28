@@ -14,12 +14,12 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 
 /**
- * E 组资源名端到端(Quarkus 侧):app classes 目录里的刁钻名 sql.xml 与两个"具体文件"配置形态,
- * 在 Quarkus 构建期展开 + 运行期加载的整链上均须按真实名命中。
+ * E 组资源名端到端(Quarkus 侧):app classes 目录里的刁钻名 sql.xml 与两个"具体文件"配置形态, 在 Quarkus
+ * 构建期展开 + 运行期加载的整链上均须按真实名命中。
  * <p>
  * 依赖 jar 维度的刁钻 entry 名由构建步骤单测 SqlToyResourceExpansionTest 覆盖(其在测试内自建 jar,
- * 避免引入外部制品);本类覆盖 classes 目录与具体文件两条来源。
- * 非法百分号转义名与增补平面字符名会让 GraalVM 资源收集阶段抛错致整个镜像构建失败,故仅在 JVM 侧覆盖。
+ * 避免引入外部制品);本类覆盖 classes 目录与具体文件两条来源。 非法百分号转义名与增补平面字符名会让 GraalVM
+ * 资源收集阶段抛错致整个镜像构建失败,故仅在 JVM 侧覆盖。
  */
 @QuarkusTest
 public class ResourceNameE2ETest {

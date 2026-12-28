@@ -19,10 +19,10 @@ import org.sagacity.sqltoy.quarkus.deployment.cascade.QHierarchyEntity;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 
 /**
- * SqlToyProcessor.collectEntities 单元测试(纯 Jandex+反射,不启动 Quarkus/不依赖 DB): 父类链与级联类型的收集
- * 不能只依赖 Jandex 索引——未建索引的 jar 里经 packages-to-scan/annotated-classes 发现的实体,
- * index.getClassByName 为 null,索引路径的父类链/级联收集全部跳过;级联目标自身的父类链索引路径也从不遍历。
- * 修复前 relatedTypes 为空/缺目标父类,native 下运行期反射读写这些类型失败或继承字段静默丢失。
+ * SqlToyProcessor.collectEntities 单元测试(纯 Jandex+反射,不启动 Quarkus/不依赖 DB):
+ * 父类链与级联类型的收集 不能只依赖 Jandex 索引——未建索引的 jar 里经 packages-to-scan/annotated-classes
+ * 发现的实体, index.getClassByName 为 null,索引路径的父类链/级联收集全部跳过;级联目标自身的父类链索引路径也从不遍历。 修复前
+ * relatedTypes 为空/缺目标父类,native 下运行期反射读写这些类型失败或继承字段静默丢失。
  */
 public class SqlToyUnindexedEntityHierarchyTest {
 
@@ -83,7 +83,6 @@ public class SqlToyUnindexedEntityHierarchyTest {
 		assertFalse(item.getEntityClassNames().contains(QHierarchyChildEntity.class.getName()),
 				"未索引的级联目标不应被直接发现: " + item.getEntityClassNames());
 		assertTrue(related.contains(QHierarchyChildEntity.class.getName()), "级联目标应收集: " + related);
-		assertTrue(related.contains(QHierarchyChildBase.class.getName()),
-				"级联目标自身的父类链应收集(索引路径遗漏,由反射兜底): " + related);
+		assertTrue(related.contains(QHierarchyChildBase.class.getName()), "级联目标自身的父类链应收集(索引路径遗漏,由反射兜底): " + related);
 	}
 }

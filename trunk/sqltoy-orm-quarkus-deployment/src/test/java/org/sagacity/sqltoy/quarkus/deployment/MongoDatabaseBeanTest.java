@@ -8,8 +8,9 @@ import io.quarkus.test.junit.TestProfile;
 
 /**
  * @project sagacity-sqltoy
- * @description MongoDB 连接来源路径一:应用自行 producer 了 MongoDatabase bean,内置 QuarkusMongoQuery 直接复用它
- *              (不需要任何 quarkus.sqltoy.mongo-* 配置)。全部功能用例继承自 {@link AbstractMongoQueryTest}。
+ * @description MongoDB 连接来源路径一:应用自行 producer 了 MongoDatabase bean,内置
+ *              QuarkusMongoQuery 直接复用它 (不需要任何 quarkus.sqltoy.mongo-*
+ *              配置)。全部功能用例继承自 {@link AbstractMongoQueryTest}。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

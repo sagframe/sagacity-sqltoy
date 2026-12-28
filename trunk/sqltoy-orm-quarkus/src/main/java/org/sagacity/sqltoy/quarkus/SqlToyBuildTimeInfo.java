@@ -9,8 +9,8 @@ import java.util.List;
  * @description 构建期信息载体:由 deployment 模块的构建步骤经 Recorder 在运行期初始化阶段产出(以 CDI bean
  *              形式注入),承载增强期才能确定的三类信息——
  *              <li>entityClassNames:Jandex 索引中发现的实体类(启动期注册到 SqlToyContext)</li>
- *              <li>sqlXmlResources:sql-resources-dir / sql-resources 展开后的 .sql.xml 资源清单
- *              (native 镜像内无法枚举目录,以清单方式加载)</li>
+ *              <li>sqlXmlResources:sql-resources-dir / sql-resources 展开后的
+ *              .sql.xml 资源清单 (native 镜像内无法枚举目录,以清单方式加载)</li>
  *              <li>translateConfigResources:缓存翻译配置目录展开后的文件清单(同上)</li>
  *              集合均为不可变视图,空配置对应空集合。
  * @author zhongxuchen

@@ -26,10 +26,10 @@ import jakarta.transaction.Transactional.TxType;
 
 /**
  * @project sagacity-sqltoy
- * @description 提供一些非常简单业务场景的通用性 Service(纯粹中转 LightDao 操作)。
- *              Quarkus 版为真实 CDI bean(@DefaultBean,应用自定义同类型 bean 时自动退让);
- *              写方法与 spring starter 的 SqlToyCRUDServiceImpl 一致声明 @Transactional(REQUIRED),
- *              读方法为 SUPPORTS:未开启外层事务时不新建事务,处于事务中则加入。
+ * @description 提供一些非常简单业务场景的通用性 Service(纯粹中转 LightDao 操作)。 Quarkus 版为真实 CDI
+ *              bean(@DefaultBean,应用自定义同类型 bean 时自动退让); 写方法与 spring starter 的
+ *              SqlToyCRUDServiceImpl 一致声明 @Transactional(REQUIRED), 读方法为
+ *              SUPPORTS:未开启外层事务时不新建事务,处于事务中则加入。
  * @author zhongxuchen
  * @version v1.0,Date:2012-07-16
  */

@@ -13,8 +13,9 @@ import org.sagacity.sqltoy.translate.model.TranslateConfigModel;
 
 /**
  * @project sagacity-sqltoy
- * @description QuarkusTranslateCaffeineManager(原生 Caffeine 实现)行为单测:
- *              增量 put/整体清空/按类型清除/by-reference 语义/init 与 destroy 生命周期/heap 与 keepAlive 规格。
+ * @description QuarkusTranslateCaffeineManager(原生 Caffeine 实现)行为单测: 增量
+ *              put/整体清空/按类型清除/by-reference 语义/init 与 destroy 生命周期/heap 与
+ *              keepAlive 规格。
  */
 public class QuarkusTranslateCaffeineManagerTest {
 

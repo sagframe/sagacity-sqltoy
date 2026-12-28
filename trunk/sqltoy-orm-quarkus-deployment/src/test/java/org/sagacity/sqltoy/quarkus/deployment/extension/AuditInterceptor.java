@@ -1,12 +1,12 @@
 package org.sagacity.sqltoy.quarkus.deployment.extension;
 
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.config.model.OperateType;
 import org.sagacity.sqltoy.config.model.SqlToyConfig;
 import org.sagacity.sqltoy.config.model.SqlToyResult;
-import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.plugins.SqlInterceptor;
 
 import jakarta.enterprise.context.ApplicationScoped;
@@ -15,7 +15,8 @@ import jakarta.inject.Named;
 
 /**
  * @project sagacity-sqltoy
- * @description sql 拦截器 CDI bean:经 quarkus.sqltoy.sql-interceptors=auditInterceptor 按 bean 名称配置,
+ * @description sql 拦截器 CDI bean:经
+ *              quarkus.sqltoy.sql-interceptors=auditInterceptor 按 bean 名称配置,
  *              记录执行过的 sql 以断言拦截链生效,并验证容器注入在拦截器内可用
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04

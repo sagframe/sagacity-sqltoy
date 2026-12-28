@@ -87,6 +87,7 @@ public class TranslateCaffeineManagerScopeTest {
 		assertTrue(nativeCache.policy().eviction().isPresent(), "heap配置应生效(容量受限)");
 		assertEquals(500, nativeCache.policy().eviction().get().getMaximum());
 		assertTrue(nativeCache.policy().expireAfterWrite().isPresent(), "keepAlive配置应生效(写后过期)");
-		assertEquals(60, nativeCache.policy().expireAfterWrite().get().getExpiresAfter(java.util.concurrent.TimeUnit.SECONDS));
+		assertEquals(60,
+				nativeCache.policy().expireAfterWrite().get().getExpiresAfter(java.util.concurrent.TimeUnit.SECONDS));
 	}
 }

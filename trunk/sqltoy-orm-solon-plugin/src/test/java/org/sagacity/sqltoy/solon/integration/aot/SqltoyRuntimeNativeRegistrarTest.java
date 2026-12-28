@@ -22,8 +22,9 @@ import org.sagacity.sqltoy.plugins.id.IdGenerator;
 import org.sagacity.sqltoy.solon.configure.SqlToyContextProperties;
 
 /**
- * SqltoyRuntimeNativeRegistrar 单元测试:验证固定资源 pattern、按配置动态生成的资源 pattern(solon 为正则形式)、
- * 扩展类与集成类反射、实体反射的注册行为(6.0.8 GraalVM 增强,与 spring 侧 SqltoyAotHintsTest 对称)
+ * SqltoyRuntimeNativeRegistrar 单元测试:验证固定资源 pattern、按配置动态生成的资源 pattern(solon
+ * 为正则形式)、 扩展类与集成类反射、实体反射的注册行为(6.0.8 GraalVM 增强,与 spring 侧 SqltoyAotHintsTest
+ * 对称)
  */
 public class SqltoyRuntimeNativeRegistrarTest {
 
@@ -193,8 +194,7 @@ public class SqltoyRuntimeNativeRegistrarTest {
 		properties.setSqlFormater("default");
 		properties.setCacheType("caffeine");
 		properties.setNativeReflectionClasses(new String[] { SolonAotTestDto.class.getName() });
-		properties.setNativeReflectionPackages(
-				new String[] { "org.sagacity.sqltoy.solon.integration.aot.dto" });
+		properties.setNativeReflectionPackages(new String[] { "org.sagacity.sqltoy.solon.integration.aot.dto" });
 		properties.setNativeEntityProxies(new String[] { SolonAotTestEntity.class.getName() });
 		context.wrapAndPut(SqlToyContextProperties.class, properties);
 
@@ -221,8 +221,7 @@ public class SqltoyRuntimeNativeRegistrarTest {
 
 		// 反射:实体 + 按类名扩展类 + sqlFormater 别名展开 + cacheType=caffeine 集成类 + 固定配置属性类
 		Set<String> reflection = metadata.getReflection().keySet();
-		assertTrue(reflection.contains(SolonAotTestEntity.class.getName()),
-				"entity reflection missing: " + reflection);
+		assertTrue(reflection.contains(SolonAotTestEntity.class.getName()), "entity reflection missing: " + reflection);
 		// update 2026-10-20 @Id(strategy="ulid")/@Id(generator=自定义类) 的生成器类注册
 		assertTrue(reflection.contains("org.sagacity.sqltoy.plugins.id.impl.ULIDGenerator"),
 				"ULIDGenerator reflection missing: " + reflection);
@@ -234,15 +233,12 @@ public class SqltoyRuntimeNativeRegistrarTest {
 				"nativeReflectionPackages VO reflection missing: " + reflection);
 		assertTrue(reflection.contains(SolonAotTestEntity.class.getName() + "$$SqltoyEntityProxy"),
 				"nativeEntityProxies generated proxy reflection missing: " + reflection);
-		assertTrue(reflection.contains(SolonAotTestHandler.class.getName()),
-				"class-name configured extension missing");
+		assertTrue(reflection.contains(SolonAotTestHandler.class.getName()), "class-name configured extension missing");
 		assertTrue(reflection.contains("org.sagacity.sqltoy.plugins.formater.impl.DefaultSqlFormater"),
 				"sqlFormater default alias expansion missing");
-		assertTrue(
-				reflection.contains("org.sagacity.sqltoy.solon.translate.cache.impl.SolonTranslateCacheManager"),
+		assertTrue(reflection.contains("org.sagacity.sqltoy.solon.translate.cache.impl.SolonTranslateCacheManager"),
 				"caffeine translate cache manager missing");
-		assertTrue(reflection.contains(SqlToyContextProperties.class.getName()),
-				"fixed properties reflection missing");
+		assertTrue(reflection.contains(SqlToyContextProperties.class.getName()), "fixed properties reflection missing");
 	}
 
 	@Test
@@ -267,7 +263,8 @@ public class SqltoyRuntimeNativeRegistrarTest {
 		Set<String> includes = metadata.getIncludes().stream().map(ResourceHint::getPattern)
 				.collect(Collectors.toSet());
 		assertTrue(includes.contains("com/sqltoy/solon-mixed/.*"), "mixed-case dir pattern missing: " + includes);
-		assertTrue(includes.contains("com/sqltoy/solon-mixed\\.sql\\.xml"), "mixed-case file pattern missing: " + includes);
+		assertTrue(includes.contains("com/sqltoy/solon-mixed\\.sql\\.xml"),
+				"mixed-case file pattern missing: " + includes);
 		assertTrue(includes.contains("mock/solon_mixed\\.key"), "mixed-case key pattern missing: " + includes);
 		assertFalse(includes.stream().anyMatch(p -> p.toLowerCase(Locale.ROOT).contains("classpath:")),
 				"pattern polluted with the classpath prefix: " + includes);
@@ -283,8 +280,8 @@ public class SqltoyRuntimeNativeRegistrarTest {
 		new SqltoyRuntimeNativeRegistrar().register(context, metadata);
 		Set<String> reflection = metadata.getReflection().keySet();
 		for (String name : new String[] { "org.postgresql.util.PGobject", "org.opengauss.util.PGobject",
-				"cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
-				"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
+				"cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject", "com.kingbase8.util.KBobject",
+				"com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
 				"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes" }) {
 			assertTrue(reflection.contains(name), "驱动专属扩展类型未登记: " + name);
 		}

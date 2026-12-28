@@ -9,8 +9,8 @@ import org.sagacity.sqltoy.model.JdbcTypes;
 
 /**
  * @project sagacity-sqltoy
- * @description PostgreSQL 专项实体:jsonb 列(字段注解 type=JSONB,autoDDL 建为 jsonb,写入按 cast(? as jsonb),
- *              回读经驱动 PGobject 处理),用于验证扩展类型在 Quarkus 类加载环境下可用
+ * @description PostgreSQL 专项实体:jsonb 列(字段注解 type=JSONB,autoDDL 建为 jsonb,写入按
+ *              cast(? as jsonb), 回读经驱动 PGobject 处理),用于验证扩展类型在 Quarkus 类加载环境下可用
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

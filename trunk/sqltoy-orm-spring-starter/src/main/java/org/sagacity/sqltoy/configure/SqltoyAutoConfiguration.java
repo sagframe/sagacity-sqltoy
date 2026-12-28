@@ -630,7 +630,8 @@ public class SqltoyAutoConfiguration {
 		ClassLoader classLoader = resourcePatternResolver.getClassLoader();
 		boolean nativeImage = System.getProperty("org.graalvm.nativeimage.imagecode") != null;
 		for (Resource resource : resources) {
-			// native 下 Spring 返回 FileSystemResource 包 GraalVM 的 NativeImageResourcePath,其 toUri()
+			// native 下 Spring 返回 FileSystemResource 包 GraalVM 的 NativeImageResourcePath,其
+			// toUri()
 			// 不对 [ ] { } 等字符转义,getURL()/getURI() 直接抛 URISyntaxException 致上下文创建失败;
 			// 改取路径字符串(去前导 '/'),不经 URI。JVM 下仍走 URL 口径,保持既有路径形态
 			if (nativeImage && resource instanceof FileSystemResource fileResource) {
@@ -668,11 +669,11 @@ public class SqltoyAutoConfiguration {
 	}
 
 	/**
-	 * jar entry 名还原。入参是 URL 的 getFile()(含 query):'?' 被 java.net.URL 当分隔符,
-	 * getPath() 会截断 entry 名;按第一个 "!/" 切分(Spring 解析 root 同口径)——entry 名自身可能含 "!/",
-	 * 而 Boot 胖 jar 的 nested 形态外层分隔符是 "/!"、内层才是 "!/",取第一个恰好命中内层 entry 边界。
-	 * <li>目录匹配走 Spring createRelative,只把 '#' 编成 %23、其余原样;单文件直取走 URLClassPath,
-	 * 按 URI 规则转义。两种来源与"文件名本身含字面 %23"会同形,URL 层已丢失该信息,以资源是否存在为准</li>
+	 * jar entry 名还原。入参是 URL 的 getFile()(含 query):'?' 被 java.net.URL 当分隔符, getPath()
+	 * 会截断 entry 名;按第一个 "!/" 切分(Spring 解析 root 同口径)——entry 名自身可能含 "!/", 而 Boot 胖 jar
+	 * 的 nested 形态外层分隔符是 "/!"、内层才是 "!/",取第一个恰好命中内层 entry 边界。
+	 * <li>目录匹配走 Spring createRelative,只把 '#' 编成 %23、其余原样;单文件直取走 URLClassPath, 按 URI
+	 * 规则转义。两种来源与"文件名本身含字面 %23"会同形,URL 层已丢失该信息,以资源是否存在为准</li>
 	 */
 	public static String jarEntryName(String file, ClassLoader classLoader) {
 		int mark = file.indexOf("!/");
@@ -697,9 +698,8 @@ public class SqltoyAutoConfiguration {
 	}
 
 	/**
-	 * file: 等 URL 的路径由 File.toURI().toURL() 按 URI 规则转义(空格/[]{}^% 等),须整体解码一次;
-	 * 按固定 %xx 清单替换会漏掉未列出的转义,并把字面 %2520 二次解码成空格。
-	 * 非法 URI(如 jar 侧原样保留的 '{')按原样返回,此时原文即真实名
+	 * file: 等 URL 的路径由 File.toURI().toURL() 按 URI 规则转义(空格/[]{}^% 等),须整体解码一次; 按固定
+	 * %xx 清单替换会漏掉未列出的转义,并把字面 %2520 二次解码成空格。 非法 URI(如 jar 侧原样保留的 '{')按原样返回,此时原文即真实名
 	 */
 	private static String decodeUriPath(String path) {
 		try {
@@ -725,8 +725,8 @@ public class SqltoyAutoConfiguration {
 	}
 
 	/**
-	 * native 运行期合并 AOT 构建期发现的实体类名:类路径扫描在 native 镜像内失效,改按清单 Class.forName
-	 * 加载(反射已由 AOT 登记)。与用户显式配置的 annotatedClasses 合并去重
+	 * native 运行期合并 AOT 构建期发现的实体类名:类路径扫描在 native 镜像内失效,改按清单 Class.forName 加载(反射已由
+	 * AOT 登记)。与用户显式配置的 annotatedClasses 合并去重
 	 */
 	/**
 	 * 读取 AOT 构建期烤下的资源名清单(每行一个);资源不存在或读取失败返回空清单,由调用方回落运行期扫描

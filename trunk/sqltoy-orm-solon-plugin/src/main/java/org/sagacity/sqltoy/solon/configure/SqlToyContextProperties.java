@@ -15,8 +15,8 @@ public class SqlToyContextProperties implements Serializable {
 	private static final long serialVersionUID = -8313800149129731930L;
 
 	/**
-	 * AOT 构建期发现的实体类名清单资源:native 运行期类路径扫描失效,运行期据此按名加载实体
-	 * (由 SqltoyRuntimeNativeRegistrar 生成,SqlToyContextBuilder 在 native 下读取)
+	 * AOT 构建期发现的实体类名清单资源:native 运行期类路径扫描失效,运行期据此按名加载实体 (由
+	 * SqltoyRuntimeNativeRegistrar 生成,SqlToyContextBuilder 在 native 下读取)
 	 */
 	public static final String NATIVE_ENTITY_CLASSES_RESOURCE = "META-INF/sqltoy/native-entity-classes";
 
@@ -60,16 +60,16 @@ public class SqlToyContextProperties implements Serializable {
 	private String[] nativeReflectionClasses;
 
 	/**
-	 * packages to bulk-register for reflection at GraalVM native build time
-	 * (useful when there are many VO/DTOs); all classes in the packages are registered
+	 * packages to bulk-register for reflection at GraalVM native build time (useful
+	 * when there are many VO/DTOs); all classes in the packages are registered
 	 */
 	private String[] nativeReflectionPackages;
 
 	/**
 	 * entities for which EntityResultSetProxy subclasses are pre-generated at
-	 * GraalVM native build time; only entities used with
-	 * updateSaveFetch(entity, EntityUpdateCallback, ...) need this; the proxy
-	 * class is generated and baked into the image at build time, loaded directly at runtime
+	 * GraalVM native build time; only entities used with updateSaveFetch(entity,
+	 * EntityUpdateCallback, ...) need this; the proxy class is generated and baked
+	 * into the image at build time, loaded directly at runtime
 	 */
 	private String[] nativeEntityProxies;
 
@@ -195,8 +195,8 @@ public class SqlToyContextProperties implements Serializable {
 	private String securePublicKey;
 
 	/**
-	 * field encryption/decryption provider (sqltoy provides an RSA
-	 * implementation by default)
+	 * field encryption/decryption provider (sqltoy provides an RSA implementation
+	 * by default)
 	 */
 	private String fieldsSecureProvider;
 
@@ -227,8 +227,8 @@ public class SqlToyContextProperties implements Serializable {
 	private String[] sqlInterceptors;
 
 	/**
-	 * split merge-into into updateAll + saveAllIgnoreExist steps (seata
-	 * distributed transactions do not support merge)
+	 * split merge-into into updateAll + saveAllIgnoreExist steps (seata distributed
+	 * transactions do not support merge)
 	 */
 	private boolean splitMergeInto = false;
 
@@ -245,9 +245,9 @@ public class SqlToyContextProperties implements Serializable {
 
 	/**
 	 * prefer the connection-detected real dialect when looking up sqlId dialect
-	 * variants (e.g. configured as mysql but the real database is oceanbase);
-	 * falls back to the configured dialect chain when no real-dialect variant
-	 * exists; no behavior change when both dialects match
+	 * variants (e.g. configured as mysql but the real database is oceanbase); falls
+	 * back to the configured dialect chain when no real-dialect variant exists; no
+	 * behavior change when both dialects match
 	 */
 	private boolean realDialectFirst = false;
 	/**
@@ -266,8 +266,8 @@ public class SqlToyContextProperties implements Serializable {
 	private Boolean sqlHighlight;
 
 	/**
-	 * pagination syntax for unmatched databases: true = limit ? offset ?,
-	 * false = limit ?,?
+	 * pagination syntax for unmatched databases: true = limit ? offset ?, false =
+	 * limit ?,?
 	 */
 	private boolean defaultPageOffset = true;
 
@@ -344,18 +344,17 @@ public class SqlToyContextProperties implements Serializable {
 	private String[] sqlInjectionRegexes;
 
 	/**
-	 * expire days for distributed id keys (usually redis based) to avoid
-	 * unbounded storage
+	 * expire days for distributed id keys (usually redis based) to avoid unbounded
+	 * storage
 	 */
 	private Integer distributeIdCacheExpireDays;
 
 	/**
-	 * unified namespace for distributed id (redis) counter keys (a ":" separator
-	 * is appended automatically); isolates counters of same-named tables when
-	 * multiple applications/instances share one redis. All instances of the same
-	 * logical database/table must use the same namespace; counters in different
-	 * namespaces are independent (ids may repeat; the namespace is not part of
-	 * the id value)
+	 * unified namespace for distributed id (redis) counter keys (a ":" separator is
+	 * appended automatically); isolates counters of same-named tables when multiple
+	 * applications/instances share one redis. All instances of the same logical
+	 * database/table must use the same namespace; counters in different namespaces
+	 * are independent (ids may repeat; the namespace is not part of the id value)
 	 */
 	private String distributeIdKeyNamespace;
 
@@ -371,8 +370,8 @@ public class SqlToyContextProperties implements Serializable {
 	private Integer defaultStatementTimeout;
 
 	/**
-	 * whether the LIKE ESCAPE clause uses a double backslash (true =
-	 * ESCAPE '\\\\', false = ESCAPE '\\', null = auto by database dialect)
+	 * whether the LIKE ESCAPE clause uses a double backslash (true = ESCAPE '\\\\',
+	 * false = ESCAPE '\\', null = auto by database dialect)
 	 */
 	private Boolean backslashEscaping;
 

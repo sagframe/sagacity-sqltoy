@@ -7,8 +7,8 @@ import org.sagacity.sqltoy.config.annotation.OneToOne;
 
 /**
  * @project sagacity-sqltoy
- * @description 集成测试主实体:主键、普通字段、@OneToOne 级联(验证级联属性类型在构建期被收集)、
- *              继承自 AbstractBaseEntity 的公共字段
+ * @description 集成测试主实体:主键、普通字段、@OneToOne 级联(验证级联属性类型在构建期被收集)、 继承自
+ *              AbstractBaseEntity 的公共字段
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

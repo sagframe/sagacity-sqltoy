@@ -19,9 +19,9 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description function-converts 配置应用内函数类的验证:函数类位于应用自身(Quarkus 下在子加载器),
- *              core 经多加载器解析(优先 TCCL)加载并实例化;同时验证构建期把该类登记进 native 反射清单。
- *              配置保留 default 以不影响内置函数转换。
+ * @description function-converts 配置应用内函数类的验证:函数类位于应用自身(Quarkus 下在子加载器), core
+ *              经多加载器解析(优先 TCCL)加载并实例化;同时验证构建期把该类登记进 native 反射清单。 配置保留 default
+ *              以不影响内置函数转换。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -45,7 +45,8 @@ public class FunctionConvertTest implements RealDbBackedTest {
 		try {
 			long before = UpperFunction.wrappedCount();
 			String upper = lightDao.getValue(
-					"select sqltoy_upper(staff_name) from sqltoy_staff_info where staff_id = 'FN-1'", null, String.class);
+					"select sqltoy_upper(staff_name) from sqltoy_staff_info where staff_id = 'FN-1'", null,
+					String.class);
 			assertEquals("ABC", upper, "应用内函数类应把 sqltoy_upper 转换为 upper");
 			assertTrue(UpperFunction.wrappedCount() > before, "应用内函数类应被加载并实际参与转换");
 		} finally {

@@ -14,10 +14,10 @@ import io.smallrye.config.SmallRyeConfig;
 
 /**
  * @project sagacity-sqltoy
- * @description 增强期读取 quarkus.sqltoy 运行期配置的辅助类。native 镜像的反射/资源登记必须在构建期决定,
- *              而 sql-resources-dir、各扩展点类名等属于运行期配置(与 Spring AOT 处理器读 Environment 同一模型:
- *              以构建期可见的取值登记,运行期改到未登记的值在 native 下不生效)。统一经 MicroProfile Config
- *              读取(可正确处理 profile、环境变量与配置源优先级),读取失败按未配置处理,不阻断构建。
+ * @description 增强期读取 quarkus.sqltoy 运行期配置的辅助类。native 镜像的反射/资源登记必须在构建期决定, 而
+ *              sql-resources-dir、各扩展点类名等属于运行期配置(与 Spring AOT 处理器读 Environment
+ *              同一模型: 以构建期可见的取值登记,运行期改到未登记的值在 native 下不生效)。统一经 MicroProfile
+ *              Config 读取(可正确处理 profile、环境变量与配置源优先级),读取失败按未配置处理,不阻断构建。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

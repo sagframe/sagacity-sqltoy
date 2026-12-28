@@ -21,8 +21,7 @@ public class SpringRedisIdGenerator implements DistributeIdGenerator {
 	 */
 	private final static String GLOBAL_ID_PREFIX = "SQLTOY_GL_ID:";
 	/**
-	 * 复用同一个计数器模板:key/value序列化口径与RedisAtomicLong保持一致,
-	 * 保证兼容已有的SQLTOY_GL_ID计数key。
+	 * 复用同一个计数器模板:key/value序列化口径与RedisAtomicLong保持一致, 保证兼容已有的SQLTOY_GL_ID计数key。
 	 */
 	private volatile RedisTemplate<String, Long> counterTemplate;
 

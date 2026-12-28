@@ -4,23 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
-import jakarta.transaction.TransactionManager;
-import jakarta.transaction.Transactional;
-
 import org.junit.jupiter.api.Test;
 import org.sagacity.sqltoy.dao.LightDao;
 import org.sagacity.sqltoy.exception.DataAccessException;
 
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.transaction.TransactionManager;
+import jakarta.transaction.Transactional;
 
 /**
  * @project sagacity-sqltoy
  * @description rollback-only 事务内取连接的行为回归:内层 @Transactional(REQUIRED) 失败把外层事务标记为
- *              rollback-only 后,外层 catch 住继续执行。QuarkusConnectionFactory 按事务状态分流——
+ *              rollback-only 后,外层 catch 住继续执行。QuarkusConnectionFactory
+ *              按事务状态分流——
  *              <li>本事务内尚无 sqltoy 登记连接时,不再向 rollback-only 事务征用新连接,抛明确的
- *              DataAccessException(消息含 marked rollback-only),而非 Agroal/Narayana 的泛化异常</li>
+ *              DataAccessException(消息含 marked rollback-only),而非 Agroal/Narayana
+ *              的泛化异常</li>
  *              <li>失败前已有 sqltoy 调用(连接已登记)时,复用该连接继续执行,最终随事务一并回滚</li>
  *              <li>需要在内层失败后继续独立执行时,使用 REQUIRES_NEW</li>
  * @author zhongxuchen
@@ -42,8 +43,7 @@ public class RollbackOnlyFirstConnectionTest implements RealDbBackedTest {
 				+ (thrown == null ? "no exception" : thrown.getClass().getName() + ": " + thrown.getMessage()));
 		assertNotNull(thrown, "rollback-only 且本事务内尚无已登记连接时,首次取连接应明确失败");
 		assertTrue(thrown instanceof DataAccessException, "应抛 DataAccessException,实际: " + thrown);
-		assertTrue(messageContains(thrown, "marked rollback-only"),
-				"异常消息应说明事务已标记回滚,便于定位: " + thrown);
+		assertTrue(messageContains(thrown, "marked rollback-only"), "异常消息应说明事务已标记回滚,便于定位: " + thrown);
 	}
 
 	@Test

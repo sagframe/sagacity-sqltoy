@@ -6,7 +6,8 @@ import org.sagacity.sqltoy.quarkus.deployment.entity.DictDetail;
 /**
  * @project sagacity-sqltoy
  * @description 集成测试共用数据:缓存翻译的数据字典。翻译缓存在首次使用时整体加载,多个测试类会用到
- *              quarkus_find_by_name(带 &lt;translate&gt;),故凡是执行该 sql 的测试都先确保字典已就位(幂等)
+ *              quarkus_find_by_name(带 &lt;translate&gt;),故凡是执行该 sql
+ *              的测试都先确保字典已就位(幂等)
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

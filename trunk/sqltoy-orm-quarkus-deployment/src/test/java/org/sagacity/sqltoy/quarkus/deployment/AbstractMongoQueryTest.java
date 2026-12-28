@@ -27,8 +27,8 @@ import org.sagacity.sqltoy.quarkus.deployment.vo.StaffDocVO;
 import org.sagacity.sqltoy.quarkus.deployment.vo.StatusCountVO;
 
 import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoClients;
+import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 
 import io.quarkus.arc.Arc;
@@ -36,13 +36,15 @@ import jakarta.inject.Inject;
 
 /**
  * @project sagacity-sqltoy
- * @description MongoDB 真实服务端到端验证(基类):lightDao.mongo() 经 &lt;mql&gt; 完成条件过滤(fields 提取、
- *              条件块判空剔除、$gt 运算符、参数对象按属性名匹配)、缓存翻译、findTop、findPage、聚合管道,
- *              底层由扩展内置的 QuarkusMongoQuery 驱动。容器由 docker/docker-compose.yml 提供,探针取
+ * @description MongoDB 真实服务端到端验证(基类):lightDao.mongo() 经 &lt;mql&gt;
+ *              完成条件过滤(fields 提取、 条件块判空剔除、$gt
+ *              运算符、参数对象按属性名匹配)、缓存翻译、findTop、findPage、聚合管道, 底层由扩展内置的
+ *              QuarkusMongoQuery 驱动。容器由 docker/docker-compose.yml 提供,探针取
  *              target/mongo-probe.properties,不可达时整类跳过。
  *              <p>
  *              QuarkusMongoQuery 有三条连接来源路径,分别由 {@link MongoDatabaseBeanTest}、
- *              {@link MongoContainerClientTest} 与 {@link MongoSelfManagedClientTest} 以不同 profile 各跑一遍全部用例。
+ *              {@link MongoContainerClientTest} 与
+ *              {@link MongoSelfManagedClientTest} 以不同 profile 各跑一遍全部用例。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -76,7 +78,9 @@ public abstract class AbstractMongoQueryTest implements RealDbBackedTest {
 	protected enum MongoWiring {
 		/** 应用 producer 提供 MongoDatabase bean */
 		DATABASE_BEAN,
-		/** quarkus-mongodb-client 提供 MongoClient bean(force-default-clients=true 或有注入点) */
+		/**
+		 * quarkus-mongodb-client 提供 MongoClient bean(force-default-clients=true 或有注入点)
+		 */
 		CLIENT_BEAN,
 		/** 容器无连接 bean:按 quarkus.sqltoy.mongo-* 配置自建客户端 */
 		SELF_MANAGED
@@ -207,17 +211,15 @@ public abstract class AbstractMongoQueryTest implements RealDbBackedTest {
 		assertNull(lightDao.mongo().sql("quarkus_mongo_staff").names("staffId").values("M-NONE")
 				.resultType(StaffDocVO.class).getOne());
 		// 多行抛出明确异常
-		assertThrows(IllegalArgumentException.class, () -> lightDao.mongo().sql("quarkus_mongo_staff")
-				.resultType(StaffDocVO.class).getOne());
+		assertThrows(IllegalArgumentException.class,
+				() -> lightDao.mongo().sql("quarkus_mongo_staff").resultType(StaffDocVO.class).getOne());
 	}
 
 	@Test
 	public void findTopLimitsRows() {
-		assertEquals(2,
-				lightDao.mongo().sql("quarkus_mongo_staff").resultType(StaffDocVO.class).findTop(2f).size());
+		assertEquals(2, lightDao.mongo().sql("quarkus_mongo_staff").resultType(StaffDocVO.class).findTop(2f).size());
 		// topSize 小于等于 1 时按总记录数的比例提取:4 条的 50%
-		assertEquals(2,
-				lightDao.mongo().sql("quarkus_mongo_staff").resultType(StaffDocVO.class).findTop(0.5f).size());
+		assertEquals(2, lightDao.mongo().sql("quarkus_mongo_staff").resultType(StaffDocVO.class).findTop(0.5f).size());
 	}
 
 	@Test

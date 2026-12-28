@@ -51,7 +51,8 @@ public class ExtensionPointTest implements RealDbBackedTest {
 
 	@Test
 	public void beanNameExtensionReusesContainerInstance() {
-		// quarkus.sqltoy.unify-fields-handler=customUnifyHandler:SqlToyContext 持有的是容器托管实例
+		// quarkus.sqltoy.unify-fields-handler=customUnifyHandler:SqlToyContext
+		// 持有的是容器托管实例
 		assertSame(customUnifyHandler, sqlToyContext.getUnifyFieldsHandler());
 	}
 

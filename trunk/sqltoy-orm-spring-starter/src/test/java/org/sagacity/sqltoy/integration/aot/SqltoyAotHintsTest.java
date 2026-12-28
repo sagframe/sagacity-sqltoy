@@ -29,8 +29,9 @@ import org.springframework.core.env.StandardEnvironment;
 /**
  * SqltoyBeanFactoryInitializationAotProcessor 单元测试:模拟 AOT 构建期的 beanFactory 形态
  * (refreshForAotProcessing 只注册 environment 单例,不注册 BeanPostProcessor、不预实例化单例,
+ * 
  * @ConfigurationProperties bean 不可依赖),验证贡献从 Environment 绑定 spring.sqltoy 配置并注册
- * 实体扫描、动态资源 pattern、扩展类与集成类反射 hints(6.0.8 GraalVM 增强)
+ *                          实体扫描、动态资源 pattern、扩展类与集成类反射 hints(6.0.8 GraalVM 增强)
  */
 public class SqltoyAotHintsTest {
 
@@ -58,13 +59,11 @@ public class SqltoyAotHintsTest {
 		// functionConverts:default 展开为内置函数集,构建期按运行期同语义解析注册
 		props.put("spring.sqltoy.functionConverts[0]", "default");
 		// 人工登记的非 @Entity resultType DTO
-		props.put("spring.sqltoy.nativeReflectionClasses[0]",
-				"org.sagacity.sqltoy.integration.aot.entity.AotTestDto");
+		props.put("spring.sqltoy.nativeReflectionClasses[0]", "org.sagacity.sqltoy.integration.aot.entity.AotTestDto");
 		// VO/DTO 较多时按包批量登记
 		props.put("spring.sqltoy.nativeReflectionPackages[0]", "org.sagacity.sqltoy.integration.aot.dto");
 		// updateSaveFetch(EntityUpdateCallback) 用实体:构建期预生成 EntityResultSetProxy 子类
-		props.put("spring.sqltoy.nativeEntityProxies[0]",
-				"org.sagacity.sqltoy.integration.aot.entity.AotTestEntity");
+		props.put("spring.sqltoy.nativeEntityProxies[0]", "org.sagacity.sqltoy.integration.aot.entity.AotTestEntity");
 
 		RuntimeHints hints = applyProcessor(aotLikeBeanFactory(props));
 
@@ -82,8 +81,9 @@ public class SqltoyAotHintsTest {
 				"nativeReflectionPackages VO reflection hints missing");
 		assertTrue(reflectionRegistered(hints, "org.sagacity.sqltoy.integration.aot.dto.AotTestUserDTO"),
 				"nativeReflectionPackages DTO reflection hints missing");
-		assertTrue(reflectionRegistered(hints,
-				"org.sagacity.sqltoy.integration.aot.entity.AotTestEntity$$SqltoyEntityProxy"),
+		assertTrue(
+				reflectionRegistered(hints,
+						"org.sagacity.sqltoy.integration.aot.entity.AotTestEntity$$SqltoyEntityProxy"),
 				"nativeEntityProxies generated proxy reflection hints missing");
 		// 扩展类:按类名配置 + sqlFormater 别名展开
 		assertTrue(reflectionRegistered(hints, AotTestFieldsHandler.class.getName()),
@@ -105,7 +105,8 @@ public class SqltoyAotHintsTest {
 		assertTrue(patterns.contains("com/sqltoy/aot-test/**"), "sqlResourcesDir pattern missing: " + patterns);
 		assertTrue(patterns.contains("sqltoy-ext/**"), "multi-dir split pattern missing: " + patterns);
 		assertTrue(patterns.contains("com/sqltoy/explicit.sql.xml"), "sqlResources file pattern missing: " + patterns);
-		assertTrue(patterns.contains("translate-test/my-translate.xml"), "translateConfig pattern missing: " + patterns);
+		assertTrue(patterns.contains("translate-test/my-translate.xml"),
+				"translateConfig pattern missing: " + patterns);
 		assertTrue(patterns.contains("mock/aot_private.key"), "securePrivateKey pattern missing: " + patterns);
 		assertTrue(patterns.contains("mock/aot_public.key"), "securePublicKey pattern missing: " + patterns);
 	}
@@ -149,7 +150,8 @@ public class SqltoyAotHintsTest {
 
 	@Test
 	void stripsClasspathPrefixCaseInsensitivelyLikeRuntime() {
-		// core 运行期对 classpath:/classpath*: 大小写不敏感(SqlResourceScanner/TranslateConfigParse/
+		// core 运行期对 classpath:/classpath*:
+		// 大小写不敏感(SqlResourceScanner/TranslateConfigParse/
 		// FieldsRSASecureProvider 均 toLowerCase 后判别),登记剥离须同口径;
 		// 此前 CLASSPATH:foo 会连前缀整串落成 pattern,真实资源在 native 镜像内缺失
 		Map<String, Object> props = new HashMap<>();
@@ -284,7 +286,8 @@ public class SqltoyAotHintsTest {
 			throw new UnsupportedOperationException("not used by sqltoy aot contribution");
 		}
 
-		// update 2026-11-29 适配Boot4.2(Spring7.1):GenerationContext新增抽象方法getGeneratedResources,
+		// update 2026-11-29
+		// 适配Boot4.2(Spring7.1):GenerationContext新增抽象方法getGeneratedResources,
 		// sqltoy贡献applyTo只消费getRuntimeHints/getGeneratedFiles,与getGeneratedClasses同风格抛不支持
 		@Override
 		public GeneratedResources getGeneratedResources() {
@@ -365,8 +368,7 @@ public class SqltoyAotHintsTest {
 			assertTrue(reflectionRegistered(hints, name), "Oracle SDO 反射类未登记: " + name);
 		}
 		// findCtor 走 getDeclaredConstructors,仅登记类型不够,须含声明构造器访问
-		assertTrue(hints.reflection().typeHints()
-				.filter(hint -> hint.getType().getName().equals("oracle.sql.ARRAY"))
+		assertTrue(hints.reflection().typeHints().filter(hint -> hint.getType().getName().equals("oracle.sql.ARRAY"))
 				.anyMatch(hint -> hint.getMemberCategories().contains(MemberCategory.INVOKE_DECLARED_CONSTRUCTORS)),
 				"SDO 类须登记声明构造器访问");
 	}
@@ -377,8 +379,8 @@ public class SqltoyAotHintsTest {
 		// 此前测试classpath无任何驱动jar,present()恒false,整条条件登记路径零覆盖
 		RuntimeHints hints = applyProcessor(aotLikeBeanFactory(new HashMap<>()));
 		for (String name : new String[] { "org.postgresql.util.PGobject", "org.opengauss.util.PGobject",
-				"cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
-				"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
+				"cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject", "com.kingbase8.util.KBobject",
+				"com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
 				"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes" }) {
 			assertTrue(reflectionRegistered(hints, name), "驱动专属扩展类型未登记: " + name);
 		}

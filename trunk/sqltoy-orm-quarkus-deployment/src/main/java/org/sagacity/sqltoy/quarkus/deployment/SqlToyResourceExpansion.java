@@ -28,9 +28,9 @@ import io.quarkus.paths.PathCollection;
 /**
  * @project sagacity-sqltoy
  * @description 增强期资源展开:复用 sqltoy core 自身的扫描器(SqlResourceScanner,与运行期完全相同的 Ant
- *              匹配与 classpath*: 语义)把 sql-resources-dir / translate-config 的目录配置展开为具体的
- *              classpath 资源路径,供 native 镜像登记与清单方式加载。扫描结果统一归一为 classpath 相对路径
- *              (jar 内 entry 名、或 File 相对应用 classes 根目录的路径)。
+ *              匹配与 classpath*: 语义)把 sql-resources-dir / translate-config
+ *              的目录配置展开为具体的 classpath 资源路径,供 native 镜像登记与清单方式加载。扫描结果统一归一为
+ *              classpath 相对路径 (jar 内 entry 名、或 File 相对应用 classes 根目录的路径)。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -51,7 +51,8 @@ final class SqlToyResourceExpansion {
 			".translate.xml", ".translates.xml" };
 
 	/**
-	 * 应用档案的 classes 根目录(target/classes、target/test-classes 等),用于把 File 形态的扫描结果归一为资源路径
+	 * 应用档案的 classes 根目录(target/classes、target/test-classes 等),用于把 File
+	 * 形态的扫描结果归一为资源路径
 	 */
 	private final List<Path> classRoots;
 
@@ -206,13 +207,15 @@ final class SqlToyResourceExpansion {
 	}
 
 	/**
-	 * jar entry 名还原为真实 entry 名:core 扫描器(SqlResourceScanner.encodeJarEntryName)按 URI 路径规则把
-	 * 空格 / % / # / ? / [ ] 等字符转义成 %xx 后拼进 URL,而 native 资源登记与运行期加载用的都是真实 entry 名。
-	 * <li>单参 URI 构造器把入参当"已转义原文"解析:getPath() 仅解码 %xx(UTF-8),字面 + 原样保留
-	 * (URI 路径中 + 不表示空格)。此前用的多参构造器把入参当"已解码路径",先转义再解码等于不解码,
-	 * 带转义字符的 sql.xml 被登记成 my%20file.sql.xml 这样的名字,在 native 镜像内静默缺失</li>
+	 * jar entry 名还原为真实 entry 名:core 扫描器(SqlResourceScanner.encodeJarEntryName)按 URI
+	 * 路径规则把 空格 / % / # / ? / [ ] 等字符转义成 %xx 后拼进 URL,而 native 资源登记与运行期加载用的都是真实 entry
+	 * 名。
+	 * <li>单参 URI 构造器把入参当"已转义原文"解析:getPath() 仅解码 %xx(UTF-8),字面 + 原样保留 (URI 路径中 +
+	 * 不表示空格)。此前用的多参构造器把入参当"已解码路径",先转义再解码等于不解码, 带转义字符的 sql.xml 被登记成
+	 * my%20file.sql.xml 这样的名字,在 native 镜像内静默缺失</li>
 	 * <li>原文不是合法 URI(未经转义直接拼入的字面空格、[ ] 等,或畸形 % 序列)时其本身已是明文,
 	 * 按原样返回,与此前行为一致,避免原本可用的资源反被丢弃</li>
+	 * 
 	 * @param entry jar URL 中最后一个 "!/" 之后的部分
 	 * @return 真实 entry 名
 	 */

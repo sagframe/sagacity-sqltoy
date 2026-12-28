@@ -82,8 +82,8 @@ public class SqlToyContextBuilder {
 	}
 
 	/**
-	 * native 运行期合并 AOT 构建期发现的实体类名:类路径扫描在 native 镜像内失效,改按清单 Class.forName
-	 * 加载(反射已由 AOT 登记)。与用户显式配置的 annotatedClasses 合并去重
+	 * native 运行期合并 AOT 构建期发现的实体类名:类路径扫描在 native 镜像内失效,改按清单 Class.forName 加载(反射已由
+	 * AOT 登记)。与用户显式配置的 annotatedClasses 合并去重
 	 */
 	private String[] mergeNativeEntityClasses(String[] configured) {
 		Set<String> names = new LinkedHashSet<>();
@@ -596,7 +596,8 @@ public class SqlToyContextBuilder {
 		// 自定义线程池:targetPoolName指向容器内已有线程池bean时交由appContext按名称解析(core的getTaskExecutor);
 		// 未配置/空时按taskExecutor参数构建默认线程池(对齐spring starter未配置时建池的行为,修复此前仅
 		// targetPoolName生效、threadNamePrefix/corePoolSize等其余参数配置无效的缺陷);显式none时不建池、
-		// 回落core的commonPool(与spring starter显式none不建池的语义一致);插件stop时经SolonTaskExecutor类型识别统一关闭
+		// 回落core的commonPool(与spring
+		// starter显式none不建池的语义一致);插件stop时经SolonTaskExecutor类型识别统一关闭
 		SqlToyContextTaskPoolProperties taskPoolProperties = properties.getTaskExecutor();
 		if (taskPoolProperties != null) {
 			String taskExecutorName = taskPoolProperties.getTargetPoolName();
@@ -625,9 +626,8 @@ public class SqlToyContextBuilder {
 		int maxPoolSize = (poolProperties.getMaxPoolSize() != null && poolProperties.getMaxPoolSize() >= corePoolSize)
 				? poolProperties.getMaxPoolSize()
 				: cpus * 3;
-		int keepAliveSeconds = (poolProperties.getKeepAliveSeconds() != null && poolProperties.getKeepAliveSeconds() >= 0)
-				? poolProperties.getKeepAliveSeconds()
-				: 60;
+		int keepAliveSeconds = (poolProperties.getKeepAliveSeconds() != null
+				&& poolProperties.getKeepAliveSeconds() >= 0) ? poolProperties.getKeepAliveSeconds() : 60;
 		int queueCapacity = (poolProperties.getQueueCapacity() != null && poolProperties.getQueueCapacity() >= 0)
 				? poolProperties.getQueueCapacity()
 				: 200;

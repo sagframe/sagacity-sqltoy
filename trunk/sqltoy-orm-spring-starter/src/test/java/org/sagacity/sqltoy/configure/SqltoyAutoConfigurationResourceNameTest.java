@@ -24,24 +24,25 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 /**
- * sql 资源名还原(scanResources):名字必须与真实 entry 名/文件路径逐字一致,否则 core 按名加载取不到资源、
- * SQL 与翻译配置静默丢失。translateConfig 在 JVM 常态也走此方法,不止 native。
+ * sql 资源名还原(scanResources):名字必须与真实 entry 名/文件路径逐字一致,否则 core 按名加载取不到资源、 SQL
+ * 与翻译配置静默丢失。translateConfig 在 JVM 常态也走此方法,不止 native。
  * <p>
  * 两个分支编码来源不同故还原口径不同:jar 侧 Spring 的 ResourceUtils.toRelativeURL 只把 '#' 编成 %23、
- * 其余原样,且 '?' 被 java.net.URL 当 query;file 侧 File.toURI().toURL() 按 URI 规则转义空格/[]{}^% 等。
+ * 其余原样,且 '?' 被 java.net.URL 当 query;file 侧 File.toURI().toURL() 按 URI
+ * 规则转义空格/[]{}^% 等。
  * <p>
  * 覆盖维度:entry 名刁钻字符(含 Windows 文件名非法的 ? | : ")、jar 存放路径含空格/中文/中文+空格/字面 %20/#/[]、
- * classes 根目录含空格/中文、多 jar 同前缀、单文件配置形态、translateConfig 的 *.xml 后缀、entry 名内含 "!/"。
- * 判据统一为"还原名与真实名逐字一致"且"按该名能取到资源"
+ * classes 根目录含空格/中文、多 jar 同前缀、单文件配置形态、translateConfig 的 *.xml 后缀、entry 名内含
+ * "!/"。 判据统一为"还原名与真实名逐字一致"且"按该名能取到资源"
  */
 public class SqltoyAutoConfigurationResourceNameTest {
 
 	private static final String[] JAR_NAMES = { "normal.sql.xml", "a b.sql.xml", "中文.sql.xml", "x[y].sql.xml",
 			"q?name.sql.xml", "h#ash.sql.xml", "p%cent.sql.xml", "a+b.sql.xml", "c=d.sql.xml", "e&f.sql.xml",
-			"g:h.sql.xml", "i~j.sql.xml", "k'l.sql.xml", "lit%20space.sql.xml", "lit%23hash.sql.xml",
-			"lit%2E.sql.xml", "brace{a}.sql.xml", "pipe|a.sql.xml", "caret^a.sql.xml", "quote\"a.sql.xml",
-			"😀emoji.sql.xml", "éàü.sql.xml", "кириллица.sql.xml", " leading.sql.xml", "trailing .sql.xml",
-			"pct%%.sql.xml", "end%.sql.xml", "sub/deep/nested.sql.xml", "sub/deep/中文 嵌套.sql.xml" };
+			"g:h.sql.xml", "i~j.sql.xml", "k'l.sql.xml", "lit%20space.sql.xml", "lit%23hash.sql.xml", "lit%2E.sql.xml",
+			"brace{a}.sql.xml", "pipe|a.sql.xml", "caret^a.sql.xml", "quote\"a.sql.xml", "😀emoji.sql.xml",
+			"éàü.sql.xml", "кириллица.sql.xml", " leading.sql.xml", "trailing .sql.xml", "pct%%.sql.xml",
+			"end%.sql.xml", "sub/deep/nested.sql.xml", "sub/deep/中文 嵌套.sql.xml" };
 
 	private static final String[] FILE_NAMES = { "normal.sql.xml", "a b.sql.xml", "中文.sql.xml", "x[y].sql.xml",
 			"h#ash.sql.xml", "p%cent.sql.xml", "a+b.sql.xml", "c=d.sql.xml", "e&f.sql.xml", "i~j.sql.xml",
@@ -123,7 +124,8 @@ public class SqltoyAutoConfigurationResourceNameTest {
 	public void jarLocatedInTrickyDirectory() throws Exception {
 		for (String dirName : TRICKY_DIRS) {
 			Path jar = writeJar(tempDir.resolve(dirName).resolve("tricky.jar"), "jarres", JAR_NAMES);
-			try (URLClassLoader cl = new URLClassLoader(new URL[] { jar.toUri().toURL() }, getClass().getClassLoader())) {
+			try (URLClassLoader cl = new URLClassLoader(new URL[] { jar.toUri().toURL() },
+					getClass().getClassLoader())) {
 				List<String> found = scan(resolver(cl), "classpath:jarres", "*.sql.xml");
 				assertEquals(expectedJarNames("jarres", JAR_NAMES), new HashSet<>(found), "jar 存放路径=[" + dirName + "]");
 				assertAllLoadable(cl, found);
@@ -143,7 +145,8 @@ public class SqltoyAutoConfigurationResourceNameTest {
 				Files.write(file, "<sqltoy/>".getBytes(StandardCharsets.UTF_8));
 				expected.add(file.toAbsolutePath().toFile());
 			}
-			try (URLClassLoader cl = new URLClassLoader(new URL[] { root.toUri().toURL() }, getClass().getClassLoader())) {
+			try (URLClassLoader cl = new URLClassLoader(new URL[] { root.toUri().toURL() },
+					getClass().getClassLoader())) {
 				List<String> found = scan(resolver(cl), "classpath:fileres", "*.sql.xml");
 				assertEquals(FILE_NAMES.length, found.size(), "classes 根目录=[" + dirName + "] 内每个文件都应被扫到");
 				Set<File> actual = new HashSet<>();

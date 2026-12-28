@@ -10,7 +10,8 @@ import com.alibaba.ttl.TtlRunnable;
 
 /**
  * @project sagacity-sqltoy
- * @description solon插件按taskExecutor配置参数构建的默认线程池(对齐spring starter在targetPoolName为空时
+ * @description solon插件按taskExecutor配置参数构建的默认线程池(对齐spring
+ *              starter在targetPoolName为空时
  *              的构建行为):此前solon侧仅targetPoolName生效,threadNamePrefix/corePoolSize等参数配置无效。
  *              <li>类型即所有权标记:Plugin.stop()据此仅关闭插件自建的池,
  *              targetPoolName指向的外部线程池bean不受影响</li>

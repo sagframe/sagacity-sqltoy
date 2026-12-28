@@ -16,9 +16,9 @@ import io.quarkus.deployment.builditem.nativeimage.NativeImageResourcePatternsBu
 /**
  * @project sagacity-sqltoy
  * @description native 密钥资源名归一单测:core 对 `classpath:` 前缀大小写不敏感且忽略起始"/",
- *              构建期登记须同口径,否则 native 镜像内资源名对不上、启动才暴露。
- *              资源名 glob 转义单测:登记项是 glob 模式,真实资源名里的 ? [ ] { } 是 Graal 的 glob 元字符,
- *              未转义会被判非法模式导致 native 构建失败
+ *              构建期登记须同口径,否则 native 镜像内资源名对不上、启动才暴露。 资源名 glob 转义单测:登记项是 glob
+ *              模式,真实资源名里的 ? [ ] { } 是 Graal 的 glob 元字符, 未转义会被判非法模式导致 native
+ *              构建失败
  */
 @DisplayName("native资源名归一与glob转义")
 public class SqlToyNativeProcessorResourceTest {
@@ -46,7 +46,8 @@ public class SqlToyNativeProcessorResourceTest {
 	public void globMetaCharactersInResourceNamesAreEscaped() {
 		assertEquals("sqltoy/\\[demo\\]staff.sql.xml",
 				SqlToyNativeProcessor.escapeResourceGlob("sqltoy/[demo]staff.sql.xml"));
-		assertEquals("sqltoy/brace\\{x\\}.sql.xml", SqlToyNativeProcessor.escapeResourceGlob("sqltoy/brace{x}.sql.xml"));
+		assertEquals("sqltoy/brace\\{x\\}.sql.xml",
+				SqlToyNativeProcessor.escapeResourceGlob("sqltoy/brace{x}.sql.xml"));
 		assertEquals("sqltoy/question\\?mark.sql.xml",
 				SqlToyNativeProcessor.escapeResourceGlob("sqltoy/question?mark.sql.xml"));
 		// * 由 Quarkus 的 NativeImageResourceConfigStep 统一转义,此处不重复处理(否则双重转义)

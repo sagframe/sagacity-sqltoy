@@ -24,18 +24,23 @@ import com.mongodb.client.MongoDatabase;
  * @project sagacity-sqltoy
  * @description Quarkus 环境下的 Mongo 查询实现(参照 SolonMongoQuery,基于原生同步驱动)。连接来源按优先级:
  *              <li>容器中的 MongoDatabase bean(应用自定义 producer)</li>
- *              <li>容器中的 MongoClient bean(quarkus-mongodb-client 扩展或应用 producer)+ 数据库名</li>
- *              <li>以上皆无时按配置自建 MongoClient:quarkus.sqltoy.mongo-connection-string →
- *              quarkus.mongodb.connection-string → mongodb://127.0.0.1:27017</li>
- *              数据库名:quarkus.sqltoy.mongo-database → quarkus.mongodb.database,使用 MongoClient 时必填。
+ *              <li>容器中的 MongoClient bean(quarkus-mongodb-client 扩展或应用
+ *              producer)+ 数据库名</li>
+ *              <li>以上皆无时按配置自建
+ *              MongoClient:quarkus.sqltoy.mongo-connection-string →
+ *              quarkus.mongodb.connection-string →
+ *              mongodb://127.0.0.1:27017</li>
+ *              数据库名:quarkus.sqltoy.mongo-database → quarkus.mongodb.database,使用
+ *              MongoClient 时必填。
  *              <p>
  *              自建客户端按连接串缓存:core 的链式对象(lightDao.mongo())每次调用都会新建 MongoQuery 实现,
  *              而 MongoClient 线程安全且设计为共享,不应随之重复建池;缓存项在应用关闭时经
  *              {@link SqlToyResourceRegistry} 释放并移除(容器提供的连接不由本类关闭)。
  *              <p>
- *              注意 quarkus-mongodb-client 的 MongoClient 是合成 bean:应用中没有任何 MongoClient 注入点且未配置
- *              quarkus.mongodb.force-default-clients=true 时该 bean 不会被注册,此时走第 3 条自建路径(功能不受影响,
- *              只是不与扩展共用连接池);希望共用连接池时配置 force-default-clients=true 或在应用中注入 MongoClient。
+ *              注意 quarkus-mongodb-client 的 MongoClient 是合成 bean:应用中没有任何
+ *              MongoClient 注入点且未配置 quarkus.mongodb.force-default-clients=true
+ *              时该 bean 不会被注册,此时走第 3 条自建路径(功能不受影响, 只是不与扩展共用连接池);希望共用连接池时配置
+ *              force-default-clients=true 或在应用中注入 MongoClient。
  *              <p>
  *              core 的链式查询始终以 Document 类型取数并自行按 mql fields 提取字段,不依赖 POJO Codec;
  *              直接以实体类型调用 find 时沿用驱动的 CodecRegistry(与 Solon 版一致)。
@@ -116,20 +121,24 @@ public class QuarkusMongoQuery implements MongoQuery {
 			// 数据库名先解析:缺失时直接失败,不留下已创建的客户端
 			String dbName = resolveDatabaseName(appContext);
 			if (dbName == null) {
-				throw new IllegalStateException("QuarkusMongoQuery can not start: the database name is not configured; set "
-						+ SQLTOY_DATABASE_KEY + " (or " + MONGODB_DATABASE_KEY + "), or produce a MongoDatabase bean");
+				throw new IllegalStateException(
+						"QuarkusMongoQuery can not start: the database name is not configured; set "
+								+ SQLTOY_DATABASE_KEY + " (or " + MONGODB_DATABASE_KEY
+								+ "), or produce a MongoDatabase bean");
 			}
 			// 2、容器中的 MongoClient bean
 			MongoClient client = QuarkusConfigLookup.bean(appContext, MongoClient.class);
 			if (client != null) {
 				db = client.getDatabase(dbName);
-				logger.debug("sqltoy quarkus mongo query initialized with the MongoClient bean from the container, database: {}",
+				logger.debug(
+						"sqltoy quarkus mongo query initialized with the MongoClient bean from the container, database: {}",
 						dbName);
 				return;
 			}
 			// 3、按配置自建(按连接串缓存,应用关闭时释放)
 			db = selfManagedClient(resolveConnectionString(appContext)).getDatabase(dbName);
-			logger.debug("sqltoy quarkus mongo query initialized with a self-managed MongoClient, database: {}", dbName);
+			logger.debug("sqltoy quarkus mongo query initialized with a self-managed MongoClient, database: {}",
+					dbName);
 		}
 	}
 

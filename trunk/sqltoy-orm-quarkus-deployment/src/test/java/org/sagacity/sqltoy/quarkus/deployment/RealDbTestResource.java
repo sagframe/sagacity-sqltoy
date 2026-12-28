@@ -19,14 +19,17 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /**
  * @project sagacity-sqltoy
- * @description 真库模式测试资源(mvn test -Prealdb / -Prealdb-oracle / -Prealdb-mssql 传入 sqltoy.test.db):
- *              <li>连接信息取 target/&lt;probe&gt;-probe.properties(docker/probe-properties 模板复制而来);显式要求真库,
- *              故服务不可达直接失败,不静默回退到 H2</li>
+ * @description 真库模式测试资源(mvn test -Prealdb / -Prealdb-oracle / -Prealdb-mssql 传入
+ *              sqltoy.test.db):
+ *              <li>连接信息取
+ *              target/&lt;probe&gt;-probe.properties(docker/probe-properties
+ *              模板复制而来);显式要求真库, 故服务不可达直接失败,不静默回退到 H2</li>
  *              <li>每次应用启动前清理默认库与命名库(second)当前 schema 下的表与序列,autoDDL 随后在启动期重建,
- *              使各 profile 启动都拿到干净库(与 H2 内存库随连接关闭而销毁的语义等价)。oracle/mssql 复用 orm-core
- *              容器但走专用用户/专用库,清库只动自己的对象,不影响 orm-core 栈</li>
- *              <li>以配置覆盖方式切换默认数据源与命名数据源 second(优先级高于 application.properties)</li>
- *              默认模式(未指定 sqltoy.test.db)下不做任何事情。经 {@link RealDbBackedTest} 挂载。
+ *              使各 profile 启动都拿到干净库(与 H2 内存库随连接关闭而销毁的语义等价)。oracle/mssql 复用
+ *              orm-core 容器但走专用用户/专用库,清库只动自己的对象,不影响 orm-core 栈</li>
+ *              <li>以配置覆盖方式切换默认数据源与命名数据源 second(优先级高于
+ *              application.properties)</li> 默认模式(未指定 sqltoy.test.db)下不做任何事情。经
+ *              {@link RealDbBackedTest} 挂载。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -99,15 +102,17 @@ public class RealDbTestResource implements QuarkusTestResourceLifecycleManager {
 	}
 
 	/**
-	 * 清理当前 schema/库下的全部表与序列(不动 schema/库本身)。按方言生成 drop 语句:
-	 * postgresql 排除扩展所属对象(postgis spatial_ref_sys 等);oracle 走 user_tables/user_sequences(专用用户);
-	 * sqlserver 先删外键约束再删表/序列(专用库)。逐条执行容忍单条失败(对象可能已不存在),保证清理收敛。
+	 * 清理当前 schema/库下的全部表与序列(不动 schema/库本身)。按方言生成 drop 语句: postgresql
+	 * 排除扩展所属对象(postgis spatial_ref_sys 等);oracle 走
+	 * user_tables/user_sequences(专用用户); sqlserver
+	 * 先删外键约束再删表/序列(专用库)。逐条执行容忍单条失败(对象可能已不存在),保证清理收敛。
 	 */
 	private static void resetSchema(String url, String username, String password, String dialect) {
 		// Quarkus 测试资源的类加载器与驱动自动注册(ServiceLoader)所在加载器可能不一致,
 		// 显式加载驱动类确保 DriverManager 能识别 url(pg 为基础依赖通常已注册,oracle/mssql 为 profile 依赖须显式加载)
 		loadDriver(dialect);
-		try (Connection conn = DriverManager.getConnection(url, username, password); Statement st = conn.createStatement()) {
+		try (Connection conn = DriverManager.getConnection(url, username, password);
+				Statement st = conn.createStatement()) {
 			List<String> drops = new ArrayList<>();
 			switch (dialect) {
 			case POSTGRESQL:
@@ -119,14 +124,17 @@ public class RealDbTestResource implements QuarkusTestResourceLifecycleManager {
 						+ " from pg_sequences where schemaname = current_schema()", drops);
 				break;
 			case ORACLE:
-				queryDrops(st, "select 'drop table \"' || table_name || '\" cascade constraints' from user_tables", drops);
+				queryDrops(st, "select 'drop table \"' || table_name || '\" cascade constraints' from user_tables",
+						drops);
 				queryDrops(st, "select 'drop sequence \"' || sequence_name || '\"' from user_sequences", drops);
 				break;
 			case SQLSERVER:
 				queryDrops(st, "select 'alter table [' + object_schema_name(parent_object_id) + '].['"
-						+ " + object_name(parent_object_id) + '] drop constraint [' + name + ']' from sys.foreign_keys", drops);
+						+ " + object_name(parent_object_id) + '] drop constraint [' + name + ']' from sys.foreign_keys",
+						drops);
 				queryDrops(st,
-						"select 'drop table if exists [' + schema_name(schema_id) + '].[' + name + ']' from sys.tables", drops);
+						"select 'drop table if exists [' + schema_name(schema_id) + '].[' + name + ']' from sys.tables",
+						drops);
 				queryDrops(st,
 						"select 'drop sequence if exists [' + schema_name(schema_id) + '].[' + name + ']' from sys.sequences",
 						drops);

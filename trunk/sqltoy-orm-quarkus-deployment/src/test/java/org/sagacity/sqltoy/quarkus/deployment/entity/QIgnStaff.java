@@ -8,10 +8,10 @@ import org.sagacity.sqltoy.config.annotation.Id;
 
 /**
  * @project sagacity-sqltoy
- * @description ignoreEntitySchema 特性验证实体:tableName 形如 "schema.table" 的隐含 schema,
- *              且 schema(sqltoy_q_ignx)在 H2 / PostgreSQL 测试库中都不存在——
- *              flag 关闭时 autoDDL 建表必然失败(core 仅告警不阻断启动)、运行期 CRUD 必然失败;
- *              flag 开启时解析期剥离前缀,建表与 CRUD 都落在连接默认 schema。
+ * @description ignoreEntitySchema 特性验证实体:tableName 形如 "schema.table" 的隐含
+ *              schema, 且 schema(sqltoy_q_ignx)在 H2 / PostgreSQL 测试库中都不存在—— flag
+ *              关闭时 autoDDL 建表必然失败(core 仅告警不阻断启动)、运行期 CRUD 必然失败; flag
+ *              开启时解析期剥离前缀,建表与 CRUD 都落在连接默认 schema。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
  */

@@ -15,8 +15,7 @@ import org.sagacity.sqltoy.dao.SqlToyLazyDao;
 
 /**
  * 回归:DbManager是单SqlToyContext的JVM级门面,上下文切换时必须清空按DataSource缓存的DAO,
- * 否则新上下文会继续复用绑定旧上下文的实例(方言/翻译/加解密等配置全部错位)。
- * 单上下文场景行为不变
+ * 否则新上下文会继续复用绑定旧上下文的实例(方言/翻译/加解密等配置全部错位)。 单上下文场景行为不变
  */
 public class DbManagerScopeTest {
 

@@ -15,19 +15,19 @@ import com.zaxxer.hikari.HikariDataSource;
  * Solon 演示应用配置
  */
 public class Config {
-    @Bean
-    public DataSource db(@Inject("${datasource}") HikariDataSource ds) {
-        return ds;
-    }
+	@Bean
+	public DataSource db(@Inject("${datasource}") HikariDataSource ds) {
+		return ds;
+	}
 
-    @Bean("tow")
-    public DataSource db2(@Inject("${datasource_tow}") HikariDataSource ds) {
-        return ds;
-    }
+	@Bean("tow")
+	public DataSource db2(@Inject("${datasource_tow}") HikariDataSource ds) {
+		return ds;
+	}
 
-    @Bean
-    public MongoDatabase mg(@Inject("${data.mongo}") Props props) {
-        //也可以自己写实始化
-        return SqlToyMongoInit.buildMongoDbClient(props);
-    }
+	@Bean
+	public MongoDatabase mg(@Inject("${data.mongo}") Props props) {
+		// 也可以自己写实始化
+		return SqlToyMongoInit.buildMongoDbClient(props);
+	}
 }

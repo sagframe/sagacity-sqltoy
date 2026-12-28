@@ -4,7 +4,8 @@ import java.io.Serializable;
 
 /**
  * @project sagacity-sqltoy
- * @description MongoDB / Elasticsearch 文档查询返回的 VO(非实体):status 字段经缓存翻译填充 statusName
+ * @description MongoDB / Elasticsearch 文档查询返回的 VO(非实体):status 字段经缓存翻译填充
+ *              statusName
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

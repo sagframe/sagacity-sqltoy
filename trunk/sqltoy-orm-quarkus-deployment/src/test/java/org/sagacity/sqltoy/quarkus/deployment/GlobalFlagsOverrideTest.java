@@ -26,8 +26,10 @@ import jakarta.inject.Inject;
 /**
  * @project sagacity-sqltoy
  * @description 全局开关型配置的覆盖验证:
- *              <li>ignore-entity-schema=true → 写入 SqlToyContext,实体 CRUD 按裸表名执行</li>
- *              <li>default-data-source=second → 默认数据源被指名数据源替换,无路由标注的读写落在 second 上</li>
+ *              <li>ignore-entity-schema=true → 写入 SqlToyContext,实体 CRUD
+ *              按裸表名执行</li>
+ *              <li>default-data-source=second → 默认数据源被指名数据源替换,无路由标注的读写落在 second
+ *              上</li>
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -38,7 +40,8 @@ public class GlobalFlagsOverrideTest implements RealDbBackedTest {
 	public static class FlagsProfile implements QuarkusTestProfile {
 		@Override
 		public Map<String, String> getConfigOverrides() {
-			return Map.of("quarkus.sqltoy.ignore-entity-schema", "true", "quarkus.sqltoy.default-data-source", "second");
+			return Map.of("quarkus.sqltoy.ignore-entity-schema", "true", "quarkus.sqltoy.default-data-source",
+					"second");
 		}
 	}
 
@@ -83,13 +86,15 @@ public class GlobalFlagsOverrideTest implements RealDbBackedTest {
 	 * @return 行数;表在该数据源上不存在返回 -1(该数据源未获得任何写入的最强证明)
 	 */
 	private static int countRows(DataSource dataSource, String staffId) throws Exception {
-		try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement();
-				ResultSet rs = st.executeQuery(
-						"select count(1) from sqltoy_staff_info where staff_id = '" + staffId + "'")) {
+		try (Connection conn = dataSource.getConnection();
+				Statement st = conn.createStatement();
+				ResultSet rs = st
+						.executeQuery("select count(1) from sqltoy_staff_info where staff_id = '" + staffId + "'")) {
 			rs.next();
 			return rs.getInt(1);
 		} catch (java.sql.SQLException e) {
-			// 表不存在按方言识别:pg 42P01 / H2 42S02 / oracle ORA-00942(errorCode 942) / mssql 208(Invalid object name);
+			// 表不存在按方言识别:pg 42P01 / H2 42S02 / oracle ORA-00942(errorCode 942) / mssql
+			// 208(Invalid object name);
 			// 消息文本因 locale 而异(oracle 中文"不存在"),故以 SQLState/errorCode 为主、消息为辅
 			String state = e.getSQLState();
 			int code = e.getErrorCode();

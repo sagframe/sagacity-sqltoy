@@ -15,16 +15,13 @@ import io.quarkus.test.QuarkusExtensionTest;
 public class ConfigTypeValidationTest {
 
 	@RegisterExtension
-	static final QuarkusExtensionTest config = new QuarkusExtensionTest()
-			.withEmptyApplication()
+	static final QuarkusExtensionTest config = new QuarkusExtensionTest().withEmptyApplication()
 			.overrideConfigKey("quarkus.datasource.db-kind", "h2")
 			.overrideConfigKey("quarkus.datasource.username", "sa")
 			.overrideConfigKey("quarkus.datasource.jdbc.url", "jdbc:h2:mem:sqltoy_cfgval;DB_CLOSE_DELAY=-1")
-			.overrideConfigKey("quarkus.sqltoy.batch-size", "not-a-number")
-			.assertException(throwable -> {
+			.overrideConfigKey("quarkus.sqltoy.batch-size", "not-a-number").assertException(throwable -> {
 				String messages = causeChainMessages(throwable);
-				assertTrue(messages.contains("quarkus.sqltoy.batch-size"),
-						"启动失败信息应包含出错的配置属性名,实际: " + messages);
+				assertTrue(messages.contains("quarkus.sqltoy.batch-size"), "启动失败信息应包含出错的配置属性名,实际: " + messages);
 			});
 
 	@Test

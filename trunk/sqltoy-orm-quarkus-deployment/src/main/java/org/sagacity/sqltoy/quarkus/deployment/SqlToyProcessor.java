@@ -18,21 +18,21 @@ import org.jboss.jandex.DotName;
 import org.jboss.jandex.FieldInfo;
 import org.jboss.jandex.IndexView;
 import org.jboss.jandex.Type;
+import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.config.EntityManager;
 import org.sagacity.sqltoy.config.EntityScanner;
 import org.sagacity.sqltoy.config.annotation.Entity;
 import org.sagacity.sqltoy.config.annotation.OneToMany;
 import org.sagacity.sqltoy.config.annotation.OneToOne;
 import org.sagacity.sqltoy.config.annotation.SqlToyEntity;
+import org.sagacity.sqltoy.dao.LightDao;
+import org.sagacity.sqltoy.dao.SqlToyDao;
+import org.sagacity.sqltoy.dao.SqlToyLazyDao;
 import org.sagacity.sqltoy.quarkus.QuarkusAppContext;
 import org.sagacity.sqltoy.quarkus.QuarkusConnectionFactory;
 import org.sagacity.sqltoy.quarkus.QuarkusDataSourceResolver;
 import org.sagacity.sqltoy.quarkus.SqlToyBuildTimeConfig;
 import org.sagacity.sqltoy.quarkus.SqlToyBuildTimeInfo;
-import org.sagacity.sqltoy.dao.LightDao;
-import org.sagacity.sqltoy.dao.SqlToyDao;
-import org.sagacity.sqltoy.dao.SqlToyLazyDao;
-import org.sagacity.sqltoy.SqlToyContext;
 import org.sagacity.sqltoy.service.SqlToyCRUDService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,8 +49,8 @@ import jakarta.inject.Singleton;
 
 /**
  * @project sagacity-sqltoy
- * @description sqltoy 扩展构建步骤:特性标记、实体收集(Jandex 构建期发现)、构建期信息 bean 录制、
- *              扩展 bean 防移除与 native 字符集支持。反射与资源登记见 {@link SqlToyNativeProcessor}。
+ * @description sqltoy 扩展构建步骤:特性标记、实体收集(Jandex 构建期发现)、构建期信息 bean 录制、 扩展 bean
+ *              防移除与 native 字符集支持。反射与资源登记见 {@link SqlToyNativeProcessor}。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -82,11 +82,11 @@ class SqlToyProcessor {
 	}
 
 	/**
-	 * 构建期实体收集:1、Jandex 索引中带 @Entity/@SqlToyEntity 的类(应用类始终有索引,依赖 jar 需自带索引或
-	 * 配置 quarkus.index-dependency);2、packages-to-scan 指定包经 core 类路径扫描补充(覆盖未建索引的 jar);
+	 * 构建期实体收集:1、Jandex 索引中带 @Entity/@SqlToyEntity 的类(应用类始终有索引,依赖 jar 需自带索引或 配置
+	 * quarkus.index-dependency);2、packages-to-scan 指定包经 core 类路径扫描补充(覆盖未建索引的 jar);
 	 * 3、annotated-classes 显式指定。同时收集实体的父类链与 @OneToOne/@OneToMany 级联属性类型(运行期均经反射
-	 * 访问;先经 Jandex 收集,再按反射兜底补全索引覆盖不到的部分),以及 @Id/@BusinessId 引用的主键生成器类
-	 * (native 下必须登记)
+	 * 访问;先经 Jandex 收集,再按反射兜底补全索引覆盖不到的部分),以及 @Id/@BusinessId 引用的主键生成器类 (native
+	 * 下必须登记)
 	 */
 	@BuildStep
 	SqlToyEntityBuildItem collectEntities(CombinedIndexBuildItem combinedIndex, SqlToyBuildTimeConfig buildTimeConfig) {
@@ -152,9 +152,9 @@ class SqlToyProcessor {
 	}
 
 	/**
-	 * 把构建期收集结果产出为运行期 CDI bean(SqlToyContext 构建时注入使用)。
-	 * 采用 Quarkus 4.0 起的 ServiceRegistrar 服务模型(替代已弃用的 @Recorder/RuntimeValue):
-	 * onStart lambda 捕获构建期 String 清单并录制进运行期字节码,serviceValue 直接由服务产出 bean。
+	 * 把构建期收集结果产出为运行期 CDI bean(SqlToyContext 构建时注入使用)。 采用 Quarkus 4.0 起的
+	 * ServiceRegistrar 服务模型(替代已弃用的 @Recorder/RuntimeValue): onStart lambda 捕获构建期
+	 * String 清单并录制进运行期字节码,serviceValue 直接由服务产出 bean。
 	 */
 	@BuildStep
 	SyntheticBeanBuildItem buildTimeInfoBean(ServiceRegistrar reg, SqlToyEntityBuildItem entities,
@@ -164,12 +164,8 @@ class SqlToyProcessor {
 		List<String> translateConfigResources = resources.getTranslateConfigResources();
 		reg.forService(SqlToyBuildTimeInfo.class)
 				.onStart(ctx -> new SqlToyBuildTimeInfo(entityClassNames, sqlXmlResources, translateConfigResources));
-		return SyntheticBeanBuildItem.configure(SqlToyBuildTimeInfo.class)
-				.types(SqlToyBuildTimeInfo.class)
-				.scope(Singleton.class)
-				.setRuntimeInit()
-				.serviceValue(SqlToyBuildTimeInfo.class)
-				.done();
+		return SyntheticBeanBuildItem.configure(SqlToyBuildTimeInfo.class).types(SqlToyBuildTimeInfo.class)
+				.scope(Singleton.class).setRuntimeInit().serviceValue(SqlToyBuildTimeInfo.class).done();
 	}
 
 	/**
@@ -233,15 +229,16 @@ class SqlToyProcessor {
 	}
 
 	/**
-	 * update 2026-12-05 按反射收集父类链与 @OneToOne/@OneToMany 级联类型(与 Spring/Solon 登记器同口径),作为
-	 * {@link #collectCascadeTypes(IndexView, DotName, Set)} 索引路径的兜底:索引只覆盖已建索引的类,未建索引 jar
-	 * 里经 packages-to-scan/annotated-classes 发现的实体,其父类链与级联类型在索引路径下收集不到;级联目标自身的
-	 * 父类链索引路径也从不遍历。运行期 sqltoy 沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记
-	 * 即继承字段静默丢失。结果只增不减:索引路径已收集到的类型此处重复命中被 Set 去重
+	 * update 2026-12-05 按反射收集父类链与 @OneToOne/@OneToMany 级联类型(与 Spring/Solon
+	 * 登记器同口径),作为 {@link #collectCascadeTypes(IndexView, DotName, Set)}
+	 * 索引路径的兜底:索引只覆盖已建索引的类,未建索引 jar 里经 packages-to-scan/annotated-classes
+	 * 发现的实体,其父类链与级联类型在索引路径下收集不到;级联目标自身的 父类链索引路径也从不遍历。运行期 sqltoy
+	 * 沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记 即继承字段静默丢失。结果只增不减:索引路径已收集到的类型此处重复命中被 Set
+	 * 去重
 	 *
-	 * @param className     起点实体类全限定名(级联目标经递归处理,不单独调用本方法)
-	 * @param relatedTypes  关联类型收集集(父类链+级联目标)
-	 * @param visited       已处理类,防级联循环引用
+	 * @param className    起点实体类全限定名(级联目标经递归处理,不单独调用本方法)
+	 * @param relatedTypes 关联类型收集集(父类链+级联目标)
+	 * @param visited      已处理类,防级联循环引用
 	 */
 	private static void collectHierarchyByReflection(String className, Set<String> relatedTypes, Set<String> visited) {
 		if (!visited.add(className)) {
@@ -265,8 +262,8 @@ class SqlToyProcessor {
 				superClass = superClass.getSuperclass();
 			}
 			// 沿父类链找级联属性(与运行期 parseCascade 一致:级联属性可声明在父类上)
-			for (Class<?> current = clazz; current != null && current != Object.class; current = current
-					.getSuperclass()) {
+			for (Class<?> current = clazz; current != null
+					&& current != Object.class; current = current.getSuperclass()) {
 				for (Field field : current.getDeclaredFields()) {
 					if (!field.isAnnotationPresent(OneToOne.class) && !field.isAnnotationPresent(OneToMany.class)) {
 						continue;

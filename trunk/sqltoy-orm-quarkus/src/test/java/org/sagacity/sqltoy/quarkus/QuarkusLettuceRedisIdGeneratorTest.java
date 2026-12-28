@@ -32,10 +32,11 @@ import io.lettuce.core.api.sync.RedisCommands;
 
 /**
  * @project sagacity-sqltoy
- * @description 嵌入式 Redis(jedis-mock)验证 QuarkusLettuceRedisIdGenerator,与 Spring 版
- *              SpringRedisIdGeneratorRedisTest 同口径:固定框架标签前缀真实落到 Redis key、命名空间隔离计数器、
- *              纯冒号保持历史 key、直接调用 generateId 不加命名空间、批量预留、EXPIREAT 过期、IdUtil 端到端;
- *              另覆盖幂等关闭与登记表统一释放。无 AppContext 时连接配置经 MicroProfile Config(系统属性)回退读取。
+ * @description 嵌入式 Redis(jedis-mock)验证 QuarkusLettuceRedisIdGenerator,与 Spring
+ *              版 SpringRedisIdGeneratorRedisTest 同口径:固定框架标签前缀真实落到 Redis
+ *              key、命名空间隔离计数器、 纯冒号保持历史 key、直接调用 generateId 不加命名空间、批量预留、EXPIREAT
+ *              过期、IdUtil 端到端; 另覆盖幂等关闭与登记表统一释放。无 AppContext 时连接配置经 MicroProfile
+ *              Config(系统属性)回退读取。
  */
 public class QuarkusLettuceRedisIdGeneratorTest {
 
@@ -242,8 +243,7 @@ public class QuarkusLettuceRedisIdGeneratorTest {
 				local.shutdown();
 			}
 			generators.clear();
-			assertEquals(1, QuarkusLettuceRedisIdGenerator.sharedResourceCount(),
-					"局部实例全部关闭后主 generator 的共享资源应仍存活");
+			assertEquals(1, QuarkusLettuceRedisIdGenerator.sharedResourceCount(), "局部实例全部关闭后主 generator 的共享资源应仍存活");
 		} finally {
 			for (QuarkusLettuceRedisIdGenerator local : generators) {
 				local.shutdown();
@@ -294,8 +294,7 @@ public class QuarkusLettuceRedisIdGeneratorTest {
 			System.setProperty("quarkus.sqltoy.redis.uri", "redis://127.0.0.1:" + secondServer.getBindPort());
 			local = new QuarkusLettuceRedisIdGenerator();
 			local.initialize(null);
-			assertEquals(2, QuarkusLettuceRedisIdGenerator.sharedResourceCount(),
-					"不同 URI 应各自持有一份共享资源");
+			assertEquals(2, QuarkusLettuceRedisIdGenerator.sharedResourceCount(), "不同 URI 应各自持有一份共享资源");
 		} finally {
 			if (local != null) {
 				local.shutdown();
@@ -320,8 +319,7 @@ public class QuarkusLettuceRedisIdGeneratorTest {
 			System.setProperty("quarkus.sqltoy.redis.timeout-seconds", "1");
 			QuarkusLettuceRedisIdGenerator local = new QuarkusLettuceRedisIdGenerator();
 			assertThrows(RuntimeException.class, () -> local.initialize(null));
-			assertEquals(before, QuarkusLettuceRedisIdGenerator.sharedResourceCount(),
-					"建连失败不能留下共享表项");
+			assertEquals(before, QuarkusLettuceRedisIdGenerator.sharedResourceCount(), "建连失败不能留下共享表项");
 			assertThrows(IllegalStateException.class, () -> local.generateId("failed_conn", 1, null));
 		} finally {
 			if (originalUri == null) {

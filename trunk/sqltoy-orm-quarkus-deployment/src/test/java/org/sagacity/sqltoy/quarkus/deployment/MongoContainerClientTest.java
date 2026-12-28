@@ -8,9 +8,10 @@ import io.quarkus.test.junit.TestProfile;
 
 /**
  * @project sagacity-sqltoy
- * @description MongoDB 连接来源路径二:应用引入 quarkus-mongodb-client 扩展并配置连接与默认库。
- *              该扩展的 MongoClient 是合成 bean,无注入点时需 quarkus.mongodb.force-default-clients=true 才会注册;
- *              注册后内置 QuarkusMongoQuery 复用容器客户端(共用连接池),数据库名取 quarkus.mongodb.database。
+ * @description MongoDB 连接来源路径二:应用引入 quarkus-mongodb-client 扩展并配置连接与默认库。 该扩展的
+ *              MongoClient 是合成 bean,无注入点时需
+ *              quarkus.mongodb.force-default-clients=true 才会注册; 注册后内置
+ *              QuarkusMongoQuery 复用容器客户端(共用连接池),数据库名取 quarkus.mongodb.database。
  *              全部功能用例继承自 {@link AbstractMongoQueryTest}。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04

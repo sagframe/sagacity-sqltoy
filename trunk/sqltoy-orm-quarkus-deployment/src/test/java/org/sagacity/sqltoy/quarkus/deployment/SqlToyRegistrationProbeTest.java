@@ -29,10 +29,10 @@ import io.quarkus.test.junit.QuarkusTest;
 
 /**
  * @project sagacity-sqltoy
- * @description native 登记结果探针断言(@QuarkusTest):测试构建步骤 SqlToyRegistrationProbe 把增强期产出的
- *              反射/资源/模式/序列化/特性/生成类登记落到临时文件,本测试逐项断言——相当于 Spring 侧对 AOT 生成
- *              元数据的校验。本机无 GraalVM/MSVC 无法编译 native 镜像,这是对"native 登记是否齐备"最接近真实
- *              构建的验证层;真实 native 编译需在具备 GraalVM 的环境执行(见文档)。
+ * @description native 登记结果探针断言(@QuarkusTest):测试构建步骤 SqlToyRegistrationProbe
+ *              把增强期产出的 反射/资源/模式/序列化/特性/生成类登记落到临时文件,本测试逐项断言——相当于 Spring 侧对 AOT
+ *              生成 元数据的校验。本机无 GraalVM/MSVC 无法编译 native 镜像,这是对"native
+ *              登记是否齐备"最接近真实 构建的验证层;真实 native 编译需在具备 GraalVM 的环境执行(见文档)。
  *              <p>
  *              登记内容仅取决于应用归档与构建期配置,与测试 profile 无关,故不受多 profile 增强顺序影响。
  */
@@ -96,8 +96,9 @@ public class SqlToyRegistrationProbeTest implements RealDbBackedTest {
 		// sql/翻译配置 XML 解析经反射赋值的模型类(缺失时 unpivot/tree-sort/环比等标签属性静默丢失)
 		for (String model : new String[] { "org.sagacity.sqltoy.config.model.UnpivotModel",
 				"org.sagacity.sqltoy.config.model.ColsChainRelativeModel",
-				"org.sagacity.sqltoy.config.model.RowsChainRelativeModel", "org.sagacity.sqltoy.config.model.ReverseModel",
-				"org.sagacity.sqltoy.config.model.TreeSortModel", "org.sagacity.sqltoy.translate.model.DefaultConfig",
+				"org.sagacity.sqltoy.config.model.RowsChainRelativeModel",
+				"org.sagacity.sqltoy.config.model.ReverseModel", "org.sagacity.sqltoy.config.model.TreeSortModel",
+				"org.sagacity.sqltoy.translate.model.DefaultConfig",
 				"org.sagacity.sqltoy.translate.model.TranslateConfigModel",
 				"org.sagacity.sqltoy.translate.model.CheckerConfigModel" }) {
 			assertFullReflection(model);

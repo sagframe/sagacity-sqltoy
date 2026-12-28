@@ -27,8 +27,9 @@ import jakarta.inject.Inject;
 /**
  * @project sagacity-sqltoy
  * @description 构建期实体发现与资源展开(@QuarkusTest 真实增强+运行时):测试配置中未写 annotated-classes /
- *              packages-to-scan,实体完全由 Jandex 索引自动发现;验证发现口径(含 @SqlToyEntity、排除抽象类与
- *              非实体 VO)、启动期注册(autoDDL 建表)、sql.xml 与翻译配置在构建期被展开为资源清单。
+ *              packages-to-scan,实体完全由 Jandex
+ *              索引自动发现;验证发现口径(含 @SqlToyEntity、排除抽象类与 非实体 VO)、启动期注册(autoDDL
+ *              建表)、sql.xml 与翻译配置在构建期被展开为资源清单。
  */
 @QuarkusTest
 public class EntityDiscoveryTest implements RealDbBackedTest {
@@ -66,7 +67,8 @@ public class EntityDiscoveryTest implements RealDbBackedTest {
 		assertFalse(entities.containsKey(AbstractStaffEntity.class.getName()));
 		assertEquals("sqltoy_staff_info", entities.get(StaffInfo.class.getName()).getTableName());
 		// 抽象 @Entity 类未注册,autoDDL 也不会为它建表
-		assertThrows(RuntimeException.class, () -> lightDao.getCount("select count(1) from sqltoy_abstract_entity", null));
+		assertThrows(RuntimeException.class,
+				() -> lightDao.getCount("select count(1) from sqltoy_abstract_entity", null));
 	}
 
 	@Test
@@ -81,7 +83,8 @@ public class EntityDiscoveryTest implements RealDbBackedTest {
 	@Test
 	public void sqlAndTranslateResourcesResolvedAtBuildTime() {
 		// sql-resources-dir=classpath:sqltoy 在增强期展开为具体的 .sql.xml 资源(native 以清单方式加载)
-		assertTrue(buildTimeInfo.getSqlXmlResources().contains("sqltoy/staff.sql.xml"), buildTimeInfo.getSqlXmlResources().toString());
+		assertTrue(buildTimeInfo.getSqlXmlResources().contains("sqltoy/staff.sql.xml"),
+				buildTimeInfo.getSqlXmlResources().toString());
 		// 默认翻译配置位置 classpath:sqltoy-translate.xml 同样被展开
 		assertTrue(buildTimeInfo.getTranslateConfigResources().contains("sqltoy-translate.xml"),
 				buildTimeInfo.getTranslateConfigResources().toString());

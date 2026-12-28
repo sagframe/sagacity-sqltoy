@@ -14,9 +14,9 @@ import io.smallrye.config.SmallRyeConfigBuilder;
 
 /**
  * @project sagacity-sqltoy
- * @description SqlToyRuntimeConfig(@ConfigMapping)绑定语义单测:直接用 SmallRye Config 构建(不启动
- *              Quarkus),验证"未配置保持空交由 SqlToyContext 兜底"、集合两种形态、Map 键后缀、嵌套组默认值
- *              与含逗号正则的写法,作为 deployment 集成测试之外的第一道防线。
+ * @description SqlToyRuntimeConfig(@ConfigMapping)绑定语义单测:直接用 SmallRye Config
+ *              构建(不启动 Quarkus),验证"未配置保持空交由 SqlToyContext 兜底"、集合两种形态、Map
+ *              键后缀、嵌套组默认值 与含逗号正则的写法,作为 deployment 集成测试之外的第一道防线。
  */
 public class SqlToyRuntimeConfigMappingTest {
 
@@ -99,7 +99,8 @@ public class SqlToyRuntimeConfigMappingTest {
 				SqlToyRuntimeConfig.orEmpty(comma.sqlInterceptors()));
 
 		SqlToyRuntimeConfig indexed = mapping("quarkus.sqltoy.packages-to-scan[0]=com.a.entity",
-				"quarkus.sqltoy.packages-to-scan[1]=com.b.entity", "quarkus.sqltoy.sql-resources[0]=classpath:sqltoy/a.sql.xml",
+				"quarkus.sqltoy.packages-to-scan[1]=com.b.entity",
+				"quarkus.sqltoy.sql-resources[0]=classpath:sqltoy/a.sql.xml",
 				"quarkus.sqltoy.sql-resources[1]=classpath:sqltoy/b.sql.xml");
 		assertEquals(List.of("com.a.entity", "com.b.entity"), SqlToyRuntimeConfig.orEmpty(indexed.packagesToScan()));
 		assertEquals("classpath:sqltoy/b.sql.xml", list(indexed.sqlResources()).get(1));

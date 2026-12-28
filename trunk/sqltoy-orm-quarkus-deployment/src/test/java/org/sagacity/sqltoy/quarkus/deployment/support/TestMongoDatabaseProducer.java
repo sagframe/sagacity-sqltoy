@@ -14,8 +14,9 @@ import jakarta.inject.Singleton;
 
 /**
  * @project sagacity-sqltoy
- * @description 测试用 MongoDatabase producer:模拟"应用自行 producer 了 MongoDatabase bean"的场景,
- *              内置 QuarkusMongoQuery 应优先复用它。仅在 sqltoy.test.mongo-database-bean=true 的 profile 下启用
+ * @description 测试用 MongoDatabase producer:模拟"应用自行 producer 了 MongoDatabase
+ *              bean"的场景, 内置 QuarkusMongoQuery 应优先复用它。仅在
+ *              sqltoy.test.mongo-database-bean=true 的 profile 下启用
  *              (测试类会进入所有 @QuarkusTest 的应用归档,故用条件注解避免影响其他 profile)。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04

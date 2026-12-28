@@ -51,8 +51,8 @@ public class SqlToyContextTaskPoolProperties {
 	 * seconds to await task termination on shutdown, default 30; <=0 means no
 	 * waiting. On timeout Spring's ThreadPoolTaskExecutor only warns and leaves
 	 * remaining tasks running; the Quarkus/Solon self-built pools deliberately
-	 * differ here — they force shutdownNow after timeout/interruption so
-	 * non-daemon threads cannot block JVM exit
+	 * differ here — they force shutdownNow after timeout/interruption so non-daemon
+	 * threads cannot block JVM exit
 	 */
 	private Integer awaitTerminationSeconds = SqlToyConstants.DEFAULT_AWAIT_TERMINATION_SECONDS;
 	/**

@@ -17,9 +17,8 @@ import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 
 /**
  * SqlToyProcessor.collectEntities 单元测试(纯 Jandex,不启动 Quarkus/不依赖 DB):
- * 索引中只放父实体,级联子表实体不在索引内(模拟关闭实体发现或子表未被扫描),
- * 验证子表类型经 @OneToMany 级联收集后,其 @Id 自定义生成器同样进入登记清单——
- * 修复前关联类型只登记反射、漏收集生成器,native 级联保存子表时按名实例化会失败。
+ * 索引中只放父实体,级联子表实体不在索引内(模拟关闭实体发现或子表未被扫描), 验证子表类型经 @OneToMany 级联收集后,其 @Id
+ * 自定义生成器同样进入登记清单—— 修复前关联类型只登记反射、漏收集生成器,native 级联保存子表时按名实例化会失败。
  */
 public class SqlToyCascadeIdGeneratorRegistrationTest {
 

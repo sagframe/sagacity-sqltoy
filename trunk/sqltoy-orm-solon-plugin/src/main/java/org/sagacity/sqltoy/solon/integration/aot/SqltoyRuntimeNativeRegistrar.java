@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.noear.solon.aot.RuntimeNativeMetadata;
@@ -78,7 +77,8 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 			"org.opengauss.util.PGobject", "cn.com.vastbase.util.PGobject", "com.huawei.gaussdb.jdbc.util.PGobject",
 			"com.kingbase8.util.KBobject", "com.microsoft.sqlserver.jdbc.Geometry", "microsoft.sql.Vector",
 			"microsoft.sql.Vector$VectorDimensionType", "oracle.jdbc.OracleTypes",
-			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO 几何四元组,
+			// OracleSdoUtil.createHandles 经 Class.forName + getDeclaredConstructors 构造 SDO
+			// 几何四元组,
 			// 漏登记则 native 下 available=false 静默回退 setString,报 ORA-00932 类型不匹配
 			"oracle.sql.ArrayDescriptor", "oracle.sql.ARRAY", "oracle.sql.StructDescriptor", "oracle.sql.STRUCT" };
 
@@ -180,7 +180,8 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 		}
 		String trimmed = path.trim();
 		// update 2026-12-06 前缀剥离与运行期同口径:core 对 classpath:/classpath*: 大小写不敏感
-		// (SqlResourceScanner/TranslateConfigParse/FieldsRSASecureProvider 均 toLowerCase 后判别),
+		// (SqlResourceScanner/TranslateConfigParse/FieldsRSASecureProvider 均
+		// toLowerCase 后判别),
 		// 任意大小写的前缀都按 classpath: 剥离,避免 CLASSPATH:foo 连前缀整串落成 pattern、
 		// 真实资源反而在镜像内缺失;resource: 例外——solon 运行期(SqlToyContextBuilder 的
 		// replaceFirst("resource:/"))本身大小写敏感,保持同口径;资源名本体保持原样
@@ -308,8 +309,8 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 	}
 
 	/**
-	 * 非 @Entity 的反射类:resultType DTO/VO、SQL按名引用的类等,由应用按全限定类名人工登记;
-	 * 逐个注册 MemberCategory.values(),避免 native 运行期反射字段/方法时
+	 * 非 @Entity 的反射类:resultType DTO/VO、SQL按名引用的类等,由应用按全限定类名人工登记; 逐个注册
+	 * MemberCategory.values(),避免 native 运行期反射字段/方法时
 	 * MissingReflectionRegistrationError
 	 */
 	private void registerNativeReflectionClasses(RuntimeNativeMetadata metadata, SqlToyContextProperties properties) {
@@ -325,8 +326,8 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 	}
 
 	/**
-	 * 非 @Entity 的反射类包路径:VO/DTO 较多时按包批量扫描,包下全部类注册
-	 * MemberCategory.values(),避免 native 运行期反射字段/方法时 MissingReflectionRegistrationError
+	 * 非 @Entity 的反射类包路径:VO/DTO 较多时按包批量扫描,包下全部类注册 MemberCategory.values(),避免 native
+	 * 运行期反射字段/方法时 MissingReflectionRegistrationError
 	 */
 	private void registerNativeReflectionPackages(RuntimeNativeMetadata metadata, SqlToyContextProperties properties) {
 		if (properties.getNativeReflectionPackages() == null) {
@@ -382,8 +383,8 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 				}
 			} catch (Throwable e) {
 				logger.warn("sqltoy aot: failed to generate EntityResultSetProxy for [{}], native updateSaveFetch "
-						+ "callback for this entity will not work; check final/constructor/byte-buddy dependency!", className,
-						e);
+						+ "callback for this entity will not work; check final/constructor/byte-buddy dependency!",
+						className, e);
 			}
 		}
 	}
@@ -404,13 +405,14 @@ public class SqltoyRuntimeNativeRegistrar implements RuntimeNativeRegistrar {
 			Files.write(resourceFile, String.join("\n", entityNames).getBytes(StandardCharsets.UTF_8));
 			metadata.registerResourceInclude(SqlToyContextProperties.NATIVE_ENTITY_CLASSES_RESOURCE);
 		} catch (Throwable e) {
-			logger.warn("sqltoy aot: write native entity classes resource failed, native entity discovery may fail!", e);
+			logger.warn("sqltoy aot: write native entity classes resource failed, native entity discovery may fail!",
+					e);
 		}
 	}
 
 	/**
-	 * 登记实体的父类链与 @OneToOne/@OneToMany 级联属性类型(与 Quarkus deployment 实体收集同口径):
-	 * sqltoy 沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记则继承字段静默丢失
+	 * 登记实体的父类链与 @OneToOne/@OneToMany 级联属性类型(与 Quarkus deployment 实体收集同口径): sqltoy
+	 * 沿父类链反射读写字段、级联加载反射读写目标类型,native 下未登记则继承字段静默丢失
 	 */
 	private void registerEntityHierarchy(RuntimeNativeMetadata metadata, Class<?> entityClass) {
 		Class<?> superClass = entityClass.getSuperclass();

@@ -17,8 +17,8 @@ import io.smallrye.config.SmallRyeConfigBuilder;
 
 /**
  * @project sagacity-sqltoy
- * @description SqlToyTaskExecutor 单测:按配置建池(core/max 兜底)、线程命名、TransmittableThreadLocal 跨线程
- *              传播、shutdown 语义与幂等。
+ * @description SqlToyTaskExecutor 单测:按配置建池(core/max
+ *              兜底)、线程命名、TransmittableThreadLocal 跨线程 传播、shutdown 语义与幂等。
  */
 public class SqlToyTaskExecutorTest {
 
@@ -32,7 +32,8 @@ public class SqlToyTaskExecutorTest {
 
 	@Test
 	public void executesWithConfiguredThreadNameAndPropagatesTtlContext() throws Exception {
-		SqlToyTaskExecutor executor = SqlToyTaskExecutor.create(config("quarkus.sqltoy.task-executor.thread-name-prefix=sqltoy-test",
+		SqlToyTaskExecutor executor = SqlToyTaskExecutor.create(config(
+				"quarkus.sqltoy.task-executor.thread-name-prefix=sqltoy-test",
 				"quarkus.sqltoy.task-executor.core-pool-size=2", "quarkus.sqltoy.task-executor.max-pool-size=2"));
 		try {
 			TransmittableThreadLocal<String> context = new TransmittableThreadLocal<>();
@@ -88,8 +89,8 @@ public class SqlToyTaskExecutorTest {
 
 	@Test
 	public void shutdownNowInterruptsWhenNotWaitingForTasks() throws Exception {
-		SqlToyTaskExecutor executor = SqlToyTaskExecutor.create(
-				config("quarkus.sqltoy.task-executor.wait-for-tasks-to-complete-on-shutdown=false"));
+		SqlToyTaskExecutor executor = SqlToyTaskExecutor
+				.create(config("quarkus.sqltoy.task-executor.wait-for-tasks-to-complete-on-shutdown=false"));
 		CountDownLatch started = new CountDownLatch(1);
 		CountDownLatch interrupted = new CountDownLatch(1);
 		executor.execute(() -> {
@@ -107,11 +108,10 @@ public class SqlToyTaskExecutorTest {
 
 	@Test
 	public void awaitTimeoutForcesShutdownNow() throws Exception {
-		SqlToyTaskExecutor executor = SqlToyTaskExecutor.create(
-				config("quarkus.sqltoy.task-executor.wait-for-tasks-to-complete-on-shutdown=true",
-						"quarkus.sqltoy.task-executor.await-termination-seconds=1",
-						"quarkus.sqltoy.task-executor.core-pool-size=1",
-						"quarkus.sqltoy.task-executor.max-pool-size=1"));
+		SqlToyTaskExecutor executor = SqlToyTaskExecutor.create(config(
+				"quarkus.sqltoy.task-executor.wait-for-tasks-to-complete-on-shutdown=true",
+				"quarkus.sqltoy.task-executor.await-termination-seconds=1",
+				"quarkus.sqltoy.task-executor.core-pool-size=1", "quarkus.sqltoy.task-executor.max-pool-size=1"));
 		CountDownLatch started = new CountDownLatch(1);
 		CountDownLatch interrupted = new CountDownLatch(1);
 		executor.execute(() -> {
@@ -129,9 +129,8 @@ public class SqlToyTaskExecutorTest {
 
 	@Test
 	public void zeroQueueCapacityHandsTasksOverDirectlyInsteadOfBuffering() throws Exception {
-		SqlToyTaskExecutor executor = SqlToyTaskExecutor.create(config(
-				"quarkus.sqltoy.task-executor.core-pool-size=1", "quarkus.sqltoy.task-executor.max-pool-size=3",
-				"quarkus.sqltoy.task-executor.queue-capacity=0"));
+		SqlToyTaskExecutor executor = SqlToyTaskExecutor.create(config("quarkus.sqltoy.task-executor.core-pool-size=1",
+				"quarkus.sqltoy.task-executor.max-pool-size=3", "quarkus.sqltoy.task-executor.queue-capacity=0"));
 		CountDownLatch started = new CountDownLatch(3);
 		CountDownLatch release = new CountDownLatch(1);
 		try {

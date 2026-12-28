@@ -27,12 +27,12 @@ import jakarta.inject.Inject;
 public class FirstBizCodeTraceTest implements RealDbBackedTest {
 
 	public static class TraceProfile implements QuarkusTestProfile {
-	@Override
-	public Map<String, String> getConfigOverrides() {
-		// 首调定位在 SQL 执行报告(debug 打印)里触发,需开启 debug
-		return Map.of("quarkus.sqltoy.first-biz-code-trace", RecordingFirstBizCodeTrace.class.getName(),
-				"quarkus.sqltoy.debug", "true");
-	}
+		@Override
+		public Map<String, String> getConfigOverrides() {
+			// 首调定位在 SQL 执行报告(debug 打印)里触发,需开启 debug
+			return Map.of("quarkus.sqltoy.first-biz-code-trace", RecordingFirstBizCodeTrace.class.getName(),
+					"quarkus.sqltoy.debug", "true");
+		}
 	}
 
 	@Inject

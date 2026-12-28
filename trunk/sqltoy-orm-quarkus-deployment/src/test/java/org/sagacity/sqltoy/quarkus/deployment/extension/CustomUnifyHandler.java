@@ -14,8 +14,9 @@ import jakarta.transaction.TransactionManager;
 
 /**
  * @project sagacity-sqltoy
- * @description 公共字段统一赋值处理器 CDI bean:经 quarkus.sqltoy.unify-fields-handler=customUnifyHandler
- *              按 bean 名称配置,保存/修改时自动填充审计字段
+ * @description 公共字段统一赋值处理器 CDI bean:经
+ *              quarkus.sqltoy.unify-fields-handler=customUnifyHandler 按 bean
+ *              名称配置,保存/修改时自动填充审计字段
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

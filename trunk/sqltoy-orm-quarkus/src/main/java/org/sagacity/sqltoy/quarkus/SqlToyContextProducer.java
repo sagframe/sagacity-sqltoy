@@ -48,20 +48,22 @@ import jakarta.inject.Singleton;
 
 /**
  * @project sagacity-sqltoy
- * @description SqlToyContext 与 DAO/Service 的 CDI 生产者:按 quarkus.sqltoy.* 配置构建 SqlToyContext
- *              (生产方法内完成 initialize,任何注入点经 CDI 依赖链拿到的都是已初始化上下文;
- *              {@link SqlToyContextInitializer} 以 @Startup 保证启动期即创建,销毁阶段自动 destroy),
- *              并产出 LightDao/SqlToyDao/SqlToyLazyDao 供注入使用;SqlToyCRUDService 由 service.impl 中的
- *              @DefaultBean 实现类提供(写方法带 @Transactional,与 spring starter 一致)。
- *              <li>所有产出均为 @DefaultBean:应用自定义同类型 bean 时默认产出自动退让
- *              (与 spring starter 的 @ConditionalOnMissingBean 退让口径一致)</li>
+ * @description SqlToyContext 与 DAO/Service 的 CDI 生产者:按 quarkus.sqltoy.* 配置构建
+ *              SqlToyContext (生产方法内完成 initialize,任何注入点经 CDI 依赖链拿到的都是已初始化上下文;
+ *              {@link SqlToyContextInitializer} 以 @Startup 保证启动期即创建,销毁阶段自动
+ *              destroy), 并产出 LightDao/SqlToyDao/SqlToyLazyDao
+ *              供注入使用;SqlToyCRUDService 由 service.impl 中的
+ * @DefaultBean 实现类提供(写方法带 @Transactional,与 spring starter 一致)。
+ *              <li>所有产出均为 @DefaultBean:应用自定义同类型 bean 时默认产出自动退让 (与 spring
+ *              starter 的 @ConditionalOnMissingBean 退让口径一致)</li>
  *              <li>配置项与 spring.sqltoy.* 同语义集,未配置项由 SqlToyContext 内部默认值兜底</li>
  *              <li>类名型扩展点(unifyFieldsHandler 等)支持写 CDI bean 名称或实现类全限定名,
  *              类名对应类型存在 CDI bean 时优先复用容器实例</li>
  *              <p>
- *              待迁移项:@DefaultBean 在 Quarkus 4.0 起被标记 @Deprecated(forRemoval),官方替代为
- *              @Reserve + @Priority(等价于 @Reserve @Priority(0));但 @Reserve 在 4.0.1 的 arc/CDI 制品中尚未提供,
- *              故暂沿用 @DefaultBean,待基线升级到提供 @Reserve 的版本后迁移(退让语义不变)。
+ *              待迁移项:@DefaultBean 在 Quarkus 4.0
+ *              起被标记 @Deprecated(forRemoval),官方替代为
+ * @Reserve + @Priority(等价于 @Reserve @Priority(0));但 @Reserve 在 4.0.1 的 arc/CDI
+ *          制品中尚未提供, 故暂沿用 @DefaultBean,待基线升级到提供 @Reserve 的版本后迁移(退让语义不变)。
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */
@@ -178,8 +180,8 @@ public class SqlToyContextProducer {
 	}
 
 	/**
-	 * 将配置映射到 SqlToyContext(顺序与 SqltoyAutoConfiguration 对齐);handler 类名参数优先复用容器内
-	 * 同类型 bean,否则反射实例化
+	 * 将配置映射到 SqlToyContext(顺序与 SqltoyAutoConfiguration 对齐);handler 类名参数优先复用容器内 同类型
+	 * bean,否则反射实例化
 	 */
 	private void apply(SqlToyContext ctx, SqlToyRuntimeConfig c) {
 		// --------框架实现类:Quarkus 环境下替代 core 默认的 spring 实现--------
@@ -311,7 +313,8 @@ public class SqlToyContextProducer {
 			elastic.defaultId().ifPresent(ctx::setDefaultElastic);
 			List<ElasticEndpoint> endpoints = new ArrayList<>();
 			for (SqlToyRuntimeConfig.ElasticEndpointConfig endpointConfig : elastic.endpoints().get()) {
-				ElasticEndpoint endpoint = new ElasticEndpoint(endpointConfig.url(), endpointConfig.sqlPath().orElse(null));
+				ElasticEndpoint endpoint = new ElasticEndpoint(endpointConfig.url(),
+						endpointConfig.sqlPath().orElse(null));
 				endpoint.setId(endpointConfig.id());
 				endpoint.setAuthCaching(endpointConfig.authCaching());
 				endpointConfig.username().ifPresent(endpoint::setUsername);
@@ -330,8 +333,8 @@ public class SqlToyContextProducer {
 		}
 
 		// --------扩展点(bean 名称或类名)--------
-		c.unifyFieldsHandler().ifPresent(value -> ctx.setUnifyFieldsHandler(
-				resolveExtension(IUnifyFieldsHandler.class, value, appContext)));
+		c.unifyFieldsHandler().ifPresent(
+				value -> ctx.setUnifyFieldsHandler(resolveExtension(IUnifyFieldsHandler.class, value, appContext)));
 		c.typeHandler().ifPresent(value -> ctx.setTypeHandler(resolveExtension(TypeHandler.class, value, appContext)));
 		List<String> sqlInterceptors = SqlToyRuntimeConfig.orEmpty(c.sqlInterceptors());
 		if (!sqlInterceptors.isEmpty()) {
@@ -341,26 +344,26 @@ public class SqlToyContextProducer {
 			}
 			ctx.setSqlInterceptors(interceptors);
 		}
-		c.translateCacheManager().ifPresent(value -> ctx.setTranslateCacheManager(
-				resolveExtension(TranslateCacheManager.class, value, appContext)));
+		c.translateCacheManager().ifPresent(value -> ctx
+				.setTranslateCacheManager(resolveExtension(TranslateCacheManager.class, value, appContext)));
 		c.firstBizCodeTrace().ifPresent(
 				value -> ctx.setFirstBizCodeTrace(resolveExtension(FirstBizCodeTrace.class, value, appContext)));
 		c.dataSourceSelector().ifPresent(
 				value -> ctx.setDataSourceSelector(resolveExtension(DataSourceSelector.class, value, appContext)));
 		c.connectionFactory().ifPresent(
 				value -> ctx.setConnectionFactory(resolveExtension(ConnectionFactory.class, value, appContext)));
-		c.fieldsSecureProvider().ifPresent(value -> ctx
-				.setFieldsSecureProvider(resolveExtension(FieldsSecureProvider.class, value, appContext)));
-		c.desensitizeProvider().ifPresent(value -> ctx
-				.setDesensitizeProvider(resolveExtension(DesensitizeProvider.class, value, appContext)));
+		c.fieldsSecureProvider().ifPresent(
+				value -> ctx.setFieldsSecureProvider(resolveExtension(FieldsSecureProvider.class, value, appContext)));
+		c.desensitizeProvider().ifPresent(
+				value -> ctx.setDesensitizeProvider(resolveExtension(DesensitizeProvider.class, value, appContext)));
 		c.customFilterHandler().ifPresent(
 				value -> ctx.setCustomFilterHandler(resolveExtension(FilterHandler.class, value, appContext)));
 		c.overTimeSqlHandler().ifPresent(
 				value -> ctx.setOverTimeSqlHandler(resolveExtension(OverTimeSqlHandler.class, value, appContext)));
 		c.dynamicCacheFetch().ifPresent(
 				value -> ctx.setDynamicCacheFetch(resolveExtension(DynamicCacheFetch.class, value, appContext)));
-		c.dynamicFecthCacheManager().ifPresent(value -> ctx.setDynamicFecthCacheManager(
-				resolveExtension(DynamicFecthCacheManager.class, value, appContext)));
+		c.dynamicFecthCacheManager().ifPresent(value -> ctx
+				.setDynamicFecthCacheManager(resolveExtension(DynamicFecthCacheManager.class, value, appContext)));
 		c.dialectDdlGenerator().ifPresent(
 				value -> ctx.setDialectDDLGenerator(resolveExtension(DialectDDLGenerator.class, value, appContext)));
 		c.sqlFormater().ifPresent(value -> {
@@ -395,8 +398,8 @@ public class SqlToyContextProducer {
 	}
 
 	/**
-	 * functionConverts 归一:core 的 List 分支不做 close 别名处理(仅 String 分支处理),
-	 * 单值为 close 时按 String 传入以复用别名语义,其余按 List 交由 core 解析 default/defaults/简写
+	 * functionConverts 归一:core 的 List 分支不做 close 别名处理(仅 String 分支处理), 单值为 close 时按
+	 * String 传入以复用别名语义,其余按 List 交由 core 解析 default/defaults/简写
 	 */
 	private static Object normalizeFunctionConverts(List<String> values) {
 		if (values.size() == 1 && "close".equalsIgnoreCase(values.get(0).trim())) {
@@ -406,8 +409,8 @@ public class SqlToyContextProducer {
 	}
 
 	/**
-	 * 扩展实例解析:1、值为 CDI bean 名称且该 bean 实现目标类型时复用容器实例;2、值为类名时优先复用
-	 * 该类型的容器 bean(无则反射实例化);3、均不满足抛出明确异常(避免运行期才暴露配置错误)
+	 * 扩展实例解析:1、值为 CDI bean 名称且该 bean 实现目标类型时复用容器实例;2、值为类名时优先复用 该类型的容器
+	 * bean(无则反射实例化);3、均不满足抛出明确异常(避免运行期才暴露配置错误)
 	 */
 	private static <T> T resolveExtension(Class<T> type, String value, AppContext appContext) {
 		String candidate = value.trim();
@@ -423,8 +426,8 @@ public class SqlToyContextProducer {
 			}
 			Class<?> clazz = loadClass(candidate);
 			if (!type.isAssignableFrom(clazz)) {
-				throw new IllegalArgumentException(StringUtil.fillArgs("configured class:{} is not an instance of {}",
-						candidate, type.getName()));
+				throw new IllegalArgumentException(
+						StringUtil.fillArgs("configured class:{} is not an instance of {}", candidate, type.getName()));
 			}
 			@SuppressWarnings("unchecked")
 			Class<? extends T> extensionType = (Class<? extends T>) clazz.asSubclass(type);
@@ -438,8 +441,9 @@ public class SqlToyContextProducer {
 		} catch (RuntimeException e) {
 			throw e;
 		} catch (Exception e) {
-			throw new IllegalArgumentException("failed to resolve extension instance: " + candidate
-					+ " (expected type: " + type.getName() + ")", e);
+			throw new IllegalArgumentException(
+					"failed to resolve extension instance: " + candidate + " (expected type: " + type.getName() + ")",
+					e);
 		}
 	}
 

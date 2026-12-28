@@ -31,10 +31,10 @@ import io.quarkus.paths.PathList;
 
 /**
  * @project sagacity-sqltoy
- * @description 构建期翻译配置展开回归:jar 内单文件配置须按 entry 名精确命中(此前前缀补斜杠导致漏展开,
- *              native 下翻译配置静默丢失);jar 目录按前缀匹配;文件目录仅单层,与 core
- *              TranslateConfigParse.getTranslateFiles 的运行期解析口径一致。
- *              sql.xml 展开回归:jar 内 entry 名含空格/#/%/?/[]/中文时须还原为真实 entry 名(此前被登记成
+ * @description 构建期翻译配置展开回归:jar 内单文件配置须按 entry 名精确命中(此前前缀补斜杠导致漏展开, native
+ *              下翻译配置静默丢失);jar 目录按前缀匹配;文件目录仅单层,与 core
+ *              TranslateConfigParse.getTranslateFiles 的运行期解析口径一致。 sql.xml
+ *              展开回归:jar 内 entry 名含空格/#/%/?/[]/中文时须还原为真实 entry 名(此前被登记成
  *              百分号编码名,native 镜像内静默缺失);未经转义直接拼入的字面字符按原样保留,不得被丢弃
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
@@ -116,10 +116,10 @@ public class SqlToyResourceExpansionTest {
 		ClassLoader original = Thread.currentThread().getContextClassLoader();
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { jar.toUri().toURL() }, original)) {
 			Thread.currentThread().setContextClassLoader(loader);
-			List<String> result = new SqlToyResourceExpansion(archives()).expandSqlXmlResources(resourcesDir, List.of());
+			List<String> result = new SqlToyResourceExpansion(archives()).expandSqlXmlResources(resourcesDir,
+					List.of());
 			for (String resourceName : result) {
-				assertNotNull(loader.getResource(resourceName),
-						"展开出的资源名须能按真实 entry 名定位到 jar 内资源: " + resourceName);
+				assertNotNull(loader.getResource(resourceName), "展开出的资源名须能按真实 entry 名定位到 jar 内资源: " + resourceName);
 			}
 			return result;
 		} finally {

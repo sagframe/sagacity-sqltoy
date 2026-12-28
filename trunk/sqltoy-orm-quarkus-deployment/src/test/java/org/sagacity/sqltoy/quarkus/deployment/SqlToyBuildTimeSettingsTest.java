@@ -16,12 +16,11 @@ import io.smallrye.config.common.MapBackedConfigSource;
 /**
  * @project sagacity-sqltoy
  * @description 构建期列表读取与 SmallRye 运行期绑定同口径回归:存在任一索引形态时逗号形态整体失效、
- *              按索引升序收集(容忍任意空洞与任意大索引)。实现直接委托 SmallRye 集合绑定,
- *              与运行期 @ConfigMapping 的 List 走同一套代码,不自行扫描索引。
+ *              按索引升序收集(容忍任意空洞与任意大索引)。实现直接委托 SmallRye 集合绑定, 与运行期 @ConfigMapping
+ *              的 List 走同一套代码,不自行扫描索引。
  *              <p>
  *              配置按用例构造后再读取:SmallRye 的索引发现基于配置构建期的键名快照,
- *              在配置初始化之后才写入的系统属性对索引发现不可见(取值却可见),
- *              故不能用"先建配置再改系统属性"的方式验证索引形态
+ *              在配置初始化之后才写入的系统属性对索引发现不可见(取值却可见), 故不能用"先建配置再改系统属性"的方式验证索引形态
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-05
  */

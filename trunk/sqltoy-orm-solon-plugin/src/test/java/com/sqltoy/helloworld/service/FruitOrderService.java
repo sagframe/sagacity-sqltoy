@@ -1,6 +1,5 @@
 package com.sqltoy.helloworld.service;
 
-
 import org.noear.solon.annotation.Component;
 import org.noear.solon.data.annotation.Transaction;
 import org.sagacity.sqltoy.dao.SqlToyLazyDao;

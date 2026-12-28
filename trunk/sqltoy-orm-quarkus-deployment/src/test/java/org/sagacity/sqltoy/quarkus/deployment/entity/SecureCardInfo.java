@@ -11,8 +11,8 @@ import org.sagacity.sqltoy.model.SecureType;
 
 /**
  * @project sagacity-sqltoy
- * @description 字段加解密实体:bankCard 经 @SecureConfig/ENCRYPT 声明为加密字段,
- *              写入时经 RSA 公钥加密落库、加载时私钥解密(密钥由 FieldSecureTest 注入)
+ * @description 字段加解密实体:bankCard 经 @SecureConfig/ENCRYPT 声明为加密字段, 写入时经 RSA
+ *              公钥加密落库、加载时私钥解密(密钥由 FieldSecureTest 注入)
  * @author zhongxuchen
  * @version v1.0,Date:2026-12-04
  */

@@ -17,8 +17,8 @@ import jakarta.transaction.Status;
 import jakarta.transaction.TransactionManager;
 
 /**
- * 事务完成阶段取连接的拦截口径:PREPARING/PREPARED/COMMITTING/ROLLING_BACK 一律拒绝,
- * 且必须在向 DataSource 取连接之前拒绝(这些状态下 Agroal 无法 enlist,取到的连接是游离连接)
+ * 事务完成阶段取连接的拦截口径:PREPARING/PREPARED/COMMITTING/ROLLING_BACK 一律拒绝, 且必须在向
+ * DataSource 取连接之前拒绝(这些状态下 Agroal 无法 enlist,取到的连接是游离连接)
  */
 public class QuarkusConnectionFactoryStatusTest {
 

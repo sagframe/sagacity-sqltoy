@@ -1,8 +1,7 @@
 package org.sagacity.sqltoy.translate.cache.impl;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
@@ -16,8 +15,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 端到端回归(Boot starter 模块):两个真实 Spring ApplicationContext 各自持有 SqlToyContext,
- * 使用 caffeine 翻译缓存,验证缓存管理器按容器/上下文隔离,关闭一个容器不影响另一个。
+ * 端到端回归(Boot starter 模块):两个真实 Spring ApplicationContext 各自持有 SqlToyContext, 使用
+ * caffeine 翻译缓存,验证缓存管理器按容器/上下文隔离,关闭一个容器不影响另一个。
  * <p>
  * 覆盖本轮"TranslateCaffeineManager 静态 cacheManager 改实例"修复:旧实现两个容器共享同一个
  * org.caffeine...Cache 实例,一个容器关闭后另一个容器的翻译缓存随之失效。
