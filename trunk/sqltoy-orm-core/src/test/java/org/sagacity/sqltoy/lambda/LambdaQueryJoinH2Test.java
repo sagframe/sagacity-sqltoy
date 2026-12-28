@@ -348,6 +348,20 @@ public class LambdaQueryJoinH2Test {
 	}
 
 	@Test
+	@Order(3)
+	@DisplayName("join聚合终端执行后不污染select列,构建器可继续复用")
+	public void testJoinAggregateKeepsBuilderReusable() {
+		LambdaQuery<JoinUser> query = lightDao.lambdaQuery(JoinUser.class).leftJoin(JoinDept.class)
+				.on(JoinUser::getDeptId, JoinDept::getDeptId).eq(JoinDept::getDeptName, "研发部");
+		// 研发部两人(id 1、3):join模式下聚合可用,执行后还原注入的聚合列,构建器仍停留在join通道
+		assertEquals(3, query.max(JoinUser::getId).intValue());
+		assertEquals(2L, query.count());
+		List<JoinUser> rows = query.find();
+		assertEquals(2, rows.size());
+		assertTrue(rows.stream().allMatch(row -> row.getId() != null && row.getDeptId() != null));
+	}
+
+	@Test
 	@Order(4)
 	@DisplayName("join通道不支持findColumns/getScalar,快速失败")
 	public void testJoinScalarGuard() {

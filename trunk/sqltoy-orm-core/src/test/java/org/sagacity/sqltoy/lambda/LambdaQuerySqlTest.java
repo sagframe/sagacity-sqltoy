@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serializable;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.List;
@@ -668,6 +670,56 @@ public class LambdaQuerySqlTest {
 				.eq(User::getStatus, 1).eqIfPresent(User::getName, null);
 		optional.assemble(IDENTITY);
 		assertEquals("status = :p1", normalized(optional));
+	}
+
+	@Test
+	@DisplayName("strict模式:in/notIn/inb/inSql传null或空(集合/子查询)快速失败,IfPresent仍可跳过")
+	public void testStrictEmptyInCollection() {
+		// 顶层条件:调用即失败(此前静默跳过,update/delete范围被扩大)
+		assertThrows(DataAccessException.class, () -> LambdaDelete.create(User.class).strict()
+				.eq(User::getStatus, 1).in(User::getId, Collections.emptyList()));
+		assertThrows(DataAccessException.class,
+				() -> LambdaQuery.create(User.class).strict().in(User::getId, (Collection<?>) null));
+		assertThrows(DataAccessException.class, () -> LambdaUpdate.create(User.class).strict()
+				.set(User::getStatus, 2).notIn(User::getId, Collections.emptyList()));
+		// 可变参数重载:空数组与null数组
+		assertThrows(DataAccessException.class,
+				() -> LambdaQuery.create(User.class).strict().in(User::getId, new Object[0]));
+		assertThrows(DataAccessException.class,
+				() -> LambdaDelete.create(User.class).strict().notIn(User::getId, (Object[]) null));
+		// 嵌套条件继承strict:装配期失败
+		assertThrows(DataAccessException.class, () -> LambdaDelete.create(User.class).strict()
+				.nested(n -> n.in(User::getId, Collections.emptyList())).assemble(IDENTITY));
+		// inb:元组集合为null/空、字段列表为空;inSql:子查询空白或null
+		assertThrows(DataAccessException.class, () -> LambdaDelete.create(User.class).strict().eq(User::getStatus, 1)
+				.inb(User::getId, User::getName, Collections.<Object[]>emptyList()));
+		assertThrows(DataAccessException.class,
+				() -> LambdaQuery.create(User.class).strict().inb((Collection<LambdaFn<User, ?>>) null,
+						Collections.<Object[]>singletonList(new Object[] { 1, "张三" })));
+		assertThrows(DataAccessException.class,
+				() -> LambdaQuery.create(User.class).strict()
+						.inb(Collections.<LambdaFn<User, ?>>emptyList(),
+								Collections.<Object[]>singletonList(new Object[] { 1, "张三" })));
+		assertThrows(DataAccessException.class, () -> LambdaUpdate.create(User.class).strict()
+				.set(User::getStatus, 2).inSql(User::getId, "  ", null));
+		assertThrows(DataAccessException.class,
+				() -> LambdaQuery.create(User.class).strict().inSql(User::getId, null, null));
+		// inb元组内单个值为null:无论是否strict均在装配期报错(原有行为)
+		assertThrows(DataAccessException.class, () -> LambdaQuery.create(User.class).strict()
+				.inb(User::getId, User::getName, Collections.<Object[]>singletonList(new Object[] { 1, null }))
+				.assemble(IDENTITY));
+		// IfPresent语法糖先走condition=false分支:不触发strict
+		LambdaDelete<User> optional = LambdaDelete.create(User.class).strict().eq(User::getStatus, 1)
+				.inIfPresent(User::getId, Collections.emptyList())
+				.notInIfPresent(User::getId, (Collection<?>) null);
+		optional.assemble(IDENTITY);
+		assertEquals("status = :p1", normalized(optional));
+		// 非strict维持"集合为空/子查询空白则不参与sql组装"
+		LambdaQuery<User> nonStrict = LambdaQuery.create(User.class).eq(User::getStatus, 1)
+				.in(User::getId, Collections.emptyList()).notIn(User::getId, new Object[0])
+				.inb(User::getId, User::getName, Collections.<Object[]>emptyList()).inSql(User::getId, "  ", null);
+		nonStrict.assemble(IDENTITY);
+		assertEquals("status = :p1", normalized(nonStrict));
 	}
 
 	@Test

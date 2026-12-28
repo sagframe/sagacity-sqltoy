@@ -403,6 +403,13 @@ public interface Compare<Children> {
 	}
 
 	/**
+	 * update 2026-12-28 与inIfPresent对称的varargs重载:值为null或空数组时条件自动跳过
+	 */
+	default <E, R> Children notInIfPresent(LambdaFn<E, R> column, Object... values) {
+		return notIn(values != null && values.length > 0, column, values);
+	}
+
+	/**
 	 * 值均不为null时BETWEEN;仅有下限值时等效ge;仅有上限值时等效le
 	 */
 	default <E, R> Children betweenIfPresent(LambdaFn<E, R> column, Object val1, Object val2) {

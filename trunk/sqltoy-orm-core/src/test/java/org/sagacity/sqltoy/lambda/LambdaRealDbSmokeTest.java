@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -11,6 +14,7 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -231,6 +235,127 @@ public class LambdaRealDbSmokeTest {
 			st.execute("drop table " + table);
 		} catch (Exception ignore) {
 			// 表不存在
+		}
+	}
+
+	/**
+	 * D1真库回归:PG系(PostgreSQL/Kingbase/openGauss)setExpr的::cast在单表与join通道执行落库正确。
+	 * ::是PG系专属cast语法,MySQL/SQLServer/Oracle不支持,故独立于主冒烟仅跑PG系探针;连不上优雅跳过。
+	 * 修复前SET_EXPR_NAMED_PARAM_PATTERN漏(?<!:),?::numeric被误判?与:name混用、:amount::numeric被误判
+	 * 多命名参数,链期即拒绝;修复后cast保留、值正确绑定落库。
+	 */
+	@Test
+	@DisplayName("D1真库:PG系setExpr的::cast单表/join更新落库正确")
+	public void verifySetExprCastPgFamily() {
+		DriverManager.setLoginTimeout(6);
+		List<String[]> probes = pgFamilyProbes();
+		List<String> skipped = new ArrayList<>();
+		List<String> finished = new ArrayList<>();
+		List<String> failures = new ArrayList<>();
+		for (String[] probe : probes) {
+			String name = probe[0];
+			try {
+				Class.forName(probe[1]);
+				try (Connection conn = DriverManager.getConnection(probe[2], probe[3], probe[4])) {
+					runCastOne(probe, conn);
+					finished.add(name);
+					System.out.println("[CAST] " + name + " OK");
+				}
+			} catch (java.sql.SQLException e) {
+				skipped.add(name + "(" + e.getMessage() + ")");
+				System.out.println("[CAST] " + name + " SKIP: " + e.getMessage());
+			} catch (Throwable e) {
+				failures.add(name + " -> " + e);
+				System.out.println("[CAST] " + name + " FAILED: " + e);
+				e.printStackTrace(System.out);
+			}
+		}
+		System.out.println("[CAST] finished=" + finished + " skipped=" + skipped + " failed=" + failures.size());
+		assertTrue(failures.isEmpty(), "PG系::cast真库执行失败: " + failures);
+	}
+
+	/** PG系探针:PostgreSQL固定纳入;Kingbase/openGauss探针配置存在才纳入(与*RealDbSmokeTest约定一致,不入库) */
+	private static List<String[]> pgFamilyProbes() {
+		List<String[]> probes = new ArrayList<>();
+		probes.add(new String[] { "postgresql", "org.postgresql.Driver",
+				"jdbc:postgresql://localhost:5433/sqltoy_verify", "postgres", "Sqltoy@2026" });
+		addProbeFromProperties(probes, "kingbase", "com.kingbase8.Driver", "target/kingbase-probe.properties");
+		addProbeFromProperties(probes, "opengauss", "org.opengauss.Driver", "target/opengauss-probe.properties");
+		return probes;
+	}
+
+	private static void addProbeFromProperties(List<String[]> probes, String name, String driver, String path) {
+		File cfg = new File(path);
+		if (!cfg.exists()) {
+			return;
+		}
+		Properties p = new Properties();
+		try (InputStream in = new FileInputStream(cfg)) {
+			p.load(in);
+		} catch (Exception e) {
+			return;
+		}
+		probes.add(new String[] { name, driver, p.getProperty("url"), p.getProperty("username"), p.getProperty("password") });
+	}
+
+	private void runCastOne(String[] probe, Connection conn) throws Exception {
+		try (Statement st = conn.createStatement()) {
+			dropQuietly(st, "lam_rd_user");
+			dropQuietly(st, "lam_rd_dept");
+			st.execute("create table lam_rd_dept (dept_id int primary key, dept_name varchar(50))");
+			st.execute(
+					"create table lam_rd_user (id int primary key, staff_name varchar(50), dept_id int, status int, salary numeric(10,2))");
+			st.execute("insert into lam_rd_dept values (10,'RD')");
+			st.execute("insert into lam_rd_user values (1,'u1',10,1,100.00)");
+		}
+		DruidDataSource dataSource = new DruidDataSource();
+		dataSource.setDriverClassName(probe[1]);
+		dataSource.setUrl(probe[2]);
+		dataSource.setUsername(probe[3]);
+		dataSource.setPassword(probe[4]);
+		SqlToyContext context = new SqlToyContext();
+		context.setDefaultDataSource(dataSource);
+		context.initialize();
+		LightDao dao = new DefaultLightDaoImpl(context);
+		try {
+			// A.单表 ?::numeric — ?绑定值,::numeric cast保留(修复前链期误判?与:name混用而拒绝)
+			resetSalary(conn);
+			assertEquals(1, dao.lambdaUpdate(User.class)
+					.setExpr(User::getSalary, "salary + ?::numeric", new BigDecimal("50")).eq(User::getId, 1).update());
+			assertEquals(0,
+					new BigDecimal("150.00")
+							.compareTo(dao.lambdaQuery(User.class).eq(User::getId, 1).getScalar(User::getSalary)),
+					probe[0] + " 单表?::numeric应落库150.00");
+			// B.单表 :amount::numeric — 用户命名归一为内部参数,尾随cast不被误计第二命名参数
+			resetSalary(conn);
+			assertEquals(1, dao.lambdaUpdate(User.class)
+					.setExpr(User::getSalary, "salary + :amount::numeric", new BigDecimal("25")).eq(User::getId, 1)
+					.update());
+			assertEquals(0,
+					new BigDecimal("125.00")
+							.compareTo(dao.lambdaQuery(User.class).eq(User::getId, 1).getScalar(User::getSalary)),
+					probe[0] + " 单表:amount::numeric应落库125.00");
+			// C.join ?::numeric — EXISTS改写通道同样保留cast并绑定值
+			resetSalary(conn);
+			assertEquals(1, dao.lambdaUpdate(User.class).innerJoin(Dept.class).on(User::getDeptId, Dept::getDeptId)
+					.setExpr(User::getSalary, "salary + ?::numeric", new BigDecimal("10")).eq(Dept::getDeptName, "RD")
+					.eq(User::getId, 1).update());
+			assertEquals(0,
+					new BigDecimal("110.00")
+							.compareTo(dao.lambdaQuery(User.class).eq(User::getId, 1).getScalar(User::getSalary)),
+					probe[0] + " join?::numeric应落库110.00");
+		} finally {
+			try (Statement st = conn.createStatement()) {
+				dropQuietly(st, "lam_rd_user");
+				dropQuietly(st, "lam_rd_dept");
+			}
+			dataSource.close();
+		}
+	}
+
+	private static void resetSalary(Connection conn) throws Exception {
+		try (Statement st = conn.createStatement()) {
+			st.execute("update lam_rd_user set salary=100.00 where id=1");
 		}
 	}
 }

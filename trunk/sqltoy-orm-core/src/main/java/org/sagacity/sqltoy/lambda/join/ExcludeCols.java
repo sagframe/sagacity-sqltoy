@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.lambda.join;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.sagacity.sqltoy.exception.DataAccessException;
@@ -39,6 +40,7 @@ public final class ExcludeCols<T> {
 	}
 
 	public List<LambdaFn<T, ?>> getColumns() {
-		return columns;
+		// update 2026-12-28 不可变视图:防止外部add(null)等绕过构造校验(与getTranslates同口径)
+		return Collections.unmodifiableList(columns);
 	}
 }

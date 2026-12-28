@@ -191,4 +191,33 @@ public class MergeSegments implements SqlSegment {
 			normal.addAll(list);
 		}
 	}
+
+	/**
+	 * update 2026-12-28 装配快照:供where装配失败回滚已固化的片段(与set通道D1/D3回滚对称)。
+	 * 快照各分区片段列表浅拷贝(片段本身不可变,仅列表增删)与lastSql;失败回滚后保留assemblers供干净重试,
+	 * 避免重试重复追加已消费片段
+	 */
+	public Object snapshot() {
+		List<Object> snap = new ArrayList<>(5);
+		snap.add(new ArrayList<>(normal.segments));
+		snap.add(new ArrayList<>(groupBy.segments));
+		snap.add(new ArrayList<>(having.segments));
+		snap.add(new ArrayList<>(orderBy.segments));
+		snap.add(lastSql);
+		return snap;
+	}
+
+	@SuppressWarnings("unchecked")
+	public void restore(Object snapshot) {
+		List<Object> snap = (List<Object>) snapshot;
+		normal.segments.clear();
+		normal.segments.addAll((List<SqlSegment>) snap.get(0));
+		groupBy.segments.clear();
+		groupBy.segments.addAll((List<SqlSegment>) snap.get(1));
+		having.segments.clear();
+		having.segments.addAll((List<SqlSegment>) snap.get(2));
+		orderBy.segments.clear();
+		orderBy.segments.addAll((List<SqlSegment>) snap.get(3));
+		lastSql = (String) snap.get(4);
+	}
 }

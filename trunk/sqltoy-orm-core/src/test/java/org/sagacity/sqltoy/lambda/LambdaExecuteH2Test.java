@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.h2.jdbcx.JdbcDataSource;
@@ -33,6 +34,7 @@ import org.sagacity.sqltoy.dao.impl.DefaultLazyDaoImpl;
 import org.sagacity.sqltoy.dao.impl.DefaultLightDaoImpl;
 import org.sagacity.sqltoy.dao.impl.DefaultSqlToyDaoImpl;
 import org.sagacity.sqltoy.exception.DataAccessException;
+import org.sagacity.sqltoy.model.MapKit;
 import org.sagacity.sqltoy.model.Page;
 
 /**
@@ -380,6 +382,29 @@ public class LambdaExecuteH2Test {
 
 	@Test
 	@Order(17)
+	@DisplayName("带条件聚合与link.Query经entity传参getValue")
+	public void testConditionalAggregate() {
+		// 回归:此前link.Query.getValue()绕过build()丢弃.entity(params),
+		// 带条件的max/min/sum/avg会把条件值丢成null(WHERE ID is null)
+		assertEquals(1, lightDao.lambdaQuery(User.class).eq(User::getId, 1).max(User::getId).intValue());
+		assertEquals(1, lightDao.lambdaQuery(User.class).eq(User::getId, 1).min(User::getId).intValue());
+		assertEquals(0, BigDecimal.ONE.compareTo(lightDao.lambdaQuery(User.class).eq(User::getId, 1).sum(User::getId)));
+		assertEquals(0, BigDecimal.ONE.compareTo(lightDao.lambdaQuery(User.class).eq(User::getId, 1).avg(User::getId)));
+		assertEquals(1,
+				lightDao.lambdaQuery(User.class).in(User::getId, Arrays.asList(1)).max(User::getId).intValue());
+		// 条件无匹配时返回null
+		assertNull(lightDao.lambdaQuery(User.class).eq(User::getId, 999).max(User::getId));
+		// link.Query:entity(Map)传参与names/values传参结果一致
+		Object byEntity = lightDao.query().sql("select max(id) from lambda_user where status = :status")
+				.entity((Serializable) MapKit.map("status", 1)).getValue();
+		assertEquals(2, ((Number) byEntity).intValue());
+		Object byNames = lightDao.query().sql("select max(id) from lambda_user where status = :status")
+				.names("status").values(1).getValue();
+		assertEquals(2, ((Number) byNames).intValue());
+	}
+
+	@Test
+	@Order(17)
 	@DisplayName("findColumns/getScalar单列终端")
 	public void testSingleColumnTerminals() {
 		assertThrows(DataAccessException.class, () -> lightDao.lambdaQuery(User.class)
@@ -431,6 +456,87 @@ public class LambdaExecuteH2Test {
 		// 同一构建器可再次执行单列终端
 		assertEquals(Arrays.asList(1, 2), query.findColumns(User::getId));
 		assertEquals("张三", lightDao.lambdaQuery(User.class).eq(User::getId, 1).getScalar(User::getStaffName));
+	}
+
+	@Test
+	@Order(19)
+	@DisplayName("聚合终端执行后不污染select列,构建器可继续复用")
+	public void testAggregateKeepsBuilderReusable() throws Exception {
+		// 自带数据:同序号(@Order)用例的相对顺序不确定,其中含matchAll清表用例,不能依赖共享夹具
+		try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+			st.execute("delete from lambda_user where id in (201, 202)");
+			st.execute("insert into lambda_user values (201,'复用甲',7,100)");
+			st.execute("insert into lambda_user values (202,'复用乙',7,200)");
+		}
+		try {
+			LambdaQuery<User> query = lightDao.lambdaQuery(User.class).eq(User::getStatus, 7);
+			assertEquals(202, query.max(User::getId).intValue());
+			// 聚合终端注入的select只对本次有效:复用后仍应走原通道返回完整对象,而非单行单列映射出的空壳实体
+			assertEquals(2L, query.count());
+			List<User> rows = query.find();
+			assertEquals(2, rows.size());
+			assertTrue(rows.stream().allMatch(row -> row.getId() != null && row.getStaffName() != null));
+			// 同一构建器可再次执行聚合终端
+			assertEquals(201, query.min(User::getId).intValue());
+			// 条件无匹配时:标量聚合恒返回一行,不得让exists/count被污染成true/1
+			LambdaQuery<User> none = lightDao.lambdaQuery(User.class).eq(User::getId, 999);
+			assertNull(none.max(User::getId));
+			assertFalse(none.exists());
+			assertEquals(0L, none.count());
+			// 被守卫拒绝的聚合路径同样不留残留
+			LambdaQuery<User> grouped = lightDao.lambdaQuery(User.class).groupBy(User::getStatus);
+			assertThrows(DataAccessException.class, () -> grouped.max(User::getId));
+			assertEquals(lightDao.lambdaQuery(User.class).groupBy(User::getStatus).findColumns(User::getStatus),
+					grouped.findColumns(User::getStatus));
+			// orderBy与标量聚合无合法组合:执行前明确拒绝,不放大成数据库语法错误,且不污染构建器
+			LambdaQuery<User> ordered = lightDao.lambdaQuery(User.class).eq(User::getStatus, 7)
+					.orderByAsc(User::getStaffName);
+			DataAccessException orderError = assertThrows(DataAccessException.class, () -> ordered.max(User::getId));
+			assertTrue(orderError.getMessage().contains("orderBy"), orderError.getMessage());
+			assertEquals(2, ordered.find().size());
+		} finally {
+			try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+				st.execute("delete from lambda_user where id in (201, 202)");
+			}
+		}
+	}
+
+	@Test
+	@Order(19)
+	@DisplayName("strict模式:in空集合快速失败,删除不会扩大范围")
+	public void testStrictEmptyInBlocksDelete() throws Exception {
+		// 自带数据(同序号用例相对顺序不确定,其中含matchAll清表用例)
+		try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+			st.execute("delete from lambda_user where id in (203, 204)");
+			st.execute("insert into lambda_user values (203,'严格甲',8,100)");
+			st.execute("insert into lambda_user values (204,'严格乙',8,200)");
+		}
+		try {
+			// 此前strict下in(空集合)静默跳过,delete退化为status=8全删
+			assertThrows(DataAccessException.class, () -> lightDao.lambdaDelete(User.class).strict()
+					.eq(User::getStatus, 8).in(User::getId, Collections.emptyList()));
+			// inb空元组集合 / inSql空白子查询:同样快速失败,删除不会执行
+			assertThrows(DataAccessException.class, () -> lightDao.lambdaDelete(User.class).strict()
+					.eq(User::getStatus, 8).inb(User::getId, User::getStatus, Collections.<Object[]>emptyList()));
+			assertThrows(DataAccessException.class, () -> lightDao.lambdaDelete(User.class).strict()
+					.eq(User::getStatus, 8).inSql(User::getId, " ", null));
+			assertEquals(2L, lightDao.lambdaQuery(User.class).eq(User::getStatus, 8).count());
+			// 非strict维持原行为:空集合/空白子查询条件不参与组装
+			assertEquals(2L, lightDao.lambdaQuery(User.class).eq(User::getStatus, 8)
+					.in(User::getId, Collections.emptyList()).count());
+			assertEquals(2L, lightDao.lambdaQuery(User.class).eq(User::getStatus, 8)
+					.inb(User::getId, User::getStatus, Collections.<Object[]>emptyList())
+					.inSql(User::getId, "", null).count());
+			// strict下正常集合/子查询不受影响
+			assertEquals(1L, lightDao.lambdaQuery(User.class).strict().eq(User::getStatus, 8)
+					.in(User::getId, Arrays.asList(203)).count());
+			assertEquals(1L, lightDao.lambdaQuery(User.class).strict().eq(User::getStatus, 8)
+					.inSql(User::getId, "select id from lambda_user where id = 203", null).count());
+		} finally {
+			try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+				st.execute("delete from lambda_user where id in (203, 204)");
+			}
+		}
 	}
 
 	@Test

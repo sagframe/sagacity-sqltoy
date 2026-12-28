@@ -33,20 +33,33 @@ public final class LambdaSubQuery<E> extends AbstractWhere<E, LambdaSubQuery<E>>
 	 * @description 由AbstractWhere.exists/notExists创建,不直接对外使用
 	 */
 	public LambdaSubQuery(Class<E> subEntity, String alias, JoinContext outerContext, ColumnResolver outerResolver) {
-		super(subEntity,
-				new JoinContext(Operate.SELECT, null, null, outerContext.getParamSeq(), outerContext.getSubQuerySeq()));
+		this(subEntity, alias,
+				new JoinContext(Operate.SELECT, null, null, outerContext.getParamSeq(), outerContext.getSubQuerySeq()),
+				outerResolver, true);
+	}
+
+	/**
+	 * update 2026-12-28 register=true为新建子查询上下文(注册from别名并强制SQL通道);
+	 * false为嵌套条件复用父上下文(已装配、metaLoader已注入),不再重复注册from
+	 */
+	private LambdaSubQuery(Class<E> subEntity, String alias, JoinContext ownContext, ColumnResolver outerResolver,
+			boolean register) {
+		super(subEntity, ownContext);
 		this.alias = alias;
 		this.outerResolver = outerResolver;
-		joinContext.registerFrom(subEntity, alias);
-		// 子查询FROM始终带别名,强制走SQL通道,使嵌套exists的OuterRef按别名限定
-		joinContext.forceJoinChannel();
+		if (register) {
+			joinContext.registerFrom(subEntity, alias);
+			// 子查询FROM始终带别名,强制走SQL通道,使嵌套exists的OuterRef按别名限定
+			joinContext.forceJoinChannel();
+		}
 	}
 
 	@Override
 	protected LambdaSubQuery<E> instance() {
-		// 嵌套条件共享子查询上下文
-		LambdaSubQuery<E> nested = new LambdaSubQuery<>(entityClass, alias, joinContext, outerResolver);
-		return nested;
+		// update 2026-12-28 嵌套条件复用父子查询的joinContext(已装配、metaLoader已注入):
+		// 此前new公共构造器会另建metaLoader=null的新上下文,嵌套条件内再嵌exists时其OuterRef经
+		// qualifiedResolverFor→joinContext.columnName触发NPE;共享上下文使外层列解析可用,别名/参数序号天然共享
+		return new LambdaSubQuery<>(entityClass, alias, joinContext, outerResolver, false);
 	}
 
 	@Override

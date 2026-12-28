@@ -75,14 +75,16 @@ public final class LambdaDelete<T> extends AbstractWhere<T, LambdaDelete<T>> {
 	@Override
 	public void assemble(Function<Class<?>, EntityMeta> metaLoader) {
 		joinContext.markAssembled();
-		if (expression.hasAggregatePartitions()) {
-			throw new DataAccessException("groupBy/having/orderBy are only supported by LambdaQuery, not by delete");
-		}
 		if (isJoinMode()) {
 			// 初始化join上下文(缺on校验与元信息注入)
 			joinContext.assemble(metaLoader);
 		}
 		super.assemble(metaLoader);
+		// update 2026-12-28 守卫移至super.assemble之后:先消费pending的orderBy/groupBy assembler再判定,
+		// 否则首次装配漏判生成非法DELETE...ORDER BY;与join侧首次即拒对齐
+		if (expression.hasAggregatePartitions()) {
+			throw new DataAccessException("groupBy/having/orderBy are only supported by LambdaQuery, not by delete");
+		}
 	}
 
 	/**
@@ -146,6 +148,8 @@ public final class LambdaDelete<T> extends AbstractWhere<T, LambdaDelete<T>> {
 		}
 		assemble(dao::getEntityMeta);
 		if (!isJoinMode() && !joinContext.getDeleteClasses().isEmpty()) {
+			// update 2026-12-28 拒绝时自清理deleteClasses(G2):否则非法登记残留致重试恒抛、构建器永久不可用
+			joinContext.clearDeleteClasses();
 			throw new DataAccessException(
 					"deleteTables() is only supported by join delete; remove it for single-table delete");
 		}

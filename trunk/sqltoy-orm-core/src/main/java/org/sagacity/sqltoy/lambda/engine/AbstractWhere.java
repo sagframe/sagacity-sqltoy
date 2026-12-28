@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 
 import org.sagacity.sqltoy.config.model.EntityMeta;
+import org.sagacity.sqltoy.config.model.FieldMeta;
 import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.lambda.ColumnResolver;
 import org.sagacity.sqltoy.lambda.LambdaFn;
@@ -127,9 +128,18 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 			return;
 		}
 		ColumnResolver resolver = resolverFor(metaLoader);
-		// accept消费函数可能在遍历期间追加新的组装器(如consumer内调用eq),按下标遍历确保全部执行
-		for (int i = 0; i < assemblers.size(); i++) {
-			assemblers.get(i).accept(resolver);
+		// update 2026-12-28 where装配失败回滚已固化片段(与set通道D1/D3回滚对称):逐个accept中途抛出时
+		// (如类型校验),前面已accept固化的片段回滚到装配前,保留assemblers供干净重试;此前片段留存且
+		// assemblers未清空,重试会二次执行已消费 assembler 追加重复片段,污染SQL与参数
+		Object snapshot = expression.snapshot();
+		try {
+			// accept消费函数可能在遍历期间追加新的组装器(如consumer内调用eq),按下标遍历确保全部执行
+			for (int i = 0; i < assemblers.size(); i++) {
+				assemblers.get(i).accept(resolver);
+			}
+		} catch (RuntimeException e) {
+			expression.restore(snapshot);
+			throw e;
 		}
 		assemblers.clear();
 	}
@@ -407,7 +417,12 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 
 	@Override
 	public <E, R> Self in(boolean condition, LambdaFn<E, R> column, Collection<?> coll) {
-		if (!condition || coll == null || coll.isEmpty()) {
+		if (!condition) {
+			return skipCondition();
+		}
+		boolean empty = (coll == null || coll.isEmpty());
+		rejectEmptyIn(empty);
+		if (empty) {
 			return skipCondition();
 		}
 		rejectOuterRefElements(coll);
@@ -419,7 +434,12 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 
 	@Override
 	public <E, R> Self in(boolean condition, LambdaFn<E, R> column, Object... values) {
-		if (!condition || values == null || values.length == 0) {
+		if (!condition) {
+			return skipCondition();
+		}
+		boolean empty = (values == null || values.length == 0);
+		rejectEmptyIn(empty);
+		if (empty) {
 			return skipCondition();
 		}
 		rejectOuterRefElements(Arrays.asList(values));
@@ -436,10 +456,13 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 		if (!condition) {
 			return skipCondition();
 		}
-		if (StringUtil.isBlank(subSql)) {
+		boolean empty = StringUtil.isBlank(subSql);
+		rejectEmptyIn(empty);
+		if (empty) {
 			return skipCondition();
 		}
 		checkExternalParamNames(paramMap);
+		LambdaUtils.rejectInternalParamPlaceholder(subSql);
 		return addAssembler(resolver -> maybeDo(condition, () -> {
 			String columnName = resolveColumn(resolver, column);
 			appendSqlSegments(rawSegment(SqlCompare.IN_SUBSQL.getMetaSql(columnName, subSql), paramMap));
@@ -451,7 +474,9 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 		if (!condition) {
 			return skipCondition();
 		}
-		if (columns == null || columns.isEmpty() || values == null || values.isEmpty()) {
+		boolean empty = (columns == null || columns.isEmpty() || values == null || values.isEmpty());
+		rejectEmptyIn(empty);
+		if (empty) {
 			return skipCondition();
 		}
 		return addAssembler(resolver -> maybeDo(condition, () -> addBatchInCondition(resolver, columns, values)));
@@ -465,7 +490,12 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 
 	@Override
 	public <E, R> Self notIn(boolean condition, LambdaFn<E, R> column, Collection<?> coll) {
-		if (!condition || coll == null || coll.isEmpty()) {
+		if (!condition) {
+			return skipCondition();
+		}
+		boolean empty = (coll == null || coll.isEmpty());
+		rejectEmptyIn(empty);
+		if (empty) {
 			return skipCondition();
 		}
 		rejectOuterRefElements(coll);
@@ -477,7 +507,12 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 
 	@Override
 	public <E, R> Self notIn(boolean condition, LambdaFn<E, R> column, Object... values) {
-		if (!condition || values == null || values.length == 0) {
+		if (!condition) {
+			return skipCondition();
+		}
+		boolean empty = (values == null || values.length == 0);
+		rejectEmptyIn(empty);
+		if (empty) {
 			return skipCondition();
 		}
 		rejectOuterRefElements(Arrays.asList(values));
@@ -486,6 +521,19 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 		}
 		List<Object> valueList = new ArrayList<>(Arrays.asList(values));
 		return addCompareSegment(condition, column, SqlCompare.NOT_IN, valueList);
+	}
+
+	/**
+	 * @description strict模式下IN族条件传入空值快速失败(与acceptValue对null条件值的判断同口径):
+	 *              in/notIn/inb的集合(含inb的字段列表)为null或空、inSql的子查询为空白时,条件默认静默跳过,
+	 *              与null条件值同样会扩大update/delete范围;
+	 *              可空场景请用inIfPresent/notInIfPresent或显式condition=false(先走condition=false分支,不触发本判断)
+	 */
+	private void rejectEmptyIn(boolean isEmpty) {
+		if (strictNull && isEmpty) {
+			throw new DataAccessException(
+					"Lambda strict mode rejects a null or empty collection (or a blank sub-sql) for in()/notIn()/inb()/inSql(); use inIfPresent/notInIfPresent or condition=false for optional conditions");
+		}
 	}
 
 	private static void rejectOuterRefElements(Collection<?> values) {
@@ -549,11 +597,16 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 
 	@Override
 	public Self having(boolean condition, String sqlHaving, Map<String, Object> paramMap) {
-		// update 2026-10-20 空having原会生成"HAVING "非法片段;条件为真且sql为空时快速失败
-		if (condition && StringUtil.isBlank(sqlHaving)) {
-			throw new DataAccessException("Lambda having sql must not be blank");
+		// update 2026-12-28 守卫统一受condition门控(与inSql/last同口径):禁用条件不渲染,亦不守卫,
+		// 避免having(false,":p1")抛而inSql(false,...)/last(false,...)放行的四入口不一致
+		if (condition) {
+			// update 2026-10-20 空having原会生成"HAVING "非法片段;条件为真且sql为空时快速失败
+			if (StringUtil.isBlank(sqlHaving)) {
+				throw new DataAccessException("Lambda having sql must not be blank");
+			}
+			checkExternalParamNames(paramMap);
+			LambdaUtils.rejectInternalParamPlaceholder(sqlHaving);
 		}
-		checkExternalParamNames(paramMap);
 		return addAssembler(resolver -> maybeDo(condition,
 				() -> appendSqlSegments(SqlKeyword.HAVING, rawSegment(sqlHaving, paramMap))));
 	}
@@ -569,6 +622,11 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 			if (key != null && key.matches("p\\d+")) {
 				throw new DataAccessException("External parameter name [" + key
 						+ "] collides with internal condition parameters (p followed by digits); rename it");
+			}
+			// update 2026-12-28 单表setExpr经"属性名+SqlToyExtParam"绑值,外部参数占用该后缀会与SET内部参数重名异值错绑
+			if (key != null && key.endsWith("SqlToyExtParam")) {
+				throw new DataAccessException("External parameter name [" + key
+						+ "] collides with the internal set-expression parameter namespace (*SqlToyExtParam); rename it");
 			}
 		}
 	}
@@ -605,6 +663,12 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 
 	@Override
 	public Self last(boolean condition, String lastSql) {
+		// update 2026-12-28 last()裸文本与inSql/having同口径:不得裸写内部参数占位符:pN。
+		// last无外部paramMap机制,文本里的:pN只会静默绑定到内部条件参数pN造成错绑(如limit :p1绑成条件值),
+		// 掩码字面量后扫描守卫,响亮拒绝
+		if (condition) {
+			LambdaUtils.rejectInternalParamPlaceholder(lastSql);
+		}
 		return addAssembler(resolver -> maybeDo(condition, () -> expression.setLastSql(lastSql)));
 	}
 
@@ -743,7 +807,7 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 
 	/**
 	 * @description 严格空值模式:显式条件值为null时抛出DataAccessException,避免默认NON_NULL静默跳过条件后
-	 *              扩大update/delete范围;eqIfPresent/likeIfPresent等显式可空语法不受影响
+	 *              扩大update/delete范围;in/notIn/inb传入null或空集合、inSql传入空白子查询同样抛出;eqIfPresent/likeIfPresent等显式可空语法不受影响
 	 * @return 自身
 	 */
 	public Self strict() {
@@ -878,8 +942,55 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 						rawSegment(compare.getInlineMetaSql(columnName, outerRefSql((OuterRef<?>) val)), null));
 				return;
 			}
-			appendSqlSegments(new SegmentMeta(compare, columnName, nextParamName(), val));
+			appendSqlSegments(new SegmentMeta(compare, columnName, nextParamName(), normalizeConditionValue(column, val)));
 		});
+	}
+
+	/**
+	 * update 2026-12-28 BOOLEAN列绑Integer 0/1归一为Boolean(M7):where条件参数按jdbcType=OTHER绑定、
+	 * 不下发列JDBC类型,Integer落setInt而非setBoolean,PostgreSQL严格类型报"boolean = integer"不存在
+	 * (MySQL/SQLServer/H2隐式转换掩盖)。装配期按列元信息把Integer归一为Boolean(==1→true,
+	 * 与SET路径SqlUtil.setNumberParam的int→boolean同口径),使绑定走setBoolean,三库一致;in/notIn集合元素同归一。
+	 * 仅限BOOLEAN:BIT(MySQL tinyint(1))可存任意整数状态码/位掩码,保持Integer原样setInt,不归一。
+	 * 解析失败或非BOOLEAN列保持原值
+	 */
+	private Object normalizeConditionValue(LambdaFn<?, ?> column, Object val) {
+		if (currentMetaLoader == null || val == null || val instanceof OuterRef) {
+			return val;
+		}
+		boolean singleInt = val instanceof Integer;
+		boolean coll = val instanceof Collection;
+		if (!singleInt && !coll) {
+			return val;
+		}
+		try {
+			FieldNature nature = LambdaUtils.extractNature(column);
+			EntityMeta meta = currentMetaLoader.apply(nature.entityClass());
+			if (meta == null) {
+				return val;
+			}
+			FieldMeta fieldMeta = meta.getFieldMeta(nature.fieldName());
+			if (fieldMeta == null || fieldMeta.getType() != java.sql.Types.BOOLEAN) {
+				return val;
+			}
+			if (singleInt) {
+				return ((Integer) val) == 1;
+			}
+			Collection<?> source = (Collection<?>) val;
+			List<Object> normalized = new ArrayList<>(source.size());
+			boolean changed = false;
+			for (Object element : source) {
+				if (element instanceof Integer) {
+					normalized.add(((Integer) element) == 1);
+					changed = true;
+				} else {
+					normalized.add(element);
+				}
+			}
+			return changed ? normalized : val;
+		} catch (RuntimeException e) {
+			return val;
+		}
 	}
 
 	/**
@@ -910,8 +1021,21 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 				throw new DataAccessException("Property [" + fieldName + "] of entity [" + entityClass.getSimpleName()
 						+ "] is not a mapped database column (@Column); lambda conditions only accept mapped properties");
 			}
+			// update 2026-12-28 记录单表形态OuterRef已固化:此后若切join通道,表名限定失效,执行侧据此守卫
+			// 标记落在共享joinContext上:嵌套条件实例(and/or/nested/not)与根构建器共享joinContext,
+			// 嵌套内exists(OuterRef)固化单表形态时根构建器亦可见,通道切换守卫不漏嵌套写法
+			if (joinContext != null) {
+				joinContext.markSingleTableOuterRef();
+			}
 			return meta.getSchemaTable(null, null) + "." + columnName;
 		};
+	}
+
+	/**
+	 * update 2026-12-28 是否曾在单表通道下装配过表名限定的OuterRef(供执行侧通道切换守卫)
+	 */
+	protected boolean hasSingleTableOuterRef() {
+		return joinContext != null && joinContext.hasSingleTableOuterRef();
 	}
 
 	/**

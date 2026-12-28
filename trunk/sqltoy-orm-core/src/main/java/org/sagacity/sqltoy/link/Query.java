@@ -227,14 +227,16 @@ public class Query extends BaseLink {
 	 * @return 查询结果第一行第一列的值，无记录时返回null，多于一行的查询结果会抛出异常
 	 */
 	public Object getValue() {
-		QueryExecutor queryExecute = new QueryExecutor(sql).names(names).values(values);
-		// update 2026-11-22 与getOne/find同口径携带编程式缓存翻译:此前getValue单独构造执行器绕过build(),
-		// 同列原地翻译在getValue上静默失效(同一条链路上getOne有翻译、getValue无)
-		if (!translates.isEmpty()) {
-			queryExecute.translates(translates.toArray(new Translate[0]));
-		}
+		// update 2026-12-27 改为与getOne/find同口径复用build():此前直接new QueryExecutor(sql).names(names).values(values),
+		// 绕过了build(),导致.entity(params)传入的条件参数(以及humpMapLabel/timeout/fetchSize等)被静默忽略;
+		// LambdaQuery的max/min/sum/avg聚合终端通过entity(params)+getValue执行,带条件的聚合会把条件参数丢成null
+		// (生成col is null / in (null));build(true)同时覆盖编程式缓存翻译
+		QueryExecutor queryExecute = build(true);
+		// params构造器(QueryExecutor(sql,params))会把innerModel.resultType置为params的实现类,
+		// getValue按原始行列取值(rows.get(0)为List),需清回null,与历史行为一致
+		queryExecute.resultType((java.lang.reflect.Type) null);
 		SqlToyConfig sqlToyConfig = sqlToyContext.getSqlToyConfig(queryExecute, SqlType.search, getDialect());
-		QueryResult result = dialectFactory.findByQuery(sqlToyContext, queryExecute, sqlToyConfig, null,
+		QueryResult result = dialectFactory.findByQuery(sqlToyContext, queryExecute, sqlToyConfig, lockMode,
 				getDataSource(sqlToyConfig));
 		// 产品化场景，适配其他数据库验证查询(仅仅在设置了redoDataSources时生效)
 		CrossDbAdapter.redoQuery(sqlToyContext, dialectFactory, queryExecute);

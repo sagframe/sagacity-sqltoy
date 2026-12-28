@@ -2,6 +2,7 @@ package org.sagacity.sqltoy.lambda.join;
 
 import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.lambda.LambdaFn;
+import org.sagacity.sqltoy.lambda.LambdaUtils;
 import org.sagacity.sqltoy.lambda.engine.SqlFunction;
 
 /**
@@ -84,6 +85,9 @@ public final class JoinCol {
 		if (sqlFragment == null || sqlFragment.trim().isEmpty()) {
 			throw new DataAccessException("JoinCol.raw requires a non-blank sql fragment");
 		}
+		// update 2026-12-28 原生片段拼入SELECT子句,与inSql/having/last同口径:不得裸写内部参数占位符:pN,
+		// 否则执行期静默绑定到内部条件参数pN造成错绑;掩码字面量后扫描守卫
+		LambdaUtils.rejectInternalParamPlaceholder(sqlFragment);
 		return new JoinCol(null, null, sqlFragment.trim());
 	}
 

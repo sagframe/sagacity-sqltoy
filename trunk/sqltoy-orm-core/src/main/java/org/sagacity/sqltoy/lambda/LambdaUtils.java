@@ -17,6 +17,8 @@ package org.sagacity.sqltoy.lambda;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.exception.DataAccessException;
 import org.sagacity.sqltoy.lambda.toolkit.FieldNature;
@@ -27,6 +29,7 @@ import org.sagacity.sqltoy.lambda.toolkit.SerializedLambda;
 import org.sagacity.sqltoy.lambda.toolkit.ShadowLambdaMeta;
 import org.sagacity.sqltoy.model.FIFOMap;
 import org.sagacity.sqltoy.utils.BeanUtil;
+import org.sagacity.sqltoy.utils.StringUtil;
 
 /**
  * @description lambda解析工具类,提取方法引用对应的属性名和实体类,内部对解析结果做了缓存, 基于MyBatis-Plus同名实现改写
@@ -118,5 +121,60 @@ public final class LambdaUtils {
 	public static <T, R> FieldNature extractNature(LambdaFn<T, R> func) {
 		LambdaMeta meta = extract(func);
 		return new FieldNature(meta.getInstantiatedClass(), BeanUtil.methodToProperty(meta.getImplMethodName()));
+	}
+
+	/**
+	 * update 2026-12-28 内部条件参数占位符(:p加纯数字)识别,预编译常量
+	 */
+	private static final Pattern INTERNAL_PARAM_PLACEHOLDER = Pattern.compile(":(p\\d+)\\b");
+
+	/**
+	 * update 2026-12-28 原生SQL片段(inSql子查询/having/last/JoinCol.raw)不得裸写内部参数占位符:pN:
+	 * 这些入口无外部paramMap机制(或外部名守卫只覆盖paramMap的key),文本里的:pN在执行期会静默绑定到
+	 * 内部条件参数pN造成错绑;掩码字符串字面量后扫描文本占位符,响亮拒绝。供各raw入口统一复用
+	 */
+	public static void rejectInternalParamPlaceholder(String sql) {
+		if (StringUtil.isBlank(sql)) {
+			return;
+		}
+		Matcher matcher = INTERNAL_PARAM_PLACEHOLDER.matcher(maskSqlLiterals(sql));
+		if (matcher.find()) {
+			throw new DataAccessException("External raw sql (inSql/having/last/JoinCol.raw) must not reference internal condition parameter [:"
+					+ matcher.group(1) + "] (p followed by digits); rename it to avoid silent mis-binding");
+		}
+	}
+
+	/**
+	 * update 2026-12-28 将sql单/双引号字面量内容替换为空格(保留长度),供占位符扫描排除字面量':p1';
+	 * 支持''与反斜杠转义
+	 */
+	private static String maskSqlLiterals(String sql) {
+		StringBuilder masked = new StringBuilder(sql.length());
+		char quote = 0;
+		for (int i = 0; i < sql.length(); i++) {
+			char c = sql.charAt(i);
+			if (quote == 0) {
+				if (c == '\'' || c == '"') {
+					quote = c;
+				}
+				masked.append(c == '\'' || c == '"' ? ' ' : c);
+				continue;
+			}
+			if (c == '\\' && i + 1 < sql.length()) {
+				masked.append("  ");
+				i++;
+			} else if (c == quote) {
+				if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
+					masked.append("  ");
+					i++;
+				} else {
+					quote = 0;
+					masked.append(' ');
+				}
+			} else {
+				masked.append(' ');
+			}
+		}
+		return masked.toString();
 	}
 }

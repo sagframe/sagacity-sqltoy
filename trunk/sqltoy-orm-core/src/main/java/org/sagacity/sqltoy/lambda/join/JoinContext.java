@@ -193,6 +193,11 @@ public class JoinContext {
 	private SqlKeyword pendingJoinKeyword;
 
 	/**
+	 * update 2026-12-28 等待on关联的join实体:on()须至少有一列属于它,否则新表无关联产生笛卡尔积
+	 */
+	private Class<?> pendingJoinEntity;
+
+	/**
 	 * 实体元信息加载器,assemble时由执行侧注入
 	 */
 	private Function<Class<?>, EntityMeta> metaLoader;
@@ -245,6 +250,14 @@ public class JoinContext {
 		// 校验set/删除目标/select列所属实体均已参与join
 		for (SetItem setItem : setItems) {
 			requireJoined(setItem.column.entityClass());
+			// update 2026-12-28 set列须为映射列:非@Column属性getColumnName为null,
+			// buildSetSql会渲染"null = :pN"到库才报语法错,此处与columnName()同口径快速失败
+			String setColumnName = metaLoader.apply(setItem.column.entityClass()).getColumnName(setItem.column.fieldName());
+			if (setColumnName == null) {
+				throw new DataAccessException("Property [" + setItem.column.fieldName() + "] of entity ["
+						+ setItem.column.entityClass().getSimpleName()
+						+ "] is not a mapped database column (@Column); lambda set only accepts mapped properties");
+			}
 			// 单目标表UPDATE只能更新主表列;若set的是join表同名列,会静默改错目标表列
 			if (!fromClass.equals(setItem.column.entityClass())) {
 				throw new DataAccessException("Join update can only set columns of the target entity ["
@@ -252,16 +265,52 @@ public class JoinContext {
 						+ "]; update the joined table through its own lambdaUpdate");
 			}
 		}
+		// update 2026-12-28 删除目标/select列/selectAll实体校验:这些是构建期登记(无内容快照回滚),
+		// 装配失败时自清理非法登记(G2/G6/G7/G10),使构建器可恢复(重试或追加合法登记),而非永久不可用
+		List<Class<?>> invalidDelete = new ArrayList<>();
 		for (Class<?> deleteClass : deleteClasses) {
-			requireJoined(deleteClass);
-		}
-		for (JoinCol selectColumn : selectColumns) {
-			// 原生片段列(JoinCol.raw)无所属实体,跳过join参与校验
-			if (selectColumn.getColumn() != null) {
-				requireJoined(LambdaUtils.extractNature(selectColumn.getColumn()).entityClass());
+			if (!aliasMap.containsKey(deleteClass)) {
+				invalidDelete.add(deleteClass);
 			}
 		}
+		if (!invalidDelete.isEmpty()) {
+			deleteClasses.removeAll(invalidDelete);
+			throw new DataAccessException("Entity [" + invalidDelete.get(0).getSimpleName()
+					+ "] does not participate in the join; delete target must come from the from or joined entities");
+		}
+		List<JoinCol> invalidSelect = new ArrayList<>();
+		for (JoinCol selectColumn : selectColumns) {
+			// 原生片段列(JoinCol.raw)无所属实体,跳过join参与校验
+			if (selectColumn.getColumn() != null
+					&& !aliasMap.containsKey(LambdaUtils.extractNature(selectColumn.getColumn()).entityClass())) {
+				invalidSelect.add(selectColumn);
+			}
+		}
+		if (!invalidSelect.isEmpty()) {
+			selectColumns.removeAll(invalidSelect);
+			throw new DataAccessException("select column of entity ["
+					+ LambdaUtils.extractNature(invalidSelect.get(0).getColumn()).entityClass().getSimpleName()
+					+ "] does not participate in the join; select fields must come from the from or joined entities");
+		}
+		List<Class<?>> invalidSelectAll = new ArrayList<>();
+		for (Class<?> entityClass : selectAllClasses) {
+			if (!aliasMap.containsKey(entityClass)) {
+				invalidSelectAll.add(entityClass);
+			}
+		}
+		if (!invalidSelectAll.isEmpty()) {
+			selectAllClasses.removeAll(invalidSelectAll);
+			throw new DataAccessException("selectAll entity [" + invalidSelectAll.get(0).getSimpleName()
+					+ "] does not participate in the join; selectAll target must come from the from or joined entities");
+		}
 		this.metaLoader = metaLoader;
+	}
+
+	/**
+	 * update 2026-12-28 清空删除目标登记:供单表delete误用deleteTables被拒时自清理(G2),使构建器可恢复
+	 */
+	public void clearDeleteClasses() {
+		deleteClasses.clear();
 	}
 
 	/**
@@ -292,6 +341,11 @@ public class JoinContext {
 		registerAlias(entityClass);
 		tableSteps.add(new FromStep(entityClass));
 		this.fromClass = entityClass;
+		// update 2026-12-28 显式from指定了与结果类型不同的主表时强制join/SQL通道:
+		// 单表实体通道只查结果类型自身的表,会静默忽略from查错表(文档承诺"结果类型与主表不同时必须指定from")
+		if (resultClass != null && !entityClass.equals(resultClass)) {
+			this.forcedJoinChannel = true;
+		}
 	}
 
 	/**
@@ -351,6 +405,7 @@ public class JoinContext {
 		registerAlias(entityClass);
 		tableSteps.add(new JoinStep(joinKeyword, entityClass));
 		this.pendingJoinKeyword = joinKeyword;
+		this.pendingJoinEntity = entityClass;
 	}
 
 	/**
@@ -363,6 +418,11 @@ public class JoinContext {
 		if (columnPairs == null || columnPairs.length == 0 || columnPairs.length % 2 != 0) {
 			throw new DataAccessException("on() arguments must be paired join columns (even count)");
 		}
+		// update 2026-12-28 先校验后提交:第一遍解析/校验全部字段对并判定是否关联新join实体,
+		// 任一校验失败(含笛卡尔守卫)都不触碰tableSteps、不清pending,构建器保持可重试;
+		// 此前在循环内先add(OnStep)再守卫,失败残留坏谓词,重试正确on()后坏谓词进入渲染静默过滤错行
+		List<FieldNature[]> pairs = new ArrayList<>();
+		boolean involvesPending = false;
 		for (int i = 0; i < columnPairs.length; i += 2) {
 			if (columnPairs[i] == null || columnPairs[i + 1] == null) {
 				throw new DataAccessException("on() join columns must not contain null");
@@ -372,9 +432,24 @@ public class JoinContext {
 			if (!aliasMap.containsKey(natureA.entityClass()) || !aliasMap.containsKey(natureB.entityClass())) {
 				throw new DataAccessException("on() columns belong to entities not registered by from/join");
 			}
-			tableSteps.add(new OnStep(natureA, natureB));
+			if (natureA.entityClass().equals(pendingJoinEntity) || natureB.entityClass().equals(pendingJoinEntity)) {
+				involvesPending = true;
+			}
+			pairs.add(new FieldNature[] { natureA, natureB });
+		}
+		// on()必须关联新join的实体:两侧都引用其他表时ON恒真/无关联,
+		// 新表退化为笛卡尔积,查询静默出错、join更新/删除经EXISTS改写扩大为全表DML
+		if (!involvesPending) {
+			throw new DataAccessException("on() must correlate the newly joined entity ["
+					+ pendingJoinEntity.getSimpleName()
+					+ "]; columns referencing only other tables leave it uncorrelated (cartesian product)");
+		}
+		// 校验全部通过后才提交OnStep并清pending,保证失败零残留
+		for (FieldNature[] pair : pairs) {
+			tableSteps.add(new OnStep(pair[0], pair[1]));
 		}
 		pendingJoinKeyword = null;
+		pendingJoinEntity = null;
 	}
 
 	/**
@@ -392,6 +467,16 @@ public class JoinContext {
 		checkOperate(Operate.SELECT, "select");
 		if (!plainSelectColumns.contains(fieldName)) {
 			plainSelectColumns.add(fieldName);
+		}
+	}
+
+	/**
+	 * @description 移除最近一次addSelectColumn登记的查询列:供聚合终端还原其注入的临时聚合列
+	 *              (只对本次取数有效,执行后移除,使构建器回到执行前的通道形态)
+	 */
+	public void removeLastSelectColumn() {
+		if (!selectColumns.isEmpty()) {
+			selectColumns.remove(selectColumns.size() - 1);
 		}
 	}
 
@@ -464,25 +549,48 @@ public class JoinContext {
 		if (StringUtil.isBlank(column)) {
 			return false;
 		}
-		if (selectAll || !selectAllClasses.isEmpty() || !hasSelectColumns()) {
+		// update 2026-12-28 selectAll(主表全选)/无显式投影视为全选;仅selectAll(Class)时投影只含dump实体字段,
+		// 须按各dump实体字段归一匹配(此前一律返回true,未投影列的翻译anti-no-op校验漏网、静默no-op)
+		if (selectAll || !hasSelectColumns()) {
 			return true;
 		}
-		String norm = column.replace("_", "").toLowerCase(java.util.Locale.ROOT);
+		String norm = normalizeColumn(column);
+		if (!selectAllClasses.isEmpty()) {
+			if (metaLoader == null) {
+				// 装配前无法解析dump实体字段,保守放行(执行期校验均在装配后)
+				return true;
+			}
+			for (Class<?> entityClass : selectAllClasses) {
+				for (String fieldName : metaLoader.apply(entityClass).getFieldsArray(false)) {
+					if (normalizeColumn(fieldName).equals(norm)) {
+						return true;
+					}
+				}
+			}
+		}
 		for (String plain : plainSelectColumns) {
-			if (plain != null && plain.replace("_", "").toLowerCase(java.util.Locale.ROOT).equals(norm)) {
+			if (plain != null && normalizeColumn(plain).equals(norm)) {
 				return true;
 			}
 		}
 		for (JoinCol selectColumn : selectColumns) {
+			// raw片段无别名可识别(如raw("*"))时无法判定投影范围,保守放行避免误拒合法的原地翻译
+			if (selectColumn.getRawSql() != null && selectColumn.getAlias() == null) {
+				return true;
+			}
 			String name = selectColumn.getAlias();
 			if (name == null && selectColumn.getColumn() != null) {
 				name = LambdaUtils.extractProperty(selectColumn.getColumn());
 			}
-			if (name != null && name.replace("_", "").toLowerCase(java.util.Locale.ROOT).equals(norm)) {
+			if (name != null && normalizeColumn(name).equals(norm)) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	private static String normalizeColumn(String column) {
+		return column.replace("_", "").toLowerCase(java.util.Locale.ROOT);
 	}
 
 	/**
@@ -513,6 +621,21 @@ public class JoinContext {
 	 */
 	public boolean isAssembled() {
 		return assembled;
+	}
+
+	/**
+	 * update 2026-12-28 是否曾在单表实体通道下装配过OuterRef(固化为表名限定)。标记置于共享joinContext:
+	 * 嵌套条件实例与根构建器共享本上下文,嵌套内exists(OuterRef)固化单表形态时根构建器亦可见,
+	 * 通道切换守卫不漏 and(n -> n.exists(...OuterRef...)) 等嵌套写法
+	 */
+	private boolean singleTableOuterRefFrozen;
+
+	public void markSingleTableOuterRef() {
+		this.singleTableOuterRefFrozen = true;
+	}
+
+	public boolean hasSingleTableOuterRef() {
+		return singleTableOuterRefFrozen;
 	}
 
 	/**
@@ -593,6 +716,12 @@ public class JoinContext {
 		if (entityClass == null) {
 			throw new DataAccessException("Lambda delete target entityClass must not be null");
 		}
+		// update 2026-12-28 已注册join时,删除目标须参与join:在写入deleteClasses前校验(失败原子,不残留)。
+		// 此前直到assemble期requireJoined才抛错,非法目标已留存deleteClasses致构建器永久不可用(D3同族);
+		// 未注册join时延迟到assemble校验,保留deleteTables先于join的调用顺序
+		if (hasJoin()) {
+			requireJoined(entityClass);
+		}
 		// 同一目标重复登记会生成多条相同DELETE,getSql()还会误报多目标;按目标去重
 		if (!deleteClasses.contains(entityClass)) {
 			deleteClasses.add(entityClass);
@@ -600,7 +729,8 @@ public class JoinContext {
 	}
 
 	public List<Class<?>> getDeleteClasses() {
-		return deleteClasses;
+		// update 2026-12-28 不可变视图:防止外部add绕过requireJoined校验产生坏SQL(与getTranslates同口径)
+		return Collections.unmodifiableList(deleteClasses);
 	}
 
 	/**
@@ -766,6 +896,21 @@ public class JoinContext {
 	}
 
 	/**
+	 * update 2026-12-28 setItems内容快照(供join更新装配失败回滚,D3/G8)。用内容副本而非尺寸:
+	 * addSetColumn的removeExistingSet会先删同列旧项,尺寸式回滚无法恢复被删的合法旧项,
+	 * 致失败批次的同列新值留存、重试静默落库错误值(G8);内容快照完整还原装配前的setItems
+	 */
+	public Object snapshotSetItems() {
+		return new ArrayList<>(setItems);
+	}
+
+	@SuppressWarnings("unchecked")
+	public void restoreSetItems(Object snapshot) {
+		setItems.clear();
+		setItems.addAll((List<SetItem>) snapshot);
+	}
+
+	/**
 	 * @return 参数序号句柄,供exists子查询共享保证参数名全局唯一
 	 */
 	public AtomicInteger getParamSeq() {
@@ -831,6 +976,21 @@ public class JoinContext {
 	}
 
 	/**
+	 * update 2026-12-28 是否含外连接(LEFT/RIGHT JOIN):供SQLServer递归成员外连接守卫判定
+	 */
+	private boolean hasOuterJoin() {
+		for (TableStep step : tableSteps) {
+			if (step instanceof JoinStep) {
+				SqlKeyword keyword = ((JoinStep) step).joinKeyword;
+				if (keyword == SqlKeyword.LEFT_JOIN || keyword == SqlKeyword.RIGHT_JOIN) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * @return 表关联sql片段(含别名),供exists子查询拼装 SELECT 1 FROM ...
 	 */
 	public String getFromSql() {
@@ -844,6 +1004,13 @@ public class JoinContext {
 	 * @description 组装表关联sql:主表 别名 [JOIN 表 别名 ON 条件[ AND 条件]...]...
 	 */
 	private String buildTableSql() {
+		// update 2026-12-28 SQLServer递归CTE递归成员禁止OUTER JOIN(真库报"Outer join is not allowed in the
+		// recursive part of a recursive common table expression"),与DB2的-345限制同类;逗号隐式JOIN表达不了外连接,
+		// 硬守卫友好拦截,避免渲染显式LEFT/RIGHT JOIN交给库才报错
+		if (recursiveMember && dbType == DBType.SQLSERVER && hasOuterJoin()) {
+			throw new DataAccessException("SQL Server does not allow outer joins in the recursive part of a recursive CTE; "
+					+ "use an inner join or move the join outside the recursion");
+		}
 		StringBuilder tableSql = new StringBuilder();
 		boolean pendingOn = false;
 		boolean implicitMode = implicitJoinMode();
@@ -988,7 +1155,9 @@ public class JoinContext {
 	 *              loud=false时重复返回false由调用方跳过(框架dump的同名列冲突按声明顺序主表优先)
 	 */
 	private boolean checkAlias(Set<String> aliasNames, String alias, boolean loud) {
-		if (!aliasNames.add(alias)) {
+		// update 2026-12-28 别名按大小写不敏感查重:MySQL/PG/SQLServer对仅大小写不同的别名结果列标签均碰撞
+		// (PG直接折叠为小写,真库实证),大小写敏感查重会放行歧义投影,致结果映射取错列(如name值喂给status属性)
+		if (!aliasNames.add(alias.toLowerCase(java.util.Locale.ROOT))) {
 			if (loud) {
 				throw new DataAccessException("Duplicate select alias [" + alias
 						+ "]; duplicated aliases make result mapping ambiguous, rename via JoinCol.as()");

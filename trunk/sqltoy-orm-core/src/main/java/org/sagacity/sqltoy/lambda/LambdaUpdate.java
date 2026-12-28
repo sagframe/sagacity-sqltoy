@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.sagacity.sqltoy.config.model.EntityMeta;
@@ -16,6 +17,7 @@ import org.sagacity.sqltoy.lambda.engine.LambdaTypeChecker;
 import org.sagacity.sqltoy.lambda.engine.SqlKeyword;
 import org.sagacity.sqltoy.lambda.join.JoinContext;
 import org.sagacity.sqltoy.lambda.join.JoinContext.Operate;
+import org.sagacity.sqltoy.lambda.toolkit.FieldNature;
 import org.sagacity.sqltoy.model.IgnoreKeyCaseMap;
 import org.sagacity.sqltoy.utils.StringUtil;
 
@@ -40,7 +42,7 @@ public final class LambdaUpdate<T> extends AbstractWhere<T, LambdaUpdate<T>> {
 	/**
 	 * 命名参数(:name)识别正则,预编译为常量避免每次调用重复编译
 	 */
-	private static final Pattern SET_EXPR_NAMED_PARAM_PATTERN = Pattern.compile(":[A-Za-z_][A-Za-z0-9_]*");
+	private static final Pattern SET_EXPR_NAMED_PARAM_PATTERN = Pattern.compile("(?<!:):[A-Za-z_][A-Za-z0-9_]*"); // (?<!:)排除前置':'使PG系::cast不被误判为命名参数,与JoinContext.SET_EXPR_NAMED_PARAM及内核SQL_NAMED_PATTERN同口径
 
 	/**
 	 * 绑定的执行dao,为null时终端方法不可用
@@ -122,36 +124,97 @@ public final class LambdaUpdate<T> extends AbstractWhere<T, LambdaUpdate<T>> {
 	@Override
 	public void assemble(Function<Class<?>, EntityMeta> metaLoader) {
 		joinContext.markAssembled();
+		try {
+			if (isJoinMode()) {
+				// 先物化set再装配上下文,使set字段所属实体的join校验生效
+				// update 2026-12-28 装配前快照setItems内容,校验失败完整回滚(D3/G8):此前joinContext.assemble抛错时
+				// 已物化的非法SetItem残留致构建器永久不可用;尺寸式回滚还会丢被removeExistingSet删除的合法旧项,
+				// 改用内容快照完整还原,回滚后追加合法set可恢复执行
+				Object setItemsBefore = joinContext.snapshotSetItems();
+				try {
+					for (SetOp setOp : setOps) {
+						String expr = normalizeSetExpr(setOp);
+						if (setOp.expression == null) {
+							if (typeCheck) {
+								LambdaTypeChecker.check(setOp.column, setOp.value, metaLoader, "set");
+							}
+							joinContext.addSetColumn(setOp.column, setOp.value);
+						} else {
+							joinContext.addSetExpression(setOp.column, expr, setOp.value);
+						}
+					}
+					joinContext.assemble(metaLoader);
+				} catch (RuntimeException e) {
+					joinContext.restoreSetItems(setItemsBefore);
+					throw e;
+				}
+			} else {
+				// update 2026-12-28 装配前快照setFields,校验失败回滚(与join分支D3同口径):此前逐个物化,
+				// 后面set校验失败时前面已物化的留存setFields且setOps被finally清空,重试会静默只应用前半部分set;
+				// 回滚后重试因无set而响亮拒绝,数据不变
+				Map<String, Object> setFieldsBefore = new LinkedHashMap<>(setFields);
+				try {
+					for (SetOp setOp : setOps) {
+						// 装配期校验set列映射(与join通道J5同口径):非查询实体列/非@Column属性
+						// 在物化前响亮拒绝(统一DataAccessException),不污染setFields
+						FieldNature nature = LambdaUtils.extractNature(setOp.column);
+						if (!getEntityClass().equals(nature.entityClass())) {
+							throw new DataAccessException("Lambda update set column must belong to the update entity ["
+									+ getEntityClass().getSimpleName() + "] but got [" + nature.entityClass().getSimpleName() + "]");
+						}
+						if (metaLoader.apply(getEntityClass()).getColumnName(nature.fieldName()) == null) {
+							throw new DataAccessException("Property [" + nature.fieldName() + "] of entity ["
+									+ getEntityClass().getSimpleName()
+									+ "] is not a mapped database column (@Column); lambda set only accepts mapped properties");
+						}
+						String property = LambdaUtils.extractProperty(setOp.column);
+						// 同列保留最后一次(与join通道removeExistingSet同口径):按属性名清除既有键
+						setFields.keySet().removeIf(key -> key.split("=")[0].trim().equalsIgnoreCase(property));
+						String expr = normalizeSetExpr(setOp);
+						if (setOp.expression == null) {
+							if (typeCheck) {
+								LambdaTypeChecker.check(setOp.column, setOp.value, metaLoader, "set");
+							}
+							setFields.put(property, setOp.value);
+						} else {
+							setFields.put(property + "=" + expr, setOp.value);
+						}
+					}
+				} catch (RuntimeException e) {
+					setFields.clear();
+					setFields.putAll(setFieldsBefore);
+					throw e;
+				}
+			}
+		} finally {
+			// update 2026-12-28 即使物化/校验失败也清空setOps:非法op不残留,追加合法set后构建器可恢复执行
+			setOps.clear();
+		}
+		super.assemble(metaLoader);
+		// update 2026-12-28 守卫移至super.assemble之后:先消费pending的orderBy/groupBy assembler再判定。
+		// 此前守卫先于super.assemble,首次装配时orderBy尚pending(hasAggregatePartitions=false)漏判,
+		// 单表getSqlSegment把ORDER BY当WHERE生成非法UPDATE...ORDER BY(靠库报错才暴露);与join侧首次即拒对齐
 		if (expression.hasAggregatePartitions()) {
 			throw new DataAccessException("groupBy/having/orderBy are only supported by LambdaQuery, not by update");
 		}
-		if (isJoinMode()) {
-			// 先物化set再装配上下文,使set字段所属实体的join校验生效
-			for (SetOp setOp : setOps) {
-				if (setOp.expression == null) {
-					if (typeCheck) {
-						LambdaTypeChecker.check(setOp.column, setOp.value, metaLoader, "set");
-					}
-					joinContext.addSetColumn(setOp.column, setOp.value);
-				} else {
-					joinContext.addSetExpression(setOp.column, setOp.expression, setOp.value);
-				}
-			}
-			joinContext.assemble(metaLoader);
-		} else {
-			for (SetOp setOp : setOps) {
-				if (setOp.expression == null) {
-					if (typeCheck) {
-						LambdaTypeChecker.check(setOp.column, setOp.value, metaLoader, "set");
-					}
-					setFields.put(LambdaUtils.extractProperty(setOp.column), setOp.value);
-				} else {
-					setFields.put(LambdaUtils.extractProperty(setOp.column) + "=" + setOp.expression, setOp.value);
-				}
-			}
+	}
+
+	/**
+	 * update 2026-12-28 把setExpr中唯一的真实(:name)占位符(字面量外)归一为?,使单表与join两通道
+	 * 都走?路径绑定唯一内部参数名:单表由updateByQuery改写为"属性名+SqlToyExtParam"、join由JoinContext
+	 * 改写为:pN,彻底规避用户:name与框架注入DEFAULT_VALUE/where外部参数/另一setExpr撞号导致的静默错绑;
+	 * 无值或无占位符的表达式原样返回
+	 */
+	private static String normalizeSetExpr(SetOp setOp) {
+		if (setOp.expression == null || setOp.value == null) {
+			return setOp.expression;
 		}
-		setOps.clear();
-		super.assemble(metaLoader);
+		String masked = maskStringLiterals(setOp.expression);
+		Matcher matcher = SET_EXPR_NAMED_PARAM_PATTERN.matcher(masked);
+		if (matcher.find()) {
+			return setOp.expression.substring(0, matcher.start()) + "?" + setOp.expression.substring(matcher.end());
+		}
+		return setOp.expression;
 	}
 
 	/**
@@ -316,7 +379,21 @@ public final class LambdaUpdate<T> extends AbstractWhere<T, LambdaUpdate<T>> {
 			throw new DataAccessException(
 					"Lambda setExpr must not use internal parameter names like :p1: " + expression);
 		}
-		boolean hasNamedParam = SET_EXPR_NAMED_PARAM_PATTERN.matcher(code).find();
+		// update 2026-12-28 统计真实命名参数个数:多个:name只绑定第一个其余悬空,?与:name混用同样留悬空占位符,
+		// 一律链期拒绝(归一化要求恰好一个占位符)
+		int namedCount = 0;
+		Matcher namedMatcher = SET_EXPR_NAMED_PARAM_PATTERN.matcher(code);
+		while (namedMatcher.find()) {
+			namedCount++;
+		}
+		if (namedCount > 1) {
+			throw new DataAccessException("Lambda setExpr supports at most one :name placeholder: " + expression);
+		}
+		if (placeholders == 1 && namedCount == 1) {
+			throw new DataAccessException(
+					"Lambda setExpr cannot mix ? and :name placeholders; use exactly one: " + expression);
+		}
+		boolean hasNamedParam = namedCount > 0;
 		if (value == null && (placeholders > 0 || hasNamedParam)) {
 			throw new DataAccessException(
 					"Lambda setExpr has a placeholder but no value; pass a non-null value or remove the placeholder: "

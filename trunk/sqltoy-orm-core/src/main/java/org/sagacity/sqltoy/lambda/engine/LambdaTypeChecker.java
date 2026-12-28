@@ -47,6 +47,12 @@ public final class LambdaTypeChecker {
 			if ("set".equals(operation)) {
 				return;
 			}
+			// update 2026-12-28 byte[]是二进制列(BINARY/VARBINARY/BLOB)的标量整体值,
+			// eq/ne等单值比较与in元素都按整体绑定,不逐字节展开(此前数组分支一律拒绝非in操作,
+			// 二进制列合法等值查询在默认typeCheck下装配期即失败,而set豁免可写,写读不对称)
+			if (value instanceof byte[] && isBinaryField(column, metaLoader)) {
+				return;
+			}
 			if (!"in".equals(operation)) {
 				throw new DataAccessException("Lambda " + operation
 						+ " does not accept an array value; use in()/notIn() for collection conditions");
@@ -101,6 +107,39 @@ public final class LambdaTypeChecker {
 		}
 	}
 
+	/**
+	 * update 2026-12-28 判断字段是否二进制族(JDBC BINARY/VARBINARY/LONGVARBINARY/BLOB):
+	 * 二进制列的byte[]值是标量整体,单值比较/in元素均按整体绑定;元信息无法解析时返回false,
+	 * 回落原有数组拒绝逻辑,由后续列解析给出错误
+	 */
+	private static boolean isBinaryField(LambdaFn<?, ?> column, Function<Class<?>, EntityMeta> metaLoader) {
+		try {
+			FieldNature nature = LambdaUtils.extractNature(column);
+			if (nature == null || nature.entityClass() == null || nature.fieldName() == null) {
+				return false;
+			}
+			EntityMeta entityMeta = metaLoader.apply(nature.entityClass());
+			if (entityMeta == null) {
+				return false;
+			}
+			FieldMeta fieldMeta = entityMeta.getFieldMeta(nature.fieldName());
+			if (fieldMeta == null) {
+				return false;
+			}
+			switch (fieldMeta.getType()) {
+			case Types.BINARY:
+			case Types.VARBINARY:
+			case Types.LONGVARBINARY:
+			case Types.BLOB:
+				return true;
+			default:
+				return false;
+			}
+		} catch (RuntimeException e) {
+			return false;
+		}
+	}
+
 	private static boolean compatible(FieldMeta fieldMeta, Object value) {
 		Class<?> actual = value.getClass();
 		switch (fieldMeta.getType()) {
@@ -115,8 +154,21 @@ public final class LambdaTypeChecker {
 		case Types.DECIMAL:
 			return Number.class.isAssignableFrom(actual);
 		case Types.BIT:
+			// BIT经SqlUtil.setNumberParam走setInt原样绑定,任意Integer合法(tinyint状态码/位掩码),
+			// 与绑定层对称放行Boolean/Integer,不做0/1收紧(收紧会误拒合法BIT整数值)
+			return Boolean.class.isAssignableFrom(actual) || Integer.class.isAssignableFrom(actual);
 		case Types.BOOLEAN:
-			return Boolean.class.isAssignableFrom(actual);
+			// update 2026-12-28 BOOLEAN经setNumberParam int→boolean(==1→true else false),
+			// 非0/1的Integer会静默落false(eq(active,5)误匹配false行);装配期收紧为0/1响亮拒绝(fail-closed),
+			// Boolean值仍放行;此前仅接受Boolean会误拒合法0/1(绑定层放行、校验层拦截的不对称)
+			if (Boolean.class.isAssignableFrom(actual)) {
+				return true;
+			}
+			if (Integer.class.isAssignableFrom(actual)) {
+				int intValue = (Integer) value;
+				return intValue == 0 || intValue == 1;
+			}
+			return false;
 		case Types.CHAR:
 		case Types.VARCHAR:
 		case Types.LONGVARCHAR:
@@ -128,8 +180,10 @@ public final class LambdaTypeChecker {
 			if (CharSequence.class.isAssignableFrom(actual) || Character.class.isAssignableFrom(actual)) {
 				return true;
 			}
-			// 枚举常按VARCHAR存储,按字段类型名匹配,避免把合法的枚举绑定误判
-			return actual.isEnum() && compatibleByFieldType(fieldMeta.getFieldType(), actual);
+			// update 2026-12-28 枚举常按VARCHAR存储(name/value),中央绑定SqlUtil对Enum→VARCHAR走setString;
+			// 此前按字段Java类型名匹配,String字段+枚举值会落string分支判CharSequence assignable恒false被误拒
+			// (绑定层放行、校验层拦截),枚举值直接放行,转换交由绑定层
+			return actual.isEnum();
 		case Types.DATE:
 		case Types.TIME:
 		case Types.TIME_WITH_TIMEZONE:

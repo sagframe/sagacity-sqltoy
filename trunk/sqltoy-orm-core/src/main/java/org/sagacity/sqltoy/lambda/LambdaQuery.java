@@ -433,10 +433,18 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 					"Lambda fromFast inner query cannot define cache translate; set translates on the outer query");
 		}
 		requireIdentifier(alias, "fromFast alias");
+		// update 2026-12-28 派生表别名不得占用exists子查询别名命名域(sqN)或EXISTS改写的sqd:
+		// 否则内层子查询别名遮蔽外层FROM别名,OuterRef关联恒真,静默产出错误结果
+		if (alias.matches("(?i)sq\\d+") || "sqd".equalsIgnoreCase(alias)) {
+			throw new DataAccessException("fromFast alias [" + alias
+					+ "] collides with the exists sub-query alias namespace (sqN/sqd); choose another alias");
+		}
+		// update 2026-12-28 registerFrom先行(可因from已登记/assembled抛错),成功后才强制内层通道并赋值fastInner(G3):
+		// 此前inner.forceJoinChannel+fastInner赋值先于registerFrom,失败时fastInner已被静默替换,重试渲染错误的内层
+		joinContext.registerFrom(getEntityClass(), alias);
 		// @fast内层必须是完整SELECT..FROM(被分页下推的子查询),强制走join/SQL通道
 		inner.joinContext.forceJoinChannel();
 		this.fastInner = inner;
-		joinContext.registerFrom(getEntityClass(), alias);
 		joinContext.forceJoinChannel();
 		composed = true;
 		return this;
@@ -491,6 +499,14 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 
 	@Override
 	public String getSql() {
+		// update 2026-12-28 复用残留守卫(渲染chokepoint,覆盖终端与组合成员渲染):单表形态已装配OuterRef
+		// (表名限定)后再切join/SQL通道(如执行后追加select(JoinCol)、或被union强制切通道),别名FROM下表名限定失效;
+		// 响亮拒绝,避免复用构建器中途切通道产出坏SQL
+		if (isJoinMode() && hasSingleTableOuterRef()) {
+			throw new DataAccessException(
+					"Lambda query cannot switch to the join/SQL channel after exists/OuterRef conditions were assembled in single-table form; "
+							+ "the table-qualified outer reference would be invalid under an aliased FROM. Build a fresh query for the join channel");
+		}
 		if (composed) {
 			return composeSql();
 		}
@@ -816,13 +832,17 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 	 */
 	@SafeVarargs
 	public final LambdaQuery<T> select(LambdaFn<T, ?>... columns) {
-		if (columns != null) {
+		if (columns != null && columns.length > 0) {
+			// update 2026-12-28 先全量校验/解析后提交(G5):此前循环内逐个add,null或解析失败时前面列已注入
+			// selectFields致部分投影残留;先解析到临时列表,全部成功才addAll
+			List<String> props = new ArrayList<>(columns.length);
 			for (LambdaFn<T, ?> column : columns) {
 				if (column == null) {
 					throw new DataAccessException("select columns must not contain null elements");
 				}
-				selectFields.add(LambdaUtils.extractProperty(column));
+				props.add(LambdaUtils.extractProperty(column));
 			}
+			selectFields.addAll(props);
 		}
 		return this;
 	}
@@ -883,11 +903,22 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 	 * @return 自身
 	 */
 	public LambdaQuery<T> select(JoinCol... columns) {
-		if (columns != null) {
+		// update 2026-12-28 登记期前置守卫:单表形态已装配OuterRef后,select(JoinCol)会切join通道使表名限定
+		// OuterRef失效;在注入前拒绝(而非渲染期),避免注入的select列无移除API致构建器永久不可用,拒绝后仍可单表复用
+		if (columns != null && columns.length > 0 && hasSingleTableOuterRef() && !isJoinMode()) {
+			throw new DataAccessException(
+					"Lambda query cannot switch to the join/SQL channel after exists/OuterRef conditions were assembled in single-table form; "
+							+ "the table-qualified outer reference would be invalid under an aliased FROM. Build a fresh query for the join channel");
+		}
+		if (columns != null && columns.length > 0) {
+			// update 2026-12-28 先全量校验后提交(G4):此前循环内逐个addSelectColumn,null元素时前面列已注入
+			// selectColumns致部分投影残留;先校验全部非null,再统一提交
 			for (JoinCol column : columns) {
 				if (column == null) {
 					throw new DataAccessException("select columns must not contain null elements");
 				}
+			}
+			for (JoinCol column : columns) {
 				joinContext.addSelectColumn(column);
 			}
 		}
@@ -923,16 +954,19 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 		if (translates == null || translates.length == 0) {
 			return this;
 		}
-		TranslateExtend extend;
+		// update 2026-12-28 先全量校验后提交(G9):此前循环内逐个clone.add,null或缺cache/column时首项已残留
+		// 致后续find携带非预期翻译;先校验全部,再统一clone提交
 		for (Translate translate : translates) {
 			if (translate == null) {
 				throw new DataAccessException("Lambda translates must not contain null elements");
 			}
-			extend = translate.getExtend();
+			TranslateExtend extend = translate.getExtend();
 			if (StringUtil.isBlank(extend.cache) || StringUtil.isBlank(extend.column)) {
 				throw new DataAccessException("Lambda translate requires cacheName=[" + extend.cache + "] and column=["
 						+ extend.column + "]!");
 			}
+		}
+		for (Translate translate : translates) {
 			this.translates.add(translate.clone());
 		}
 		return this;
@@ -1167,7 +1201,8 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 	}
 
 	/**
-	 * 聚合终端:select子句只放一个聚合列,走SQL通道取第一行第一列
+	 * 聚合终端:select子句只放一个聚合列,走SQL通道取第一行第一列;
+	 * 注入的聚合列只对本次取数有效,执行后还原,复用构建器不受污染
 	 */
 	private <R> R aggregate(JoinCol column, Class<R> resultType) {
 		requireDao();
@@ -1183,14 +1218,69 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 			throw new DataAccessException(
 					"Lambda aggregate cannot be combined with union/with (composed queries); aggregate each branch first");
 		}
-		select(column);
+		// update 2026-12-27 先按构建器当前真实通道完成条件装配,再注入聚合列:
+		// 1、groupBy/having/orderBy守卫在注入前判断,被拒绝的路径不留残留
+		// 2、条件片段的列名形态(单表无别名/join别名限定)在装配时固化;单表查询若在注入聚合列后才装配,
+		//    条件会固化成带别名形态,还原聚合列回到单表通道后复用即报列不存在
 		assemble(dao::getEntityMeta);
 		// 标量聚合按定义只返回一行;groupBy/having会让结果变成多行,必须在执行前拒绝
 		if (getGroupByColumns() != null || getHavingCondition() != null) {
 			throw new DataAccessException(
 					"Lambda aggregate cannot be combined with groupBy/having; use select(JoinCol...) + find() for grouped aggregates");
 		}
-		return dao.query().dataSource(getDataSource()).sql(getSql())
+		// 标量聚合只返回一行,orderBy对聚合结果无意义且排序列非聚合列时生成非法SQL,必须在执行前拒绝
+		if (getOrderByColumns() != null) {
+			throw new DataAccessException(
+					"Lambda aggregate cannot be combined with orderBy; max/min/sum/avg return a single row and do not accept orderBy");
+		}
+		// update 2026-12-28 单表聚合不注入聚合列、不切join通道,直接按单表形态渲染标量SQL:
+		// 条件已按单表形态装配(普通列无别名、exists内OuterRef为表名限定),若注入聚合列切到join通道,
+		// FROM会带上别名,表名限定的OuterRef即失效(真库报列不存在);不切通道则形态天然一致,
+		// 且无select注入/还原,构建器零残留
+		if (!isJoinMode()) {
+			return aggregateSingleTable(column, resultType);
+		}
+		select(column);
+		try {
+			// 聚合列已注入,补齐SQL通道(join上下文)的装配;条件已装配完毕,重复装配无副作用
+			assemble(dao::getEntityMeta);
+			return dao.query().dataSource(getDataSource()).sql(getSql())
+					.entity((Serializable) new IgnoreKeyCaseMap(getParams())).getValue(resultType);
+		} finally {
+			// 终端方法注入的select列只对本次取数有效,执行后还原(与findColumns同口径):
+			// 此前聚合列残留使构建器被永久切到SQL通道,之后find()返回空壳实体、count()=1、exists()恒true
+			joinContext.removeLastSelectColumn();
+		}
+	}
+
+	/**
+	 * update 2026-12-28 单表标量聚合:SELECT MAX(列) FROM 表 [WHERE 条件] [last],不带别名,
+	 * 与单表形态装配的条件(含exists内表名限定的OuterRef)完全一致;不触碰join上下文,构建器零残留
+	 */
+	private <R> R aggregateSingleTable(JoinCol column, Class<R> resultType) {
+		FieldNature nature = LambdaUtils.extractNature(column.getColumn());
+		if (!getEntityClass().equals(nature.entityClass())) {
+			throw new DataAccessException("Entity [" + nature.entityClass().getSimpleName()
+					+ "] does not participate in the current single-table query; aggregate fields must belong to the query entity. Use leftJoin for multi-table queries");
+		}
+		EntityMeta entityMeta = dao.getEntityMeta(getEntityClass());
+		String columnName = entityMeta.getColumnName(nature.fieldName());
+		if (columnName == null) {
+			throw new DataAccessException("Property [" + nature.fieldName() + "] of entity ["
+					+ getEntityClass().getSimpleName()
+					+ "] is not a mapped database column (@Column); lambda conditions only accept mapped properties");
+		}
+		StringBuilder sql = new StringBuilder("SELECT ").append(column.getFunction().getSqlSegment(columnName))
+				.append(" FROM ").append(entityMeta.getSchemaTable(null, null));
+		String whereSql = getWhereSql();
+		if (StringUtil.isNotBlank(whereSql)) {
+			sql.append(" WHERE ").append(whereSql);
+		}
+		String lastSql = getLastSql();
+		if (StringUtil.isNotBlank(lastSql)) {
+			sql.append(" ").append(lastSql);
+		}
+		return dao.query().dataSource(getDataSource()).sql(sql.toString())
 				.entity((Serializable) new IgnoreKeyCaseMap(getParams())).getValue(resultType);
 	}
 
