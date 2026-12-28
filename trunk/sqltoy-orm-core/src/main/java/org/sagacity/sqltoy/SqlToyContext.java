@@ -461,8 +461,8 @@ public class SqlToyContext {
 	private Boolean ignoreEntitySchema = false;
 
 	/**
-	 * 翻译缓存拉取失败策略:fail-fast(默认,抛异常) / warn(记完整堆栈后返回空,兼容旧软失败)。
-	 * 作用于 TranslateFactory.getCacheData 与 getServiceData(翻译 service 模式)。
+	 * 翻译缓存拉取失败策略:fail-fast(默认,抛异常) / warn(记完整堆栈后返回空,兼容旧软失败)。 作用于
+	 * TranslateFactory.getCacheData 与 getServiceData(翻译 service 模式)。
 	 */
 	private String translateFetchFailPolicy = TRANSLATE_FETCH_FAIL_POLICY_FAIL_FAST;
 
@@ -574,7 +574,9 @@ public class SqlToyContext {
 			}
 		}
 		if (hasNewValue) {
-			STATIC_LOGGER.warn("JVM-level static config [{}] has already been set by an earlier-initialized SqlToyContext; the same config on this SqlToyContext is ignored!", key);
+			STATIC_LOGGER.warn(
+					"JVM-level static config [{}] has already been set by an earlier-initialized SqlToyContext; the same config on this SqlToyContext is ignored!",
+					key);
 		}
 		return false;
 	}
@@ -644,8 +646,8 @@ public class SqlToyContext {
 	}
 
 	/**
-	 * 持有者 destroy:还原本 context 认领的 JVM 静态投影并释放首占权。
-	 * 非持有者未进入 claimedStaticStateKeys,不会误伤他人配置。
+	 * 持有者 destroy:还原本 context 认领的 JVM 静态投影并释放首占权。 非持有者未进入
+	 * claimedStaticStateKeys,不会误伤他人配置。
 	 */
 	private void releaseOwnedStaticState() {
 		synchronized (STATIC_STATE_LOCK) {
@@ -722,8 +724,7 @@ public class SqlToyContext {
 		SqlToyConstants.ensureDefaultPropertiesLoaded();
 		// 加载sqltoy的各类参数,如db2是否要增加with
 		// ur等,详见org/sagacity/sqltoy/sqltoy-default.properties
-		if (dialectConfig != null && !dialectConfig.isEmpty()
-				&& claimStaticStateOwned("dialectConfig", true)) {
+		if (dialectConfig != null && !dialectConfig.isEmpty() && claimStaticStateOwned("dialectConfig", true)) {
 			SqlToyConstants.applyDialectConfigOverlay(dialectConfig);
 		}
 		// update 2026-11-15 JVM级静态配置(functionConverts/keywordSign)延迟到initialize阶段首占生效,
@@ -738,8 +739,7 @@ public class SqlToyContext {
 		// (否则会挡住同JVM后续真正配置命名空间的上下文)
 		String normalizedDistributeIdKeyNamespace = SqlToyConstants
 				.normalizeDistributeIdKeyNamespace(distributeIdKeyNamespace);
-		if (!normalizedDistributeIdKeyNamespace.isEmpty()
-				&& claimStaticStateOwned("distributeIdKeyNamespace", true)) {
+		if (!normalizedDistributeIdKeyNamespace.isEmpty() && claimStaticStateOwned("distributeIdKeyNamespace", true)) {
 			SqlToyConstants.distributeIdKeyNamespace = normalizedDistributeIdKeyNamespace;
 		}
 		// 设置默认区域(影响日期、数字格式化解析的区域符号)
@@ -874,9 +874,8 @@ public class SqlToyContext {
 	 * IllegalArgumentException;warn 记完整堆栈后返回 null。
 	 * </p>
 	 * <p>
-	 * 注意:本方法是公共 API,报表取数等非翻译场景也可能直接调用——这些调用方同样受
-	 * translateFetchFailPolicy 控制(默认从"返回 null"变为抛异常),不能只当作翻译内部方法看待;
-	 * beanName/method 为空白时视为未配置,直接返回 null,不触发失败策略。
+	 * 注意:本方法是公共 API,报表取数等非翻译场景也可能直接调用——这些调用方同样受 translateFetchFailPolicy 控制(默认从"返回
+	 * null"变为抛异常),不能只当作翻译内部方法看待; beanName/method 为空白时视为未配置,直接返回 null,不触发失败策略。
 	 * </p>
 	 * 
 	 * @param beanName
@@ -940,8 +939,8 @@ public class SqlToyContext {
 	/**
 	 * 从 {@link #appContext} 获取 bean。
 	 * <p>
-	 * 解析失败时记完整堆栈(含 cause)并返回 null——契约保持软失败,便于调用方按需判空;
-	 * 框架内关键路径(如实体 {@code @Id(generator="@bean(...)")} )应对 null 响亮失败,避免静默装入空生成器。
+	 * 解析失败时记完整堆栈(含 cause)并返回 null——契约保持软失败,便于调用方按需判空; 框架内关键路径(如实体
+	 * {@code @Id(generator="@bean(...)")} )应对 null 响亮失败,避免静默装入空生成器。
 	 * </p>
 	 *
 	 * @param beanName bean 名(String)或类型(Class)
@@ -1878,8 +1877,8 @@ public class SqlToyContext {
 	}
 
 	/**
-	 * 设置翻译缓存拉取失败策略。合法值:fail-fast / warn(及同义 failfast、throw /
-	 * soft、legacy);空白回落 fail-fast,无法识别的值回落 fail-fast 并告警(避免拼写错误静默变成 fail-fast)。
+	 * 设置翻译缓存拉取失败策略。合法值:fail-fast / warn(及同义 failfast、throw / soft、legacy);空白回落
+	 * fail-fast,无法识别的值回落 fail-fast 并告警(避免拼写错误静默变成 fail-fast)。
 	 *
 	 * @param translateFetchFailPolicy 失败策略
 	 */

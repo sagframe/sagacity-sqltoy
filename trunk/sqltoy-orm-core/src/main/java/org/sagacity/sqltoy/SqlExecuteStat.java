@@ -223,7 +223,8 @@ public class SqlExecuteStat {
 		String optType = sqlTrace.getType()
 				+ (sqlTrace.getBatchSize() != null ? "[" + sqlTrace.getBatchSize() + " rows]" : "");
 		String codeTrace = getFirstTrace();
-		result.append("\n/*|----------------------BEGIN EXECUTION REPORT --------------------------------------------------*/");
+		result.append(
+				"\n/*|----------------------BEGIN EXECUTION REPORT --------------------------------------------------*/");
 		result.append("\n/*|Task ID: " + uid);
 		result.append("\n/*|Result: " + reportStatus);
 		result.append("\n/*|Dialect: " + sqlTrace.getDialect());
@@ -262,7 +263,8 @@ public class SqlExecuteStat {
 					} else {
 						result.append("\n/*|     inner sql: ").append(sql);
 					}
-					result.append("\n/*|     save(All)|saveOrUpdate(All)|deleleAll|batchUpdate do not print sql bind params");
+					result.append(
+							"\n/*|     save(All)|saveOrUpdate(All)|deleleAll|batchUpdate do not print sql bind params");
 				} else {
 					if (prettyLayout) {
 						result.append("\n/*|     sql with simulated params:\n").append(sql);
@@ -296,14 +298,16 @@ public class SqlExecuteStat {
 						+ (null == content ? "" : ":" + StringUtil.fillArgs(content, args)));
 			}
 		}
-		result.append("\n/*|----------------------END EXECUTION REPORT --------------------------------------------------*/");
+		result.append(
+				"\n/*|----------------------END EXECUTION REPORT --------------------------------------------------*/");
 		result.append("\n");
 		if (sqlTrace.isError()) {
 			logger.error(result.toString());
 		} else if (sqlTrace.isOverTime()) {
 			logger.warn(result.toString());
 			if (overTimeSqlHandler != null) {
-				overTimeSqlHandler.log(new OverTimeSql(sqlTrace.getId(), plainSql, sqlTrace.getExecuteTime(), codeTrace));
+				overTimeSqlHandler
+						.log(new OverTimeSql(sqlTrace.getId(), plainSql, sqlTrace.getExecuteTime(), codeTrace));
 			}
 		} else {
 			if (logger.isDebugEnabled()) {
@@ -477,8 +481,8 @@ public class SqlExecuteStat {
 				}
 			}
 		}
-		return traceElement.getClassName() + "." + traceElement.getMethodName() + "[line:" + traceElement.getLineNumber()
-				+ "]";
+		return traceElement.getClassName() + "." + traceElement.getMethodName() + "[line:"
+				+ traceElement.getLineNumber() + "]";
 	}
 
 	/**

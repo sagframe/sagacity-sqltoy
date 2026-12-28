@@ -16,7 +16,8 @@ public abstract class IFunction {
 
 	private static final String COLUMN_NAME = "(?:[\\p{L}_][\\p{L}\\p{N}_$#]*|\"(?:[^\"]++|\"\")*+\""
 			+ "|`(?:[^`]++|``)*+`|\\[(?:[^\\]]++|\\]\\])*+\\])";
-	private static final Pattern COLUMN_REFERENCE = Pattern.compile(COLUMN_NAME + "(?:\\s*\\.\\s*" + COLUMN_NAME + ")*+");
+	private static final Pattern COLUMN_REFERENCE = Pattern
+			.compile(COLUMN_NAME + "(?:\\s*\\.\\s*" + COLUMN_NAME + ")*+");
 
 	/**
 	 * 表示支持全部数据库类型
@@ -127,8 +128,8 @@ public abstract class IFunction {
 
 	/** 通过单行 VALUES 让源实参在生成的 SQL 中按原顺序出现一次。 */
 	protected static String selectFromArgumentValues(String expression, String[] args, String... columns) {
-		return "(select " + expression + " from (values (" + String.join(",", args) + ")) " + ARGUMENT_VALUES_ALIAS + "("
-				+ String.join(",", columns) + "))";
+		return "(select " + expression + " from (values (" + String.join(",", args) + ")) " + ARGUMENT_VALUES_ALIAS
+				+ "(" + String.join(",", columns) + "))";
 	}
 
 	/**

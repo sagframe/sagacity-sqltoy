@@ -743,8 +743,9 @@ public class DateUtil {
 			} else {
 				result = parseString(dtStr, format, locale);
 			}
-		} // update 2026-12-24 JDBC墙钟口径:java.sql.*按JVM默认时区渲染墙钟字段,换算为框架时区(java.util.Date)instant,
-		// 否则直接取其毫秒再按框架时区解释会在default_zone≠JVM时区时错位;未配置default_zone时与原毫秒等价
+		} // update 2026-12-24
+			// JDBC墙钟口径:java.sql.*按JVM默认时区渲染墙钟字段,换算为框架时区(java.util.Date)instant,
+			// 否则直接取其毫秒再按框架时区解释会在default_zone≠JVM时区时错位;未配置default_zone时与原毫秒等价
 		else if (dt instanceof java.sql.Timestamp) {
 			result = asDate(((java.sql.Timestamp) dt).toLocalDateTime());
 		} else if (dt instanceof java.sql.Time) {
@@ -837,7 +838,8 @@ public class DateUtil {
 	// (valueOf/toLocal*)与SimpleDateFormat均按该模型解释时区首个转换点之前的偏移(如Asia/Shanghai在1901-01-01前
 	// 按+08:00),java.time则按地方平时LMT(+08:05:43);两套规则混用会使1901年前的墙钟偏移5分43秒(2026-12-25真库实证)。
 	// 时区首个转换点之后:非DST重叠时刻两套规则一致;DST重叠时刻遗留日历取后一偏移(与java.sql.valueOf/SDF一致,
-	// java.time atZone取前一偏移,差一个DST量,如America/New_York回拨1小时)。按线程缓存(同SDF_CACHE思路),每次按当前getZoneId设置时区
+	// java.time
+	// atZone取前一偏移,差一个DST量,如America/New_York回拨1小时)。按线程缓存(同SDF_CACHE思路),每次按当前getZoneId设置时区
 	private static final ThreadLocal<GregorianCalendar> WALL_CALENDAR_CACHE = new ThreadLocal<GregorianCalendar>() {
 		@Override
 		protected GregorianCalendar initialValue() {
@@ -1470,7 +1472,8 @@ public class DateUtil {
 		int year = getYear(date);
 		// 季度首月(1/4/7/10):getMonth为1~12
 		int quarterFirstMonth = ((getMonth(date) - 1) / 3) * 3 + 1;
-		String tmp = year + "-" + (quarterFirstMonth < 10 ? "0" + quarterFirstMonth : String.valueOf(quarterFirstMonth));
+		String tmp = year + "-"
+				+ (quarterFirstMonth < 10 ? "0" + quarterFirstMonth : String.valueOf(quarterFirstMonth));
 		return parse(tmp, FORMAT.YEAR_MONTH);
 	}
 
@@ -1494,10 +1497,10 @@ public class DateUtil {
 
 	/**
 	 * 两日期差值(带符号):end - start,与 sqltoy 三参datediff/timestampdiff(d2-d1)同向同口径。
-	 * MONTHS/YEARS 按日历分量差((年2-年1)*12+月2-月1 / 年2-年1,与DateDiff一致,非完整单位);
-	 * DAYS 按自然天(日期部分);HOURS/MINUTES/SECONDS/MILLISECONDS 按完整时刻;start/end 任一null返回0。
-	 * 时区统一用框架配置时区(SqlToyConstants.getZoneId(),未配置sqltoy.default_zone时回退JVM默认),
-	 * 与 convertDateObject 解析、asLocalDate/asLocalDateTime 输出及DateUtil各转换口径一致。
+	 * MONTHS/YEARS 按日历分量差((年2-年1)*12+月2-月1 / 年2-年1,与DateDiff一致,非完整单位); DAYS
+	 * 按自然天(日期部分);HOURS/MINUTES/SECONDS/MILLISECONDS 按完整时刻;start/end 任一null返回0。
+	 * 时区统一用框架配置时区(SqlToyConstants.getZoneId(),未配置sqltoy.default_zone时回退JVM默认), 与
+	 * convertDateObject 解析、asLocalDate/asLocalDateTime 输出及DateUtil各转换口径一致。
 	 *
 	 * @param startDate 起(减数)
 	 * @param endDate   止(被减数)

@@ -31,46 +31,49 @@ public class AnsiSqlHighlighter implements SqlHighlighter {
 	private static final String FAMILY_SQLSERVER = "sqlserver";
 	private static final String FAMILY_CLICKHOUSE = "clickhouse";
 
-	private static final Set<String> COMMON_KEYWORDS = unmodifiable(new HashSet<>(Arrays.asList(
-			"select", "from", "where", "and", "or", "not", "in", "exists", "between", "like", "ilike", "is", "null",
-			"as", "on", "join", "inner", "left", "right", "full", "outer", "cross", "union", "all", "distinct", "group",
-			"by", "having", "order", "asc", "desc", "limit", "offset", "fetch", "next", "only", "insert", "into",
-			"values", "update", "set", "delete", "create", "alter", "drop", "table", "view", "index", "primary", "key",
-			"foreign", "references", "constraint", "default", "case", "when", "then", "else", "end", "with", "recursive",
-			"over", "partition", "rows", "range", "unbounded", "preceding", "following", "current", "row", "cast",
-			"coalesce", "nullif", "count", "sum", "avg", "min", "max", "true", "false", "asc", "desc", "unique", "check",
-			"using", "intersect", "except", "minus", "merge", "matched", "matching", "when", "dual", "some", "any",
-			"escape", "natural", "lateral", "window", "filter", "within", "group", "rollup", "cube", "grouping", "sets",
-			"for", "of", "share", "update", "returning", "into", "declare", "begin", "commit", "rollback", "savepoint",
+	private static final Set<String> COMMON_KEYWORDS = unmodifiable(new HashSet<>(Arrays.asList("select", "from",
+			"where", "and", "or", "not", "in", "exists", "between", "like", "ilike", "is", "null", "as", "on", "join",
+			"inner", "left", "right", "full", "outer", "cross", "union", "all", "distinct", "group", "by", "having",
+			"order", "asc", "desc", "limit", "offset", "fetch", "next", "only", "insert", "into", "values", "update",
+			"set", "delete", "create", "alter", "drop", "table", "view", "index", "primary", "key", "foreign",
+			"references", "constraint", "default", "case", "when", "then", "else", "end", "with", "recursive", "over",
+			"partition", "rows", "range", "unbounded", "preceding", "following", "current", "row", "cast", "coalesce",
+			"nullif", "count", "sum", "avg", "min", "max", "true", "false", "asc", "desc", "unique", "check", "using",
+			"intersect", "except", "minus", "merge", "matched", "matching", "when", "dual", "some", "any", "escape",
+			"natural", "lateral", "window", "filter", "within", "group", "rollup", "cube", "grouping", "sets", "for",
+			"of", "share", "update", "returning", "into", "declare", "begin", "commit", "rollback", "savepoint",
 			"transaction", "truncate", "replace", "ignore", "conflict", "do", "nothing", "call", "execute", "procedure",
 			"function", "trigger", "if", "elsif", "elseif", "loop", "while", "return", "returns", "grant", "revoke",
 			"to", "user", "role", "schema", "database", "column", "add", "modify", "rename", "comment", "analyze",
 			"explain", "describe", "show", "use", "start", "work", "isolation", "level", "read", "write", "committed",
 			"uncommitted", "repeatable", "serializable", "no", "wait", "nowait", "skip", "locked")));
 
-	private static final Set<String> MYSQL_EXTRA = unmodifiable(new HashSet<>(Arrays.asList("straight_join",
-			"force", "index", "use", "ignore", "key", "low_priority", "high_priority", "delayed", "quick", "sql_cache",
-			"sql_no_cache", "sql_calc_found_rows", "dual", "regexp", "rlike", "xor", "div", "mod", "interval", "day",
-			"hour", "minute", "second", "year", "month", "week", "microsecond", "unsigned", "zerofill", "auto_increment",
-			"engine", "charset", "collate", "character", "binary", "blob", "text", "tinyint", "mediumint", "bigint",
-			"datetime", "timestamp", "enum", "set", "json", "generated", "always", "stored", "virtual", "duplicate",
-			"separator", "outfile", "infile", "load", "data", "local", "lock", "tables", "unlock", "flush")));
+	private static final Set<String> MYSQL_EXTRA = unmodifiable(
+			new HashSet<>(Arrays.asList("straight_join", "force", "index", "use", "ignore", "key", "low_priority",
+					"high_priority", "delayed", "quick", "sql_cache", "sql_no_cache", "sql_calc_found_rows", "dual",
+					"regexp", "rlike", "xor", "div", "mod", "interval", "day", "hour", "minute", "second", "year",
+					"month", "week", "microsecond", "unsigned", "zerofill", "auto_increment", "engine", "charset",
+					"collate", "character", "binary", "blob", "text", "tinyint", "mediumint", "bigint", "datetime",
+					"timestamp", "enum", "set", "json", "generated", "always", "stored", "virtual", "duplicate",
+					"separator", "outfile", "infile", "load", "data", "local", "lock", "tables", "unlock", "flush")));
 
-	private static final Set<String> ORACLE_EXTRA = unmodifiable(new HashSet<>(Arrays.asList("rownum", "rowid",
-			"sysdate", "systimestamp", "nvl", "nvl2", "decode", "connect", "prior", "start", "nocycle", "siblings",
-			"pivot", "unpivot", "model", "dimension", "measures", "rules", "upsert", "purge", "flashback", "versions",
-			"scn", "timestamp", "sample", "block", "seed", "minus", "intersect", "returning", "bulk", "collect", "forall",
-			"exception", "pragma", "autonomous_transaction", "package", "body", "type", "varchar2", "nvarchar2",
-			"number", "pls_integer", "binary_integer", "clob", "blob", "bfile", "raw", "long", "date", "interval", "year",
-			"month", "day", "second", "to", "from", "timezone", "sessiontimezone", "dbtimezone", "dual")));
+	private static final Set<String> ORACLE_EXTRA = unmodifiable(
+			new HashSet<>(Arrays.asList("rownum", "rowid", "sysdate", "systimestamp", "nvl", "nvl2", "decode",
+					"connect", "prior", "start", "nocycle", "siblings", "pivot", "unpivot", "model", "dimension",
+					"measures", "rules", "upsert", "purge", "flashback", "versions", "scn", "timestamp", "sample",
+					"block", "seed", "minus", "intersect", "returning", "bulk", "collect", "forall", "exception",
+					"pragma", "autonomous_transaction", "package", "body", "type", "varchar2", "nvarchar2", "number",
+					"pls_integer", "binary_integer", "clob", "blob", "bfile", "raw", "long", "date", "interval", "year",
+					"month", "day", "second", "to", "from", "timezone", "sessiontimezone", "dbtimezone", "dual")));
 
-	private static final Set<String> PG_EXTRA = unmodifiable(new HashSet<>(Arrays.asList("returning", "ilike",
-			"similar", "array", "unnest", "lateral", "only", "tablesample", "bernoulli", "system", "repeatable",
-			"materialized", "concurrently", "vacuum", "analyze", "cluster", "reindex", "listen", "notify", "unlisten",
-			"copy", "stdin", "stdout", "delimiter", "csv", "header", "quote", "escape", "null", "force", "not", "null",
-			"jsonb", "json", "uuid", "boolean", "true", "false", "serial", "bigserial", "smallserial", "text", "bytea",
-			"inet", "cidr", "macaddr", "tsvector", "tsquery", "limit", "offset", "fetch", "first", "next", "rows",
-			"only", "with", "ties", "conflicts", "excluded", "on", "conflict", "do", "update", "nothing", "returning")));
+	private static final Set<String> PG_EXTRA = unmodifiable(new HashSet<>(
+			Arrays.asList("returning", "ilike", "similar", "array", "unnest", "lateral", "only", "tablesample",
+					"bernoulli", "system", "repeatable", "materialized", "concurrently", "vacuum", "analyze", "cluster",
+					"reindex", "listen", "notify", "unlisten", "copy", "stdin", "stdout", "delimiter", "csv", "header",
+					"quote", "escape", "null", "force", "not", "null", "jsonb", "json", "uuid", "boolean", "true",
+					"false", "serial", "bigserial", "smallserial", "text", "bytea", "inet", "cidr", "macaddr",
+					"tsvector", "tsquery", "limit", "offset", "fetch", "first", "next", "rows", "only", "with", "ties",
+					"conflicts", "excluded", "on", "conflict", "do", "update", "nothing", "returning")));
 
 	private static final Set<String> SQLSERVER_EXTRA = unmodifiable(new HashSet<>(Arrays.asList("top", "nolock",
 			"rowlock", "paglock", "tablock", "updlock", "holdlock", "xlock", "readpast", "nowait", "output", "inserted",
@@ -84,13 +87,15 @@ public class AnsiSqlHighlighter implements SqlHighlighter {
 	private static final Set<String> CLICKHOUSE_EXTRA = unmodifiable(new HashSet<>(Arrays.asList("prewhere", "sample",
 			"format", "settings", "global", "array", "join", "any", "all", "asof", "semi", "anti", "final", "engine",
 			"partition", "by", "order", "primary", "key", "ttl", "materialized", "view", "dictionary", "remote",
-			"cluster", "sharding", "key", "replica", "zookeeper", "merge", "tree", "replacing", "collapsing",
-			"summing", "aggregating", "buffer", "distributed", "memory", "log", "tinylog", "stripe", "log")));
+			"cluster", "sharding", "key", "replica", "zookeeper", "merge", "tree", "replacing", "collapsing", "summing",
+			"aggregating", "buffer", "distributed", "memory", "log", "tinylog", "stripe", "log")));
 
 	private static final Map<String, Set<String>> KEYWORD_BY_FAMILY = buildKeywordMap();
 
 	private static Map<String, Set<String>> buildKeywordMap() {
-        return Map.of(FAMILY_GENERIC, COMMON_KEYWORDS, FAMILY_MYSQL, merge(MYSQL_EXTRA), FAMILY_ORACLE, merge(ORACLE_EXTRA), FAMILY_PG, merge(PG_EXTRA), FAMILY_SQLSERVER, merge(SQLSERVER_EXTRA), FAMILY_CLICKHOUSE, merge(CLICKHOUSE_EXTRA));
+		return Map.of(FAMILY_GENERIC, COMMON_KEYWORDS, FAMILY_MYSQL, merge(MYSQL_EXTRA), FAMILY_ORACLE,
+				merge(ORACLE_EXTRA), FAMILY_PG, merge(PG_EXTRA), FAMILY_SQLSERVER, merge(SQLSERVER_EXTRA),
+				FAMILY_CLICKHOUSE, merge(CLICKHOUSE_EXTRA));
 	}
 
 	private static Set<String> merge(Set<String> extra) {

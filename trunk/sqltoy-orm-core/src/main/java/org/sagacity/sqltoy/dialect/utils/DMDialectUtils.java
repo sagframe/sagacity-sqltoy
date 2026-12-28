@@ -113,7 +113,8 @@ public class DMDialectUtils {
 			sql.append("cast(? as BIT)");
 		} else if (jdbcType == Types.BINARY || jdbcType == Types.BLOB
 				|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
-			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY)与BLOB同族cast BLOB,与DDL→BLOB
+			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY)与BLOB同族cast
+			// BLOB,与DDL→BLOB
 			// 同口径;否则落else原样cast(? as LONGBLOB)报无效的数据类型(真库实证)
 			sql.append("cast(? as BLOB)");
 		} else if (jdbcType == JdbcTypes.JSON || jdbcType == JdbcTypes.JSONB) {

@@ -231,8 +231,8 @@ public class DDLFactory {
 									// update 2026-12-05 Oracle 26ai 起一次调用不再接受分号分隔的多条语句(ORA-03405),而建表DDL(建表;注释;索引;
 									// 外键)是整串发送:服务器拒绝时按顶层分号拆成单条依次执行,首条失败即停(与整串发送时服务端顺序执行、
 									// 遇错即止一致)。接受的(23ai 及以前)仍走原有整串路径
-									if ((DBType.ORACLE == dbType || DBType.ORACLE11 == dbType) && realSql.indexOf(';') != -1
-											&& oracleProbe.rejects(conn)) {
+									if ((DBType.ORACLE == dbType || DBType.ORACLE11 == dbType)
+											&& realSql.indexOf(';') != -1 && oracleProbe.rejects(conn)) {
 										for (String statement : DDLUtils.splitTopLevelStatements(realSql)) {
 											SqlUtil.executeSql(null, statement, null, null, conn, profile, null, false);
 										}

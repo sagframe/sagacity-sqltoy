@@ -139,14 +139,14 @@ public final class LambdaUtils {
 		}
 		Matcher matcher = INTERNAL_PARAM_PLACEHOLDER.matcher(maskSqlLiterals(sql));
 		if (matcher.find()) {
-			throw new DataAccessException("External raw sql (inSql/having/last/JoinCol.raw) must not reference internal condition parameter [:"
-					+ matcher.group(1) + "] (p followed by digits); rename it to avoid silent mis-binding");
+			throw new DataAccessException(
+					"External raw sql (inSql/having/last/JoinCol.raw) must not reference internal condition parameter [:"
+							+ matcher.group(1) + "] (p followed by digits); rename it to avoid silent mis-binding");
 		}
 	}
 
 	/**
-	 * update 2026-12-28 将sql单/双引号字面量内容替换为空格(保留长度),供占位符扫描排除字面量':p1';
-	 * 支持''与反斜杠转义
+	 * update 2026-12-28 将sql单/双引号字面量内容替换为空格(保留长度),供占位符扫描排除字面量':p1'; 支持''与反斜杠转义
 	 */
 	private static String maskSqlLiterals(String sql) {
 		StringBuilder masked = new StringBuilder(sql.length());

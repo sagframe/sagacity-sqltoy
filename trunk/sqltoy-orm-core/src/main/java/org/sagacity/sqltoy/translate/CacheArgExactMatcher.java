@@ -20,25 +20,24 @@ import org.slf4j.LoggerFactory;
  * cache-arg / cacheMatchKeys 等值匹配:借助 {@link CacheMatchIndex} Hash 直查候选行,避免全表扫。
  * <p>
  * 金标准语义(与历史行外层全表扫完全一致):按缓存 map 迭代序逐行处理,每行命中即剔除
- * 第一个匹配的剩余参数,每行至多消费一个参数、每个参数至多命中一行;命中数按唯一 key 列值
- * 计,达到 maxLimit 即停止。倒排只用于把"可能命中的行"从全表缩小到候选并集,再按索引构建时
- * 记录的 map 序号({@link CacheMatchIndex#orderOf})排回 map 序行外层处理——因此截断边界、
+ * 第一个匹配的剩余参数,每行至多消费一个参数、每个参数至多命中一行;命中数按唯一 key 列值 计,达到 maxLimit
+ * 即停止。倒排只用于把"可能命中的行"从全表缩小到候选并集,再按索引构建时 记录的 map
+ * 序号({@link CacheMatchIndex#orderOf})排回 map 序行外层处理——因此截断边界、
  * 重复参数、大小写变体、key/名称列交叉命中的结果与旧实现逐位一致,且无需全表扫描。
  * </p>
  * <p>
  * 两种降级路径(均退化为等效的"按 map 序行外层扫描",结果不变,只损失性能):
  * <ol>
- * 1) 候选并集超过预算(如单个值命中上万行):继续枚举候选毫无收益,直接扫描到 maxLimit 即停;</li>
- * 2) 索引构建期间缓存被其它线程结构性修改(CME)且重试仍失败:本查询改为直接扫描。</li>
+ * 1) 候选并集超过预算(如单个值命中上万行):继续枚举候选毫无收益,直接扫描到 maxLimit 即停;</li> 2)
+ * 索引构建期间缓存被其它线程结构性修改(CME)且重试仍失败:本查询改为直接扫描。</li>
  * </ol>
  * </p>
  * <p>
  * <b>降级只吸收"构建期"的一次性 CME,不是并发安全的保证</b>:降级扫描同样直接迭代调用方的
- * {@code HashMap.values()},若并发结构性修改持续存在(watcher 大批量增量、高频动态回写),
- * 扫描仍会抛 {@link ConcurrentModificationException} 并向上传播——这与倒排优化前的全表扫
- * 暴露面相同,不是本实现新增的失败面。失败方向是安全的:调用方 fail-fast 会响亮报错,
- * tighten 会收紧为单 null 哨兵(恒 0 行),不会错误放宽查询。根治需缓存 map 线程安全化
- * 或把写路径串行化(见 docs/performance-analysis.md §3.1)。
+ * {@code HashMap.values()},若并发结构性修改持续存在(watcher 大批量增量、高频动态回写), 扫描仍会抛
+ * {@link ConcurrentModificationException} 并向上传播——这与倒排优化前的全表扫
+ * 暴露面相同,不是本实现新增的失败面。失败方向是安全的:调用方 fail-fast 会响亮报错, tighten 会收紧为单 null 哨兵(恒 0
+ * 行),不会错误放宽查询。根治需缓存 map 线程安全化 或把写路径串行化(见 docs/performance-analysis.md §3.1)。
  * </p>
  * <p>
  * 命中前对 live 行复验 key/比较列小写值,避免倒排陈旧导致假阳性并错误剔除参数。
@@ -74,8 +73,8 @@ public final class CacheArgExactMatcher {
 	}
 
 	/**
-	 * 候选并集预算:超过则该次查询降级为直接扫描。取 maxLimit 的 4 倍(下限 1024),
-	 * 既覆盖"少量大 IN 列表"的常规形态,又让"单值命中上万行"提前止损。
+	 * 候选并集预算:超过则该次查询降级为直接扫描。取 maxLimit 的 4 倍(下限 1024), 既覆盖"少量大 IN
+	 * 列表"的常规形态,又让"单值命中上万行"提前止损。
 	 */
 	static int candidateBudget(int maxLimit) {
 		return Math.max(maxLimit * 4, MIN_CANDIDATE_BUDGET);
@@ -84,9 +83,9 @@ public final class CacheArgExactMatcher {
 	/**
 	 * 带显式候选预算的重载(包内可见,便于用例覆盖降级路径)。
 	 */
-	static void matchExact(HashMap<String, Object[]> cacheDataMap, CacheMatchIndex index,
-			List<String> paramValueAry, List<String> matchLowAry, int cacheKeyIndex, int[] matchIndexes, int maxLimit,
-			int alreadyMatchedSize, Predicate<Object[]> include, Consumer<Object> onHit, int candidateBudget) {
+	static void matchExact(HashMap<String, Object[]> cacheDataMap, CacheMatchIndex index, List<String> paramValueAry,
+			List<String> matchLowAry, int cacheKeyIndex, int[] matchIndexes, int maxLimit, int alreadyMatchedSize,
+			Predicate<Object[]> include, Consumer<Object> onHit, int candidateBudget) {
 		if (cacheDataMap == null || cacheDataMap.isEmpty() || matchLowAry == null || matchLowAry.isEmpty()
 				|| alreadyMatchedSize >= maxLimit) {
 			return;
@@ -130,8 +129,8 @@ public final class CacheArgExactMatcher {
 	}
 
 	/**
-	 * 确保索引可用;缓存正被并发结构性修改导致"构建期"CME 时降级(返回 false),不在此处抛出。
-	 * 仅覆盖构建期:随后的降级扫描仍可能因同样的并发修改抛 CME,见类注释。
+	 * 确保索引可用;缓存正被并发结构性修改导致"构建期"CME 时降级(返回 false),不在此处抛出。 仅覆盖构建期:随后的降级扫描仍可能因同样的并发修改抛
+	 * CME,见类注释。
 	 */
 	private static boolean ensureIndex(CacheMatchIndex index, int[] cols) {
 		try {

@@ -100,8 +100,8 @@ public class TenantFilterInterceptor implements SqlInterceptor {
 		// 字面量掩码串与原串等长:where定位、"已有租户条件"检查、group by/order by定位均在掩码串上进行,
 		// 规避字面量内的where/tenant_id=文本导致定位错位或误判已过滤而漏加租户条件(fail-open)
 		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
-		String maskedSql = SqlUtil.maskSqlQuotes(SqlUtil.maskSqlComments(sql, backslashEscape, dbType),
-				backslashEscape, dbType);
+		String maskedSql = SqlUtil.maskSqlQuotes(SqlUtil.maskSqlComments(sql, backslashEscape, dbType), backslashEscape,
+				dbType);
 		boolean filterSupported = operateType.equals(OperateType.load) || operateType.equals(OperateType.loadAll)
 				|| operateType.equals(OperateType.update) || operateType.equals(OperateType.updateAll)
 				|| operateType.equals(OperateType.delete) || operateType.equals(OperateType.deleteAll)
@@ -116,8 +116,8 @@ public class TenantFilterInterceptor implements SqlInterceptor {
 		String topLevelMask = maskTopLevel(maskedSql, backslashEscape);
 		int whereIndex = StringUtil.matchIndex(topLevelMask, "(?i)\\Wwhere\\W");
 		// sql 在where后面已经有租户条件过滤，无需做处理(仅在顶层条件上判断,子查询内的tenant_id不算已过滤)
-		if (whereIndex > 0
-				&& StringUtil.matches(topLevelMask.substring(whereIndex), "(?i)\\W" + tenantColumn + "(\\s*\\=|\\s+in)")) {
+		if (whereIndex > 0 && StringUtil.matches(topLevelMask.substring(whereIndex),
+				"(?i)\\W" + tenantColumn + "(\\s*\\=|\\s+in)")) {
 			return sqlToyResult;
 		}
 		String where = " where ";
@@ -193,8 +193,8 @@ public class TenantFilterInterceptor implements SqlInterceptor {
 					int conditionEnd = tailMatcher.find() ? tailMatcher.start() : conditionMask.length();
 					if (OR_PATTERN.matcher(conditionMask.substring(0, conditionEnd)).find()) {
 						int end = whereIndex + 6 + conditionEnd;
-						sql = sql.substring(0, whereIndex + 1) + sqlPart + "("
-								+ sql.substring(whereIndex + 6, end) + "\n) " + sql.substring(end);
+						sql = sql.substring(0, whereIndex + 1) + sqlPart + "(" + sql.substring(whereIndex + 6, end)
+								+ "\n) " + sql.substring(end);
 					} else {
 						sql = new StringBuilder(sql).replace(whereIndex + 1, whereIndex + 6, sqlPart).toString();
 					}

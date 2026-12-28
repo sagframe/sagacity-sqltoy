@@ -158,8 +158,8 @@ public class CrossDbAdapter {
 			try {
 				dbAdapterHandler.query(sqlToyConfig, dataSource);
 			} catch (Exception e) {
-				errMsg = "query:" + sqlToyConfig.getId() + " is not adaptable to dialect:" + dialect + " dataSource:" + dataSourceName + ";errorMsg="
-						+ e.getMessage();
+				errMsg = "query:" + sqlToyConfig.getId() + " is not adaptable to dialect:" + dialect + " dataSource:"
+						+ dataSourceName + ";errorMsg=" + e.getMessage();
 				logger.error(errMsg);
 				throw new DataAccessException(errMsg, e);
 			}

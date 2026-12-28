@@ -109,8 +109,7 @@ public final class LambdaTypeChecker {
 
 	/**
 	 * update 2026-12-28 判断字段是否二进制族(JDBC BINARY/VARBINARY/LONGVARBINARY/BLOB):
-	 * 二进制列的byte[]值是标量整体,单值比较/in元素均按整体绑定;元信息无法解析时返回false,
-	 * 回落原有数组拒绝逻辑,由后续列解析给出错误
+	 * 二进制列的byte[]值是标量整体,单值比较/in元素均按整体绑定;元信息无法解析时返回false, 回落原有数组拒绝逻辑,由后续列解析给出错误
 	 */
 	private static boolean isBinaryField(LambdaFn<?, ?> column, Function<Class<?>, EntityMeta> metaLoader) {
 		try {
@@ -180,7 +179,8 @@ public final class LambdaTypeChecker {
 			if (CharSequence.class.isAssignableFrom(actual) || Character.class.isAssignableFrom(actual)) {
 				return true;
 			}
-			// update 2026-12-28 枚举常按VARCHAR存储(name/value),中央绑定SqlUtil对Enum→VARCHAR走setString;
+			// update 2026-12-28
+			// 枚举常按VARCHAR存储(name/value),中央绑定SqlUtil对Enum→VARCHAR走setString;
 			// 此前按字段Java类型名匹配,String字段+枚举值会落string分支判CharSequence assignable恒false被误拒
 			// (绑定层放行、校验层拦截),枚举值直接放行,转换交由绑定层
 			return actual.isEnum();

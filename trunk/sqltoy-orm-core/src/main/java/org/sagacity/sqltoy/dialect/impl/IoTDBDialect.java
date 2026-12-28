@@ -41,14 +41,13 @@ import org.slf4j.LoggerFactory;
  *              {@code OFFSET n LIMIT m}(OFFSET 在前),由 DefaultDialectUtils 按
  *              DBType.IOTDB 生成。IoTDB 2.0.11+ 支持无 FROM 查询,因此 @virtualTable()
  *              宏按剔除型处理;</li>
-	 *              <li><b>对象插入</b>:save/saveAll 生成标准列清单 INSERT,要求目标表已经存在
-	 *              (IoTDB 的 INSERT 不会自动建表);主键用 ASSIGN 策略,不要依赖自增/序列/主键回填;
-	 *              单条 save 时时间列为空自动填充当前时间(取系统时钟最高精度,通常微秒,毫秒库自动截断;
-	 *              IoTDB 微秒精度库受驱动毫秒/微秒单位错配限制,绑定路径不可用),TAG 主键列为空直接拒绝
-	 *              (数据库不拦截,会写出 TAG 为 null 的记录);批量 saveAll 不做处理,须由业务赋值;</li>
+ *              <li><b>对象插入</b>:save/saveAll 生成标准列清单 INSERT,要求目标表已经存在 (IoTDB 的
+ *              INSERT 不会自动建表);主键用 ASSIGN 策略,不要依赖自增/序列/主键回填; 单条 save
+ *              时时间列为空自动填充当前时间(取系统时钟最高精度,通常微秒,毫秒库自动截断; IoTDB
+ *              微秒精度库受驱动毫秒/微秒单位错配限制,绑定路径不可用),TAG 主键列为空直接拒绝 (数据库不拦截,会写出 TAG 为
+ *              null 的记录);批量 saveAll 不做处理,须由业务赋值;</li>
  *              <li><b>对象加载</b>:load/loadAll 可按实体主键查询,但 IoTDB 设备由 TAG 组合
- *              唯一标识,实体 @Id 必须完整覆盖 time + 全部 TAG 列,否则可能读回同时间点的
- *              其它设备数据。</li>
+ *              唯一标识,实体 @Id 必须完整覆盖 time + 全部 TAG 列,否则可能读回同时间点的 其它设备数据。</li>
  *              </ul>
  *              <p>
  *              引擎不提供的语义使用明确异常提示,避免静默错写:
@@ -59,24 +58,22 @@ import org.slf4j.LoggerFactory;
  *              <li>UPDATE 仅支持 ATTRIBUTE 列(WHERE 仅 TAG/ATTRIBUTE),无法映射通用实体
  *              update/updateAll,统一拒绝;</li>
  *              <li>无 UPSERT/MERGE、INSERT IGNORE、唯一约束、随机取数、存储过程;</li>
- *              <li>通用按主键 delete 可能只带 time 条件而跨设备误删,不启用,请用显式
- *              WHERE 的 DELETE SQL。</li>
+ *              <li>通用按主键 delete 可能只带 time 条件而跨设备误删,不启用,请用显式 WHERE 的 DELETE
+ *              SQL。</li>
  *              </ul>
  *              <p>
  *              JDBC 驱动(iotdb-jdbc 2.0.12)特性与适配:仅实现 prepareStatement(String);
- *              executeUpdate 成功恒返回0、executeBatch 返回 TSStatusCode;表模型 PreparedStatement
- *              以 SQL 首词判断查询,故 SQL 签名注释对 IoTDB 不生成;不支持
+ *              executeUpdate 成功恒返回0、executeBatch 返回 TSStatusCode;表模型
+ *              PreparedStatement 以 SQL 首词判断查询,故 SQL 签名注释对 IoTDB 不生成;不支持
  *              current_timestamp/current_date/current_time,数据库时间填充用 now();
- *              实体时间按 JDBC Timestamp 毫秒精度绑定(已验证毫秒及同毫秒多设备读取,
- *              微秒/纳秒未验证)。
- *              自动建表/DDL 生成不在本方言范围内,表需预建;复杂写入请通过
- *              executeSql/XML 手写 IoTDB 表模型 SQL。
+ *              实体时间按 JDBC Timestamp 毫秒精度绑定(已验证毫秒及同毫秒多设备读取, 微秒/纳秒未验证)。 自动建表/DDL
+ *              生成不在本方言范围内,表需预建;复杂写入请通过 executeSql/XML 手写 IoTDB 表模型 SQL。
  *
-	 * @author zhongxuchen
-	 * @version v1.0,Date:2026-12-15
-	 * @modify Date:2026-12-19,单条 save 主键缺项处理:时间为空自动填充当前时间,TAG 为空拒绝;
-	 *         主键为空时 saveOrUpdate 恢复回退 save
-	 */
+ * @author zhongxuchen
+ * @version v1.0,Date:2026-12-15
+ * @modify Date:2026-12-19,单条 save 主键缺项处理:时间为空自动填充当前时间,TAG 为空拒绝; 主键为空时
+ *         saveOrUpdate 恢复回退 save
+ */
 @SuppressWarnings({ "rawtypes" })
 public class IoTDBDialect extends DefaultDialect {
 
@@ -96,7 +93,9 @@ public class IoTDBDialect extends DefaultDialect {
 	 */
 	private LockMode ignoreLock(LockMode lockMode, String operate) {
 		if (lockMode != null) {
-			logger.warn("IoTDB does not support row locks; {} ignores LockMode={} (table model has no SELECT ... FOR UPDATE)", operate, lockMode);
+			logger.warn(
+					"IoTDB does not support row locks; {} ignores LockMode={} (table model has no SELECT ... FOR UPDATE)",
+					operate, lockMode);
 		}
 		return null;
 	}
@@ -139,8 +138,8 @@ public class IoTDBDialect extends DefaultDialect {
 	/**
 	 * 表模型列清单 INSERT:表须预先存在(INSERT 不自动建表),主键须 ASSIGN 策略。
 	 * <p>
-	 * update 2026-12-19 写入前先处理主键缺项:时间列为空自动填充当前时间,TAG 列为空拒绝
-	 * (见 {@link #fillEmptyTimeAndValidateTags});仅单条 save 处理,批量 saveAll 不处理。
+	 * update 2026-12-19 写入前先处理主键缺项:时间列为空自动填充当前时间,TAG 列为空拒绝 (见
+	 * {@link #fillEmptyTimeAndValidateTags});仅单条 save 处理,批量 saveAll 不处理。
 	 * </p>
 	 */
 	@Override
@@ -151,8 +150,8 @@ public class IoTDBDialect extends DefaultDialect {
 	}
 
 	/**
-	 * update 2026-12-19 主键缺项处理(时序库口径,与 TDengine 一致):时间列(time)为空自动填充当前时间;
-	 * 任一 TAG 列为空直接拒绝——IoTDB 对缺 TAG 的 INSERT 不报错(实测会写出 device_id 为 null 的记录),
+	 * update 2026-12-19 主键缺项处理(时序库口径,与 TDengine 一致):时间列(time)为空自动填充当前时间; 任一 TAG
+	 * 列为空直接拒绝——IoTDB 对缺 TAG 的 INSERT 不报错(实测会写出 device_id 为 null 的记录),
 	 * 设备标识没有合理默认值,必须在执行前拦下。仅处理单条 save(saveOrUpdate 空主键回退亦经此入口)。
 	 *
 	 * @param sqlToyContext
@@ -181,7 +180,8 @@ public class IoTDBDialect extends DefaultDialect {
 			}
 			Object value = DialectUtils.currentTimeForFieldType(field == null ? null : field.getType());
 			if (value == null) {
-				logger.warn("IoTDB time column [{}] is not a Date/Timestamp/LocalDateTime type; an empty value is not auto-filled, please assign it explicitly!",
+				logger.warn(
+						"IoTDB time column [{}] is not a Date/Timestamp/LocalDateTime type; an empty value is not auto-filled, please assign it explicitly!",
 						columnName);
 				continue;
 			}
@@ -210,7 +210,8 @@ public class IoTDBDialect extends DefaultDialect {
 	public QueryResult getRandomResult(SqlToyContext sqlToyContext, SqlToyConfig sqlToyConfig,
 			QueryExecutor queryExecutor, DecryptHandler decryptHandler, Long totalCount, Long randomCount,
 			Connection conn, DBProfile profile, int fetchSize, int maxRows) throws Exception {
-		throw new UnsupportedOperationException("IoTDB does not support order by rand(); getRandomResult is not supported; please use a LIMIT query with ORDER BY!");
+		throw new UnsupportedOperationException(
+				"IoTDB does not support order by rand(); getRandomResult is not supported; please use a LIMIT query with ORDER BY!");
 	}
 
 	@Override
@@ -242,10 +243,12 @@ public class IoTDBDialect extends DefaultDialect {
 			UpdateRowCallback updateRowCallback, int lockWaitTimeout, String[] uniqueProps, Connection conn,
 			DBProfile profile, String tableName, boolean insertIfAbsent) throws Exception {
 		throw new UnsupportedOperationException("IoTDB has no row locks and only supports ATTRIBUTE updates,"
-				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch") + " is not supported; please hand-write the edit flow in SQL!");
+				+ (insertIfAbsent ? "updateSaveFetch" : "updateFetch")
+				+ " is not supported; please hand-write the edit flow in SQL!");
 	}
 
-	// update 2026-12-19 不覆写 supportsSaveOrUpdate()(默认支持):表模型虽无 UPSERT,但主键为空时 saveOrUpdate
+	// update 2026-12-19 不覆写 supportsSaveOrUpdate()(默认支持):表模型虽无 UPSERT,但主键为空时
+	// saveOrUpdate
 	// 回退 save,由 save 统一处理主键缺项(时间为空自动填充、TAG 为空拒绝),主键非空仍由下方 saveOrUpdate 拒绝
 
 	@Override
@@ -289,7 +292,8 @@ public class IoTDBDialect extends DefaultDialect {
 	public QueryResult updateFetch(SqlToyContext sqlToyContext, SqlToyConfig sqlToyConfig, String sql,
 			Object[] paramValues, UpdateRowHandler updateRowHandler, Connection conn, DBProfile profile,
 			LockMode lockMode, int lockWaitTimeout, int fetchSize, int maxRows) throws Exception {
-		throw new UnsupportedOperationException("IoTDB has no row locks and UPDATE only supports ATTRIBUTE columns; updateFetch is not supported!");
+		throw new UnsupportedOperationException(
+				"IoTDB has no row locks and UPDATE only supports ATTRIBUTE columns; updateFetch is not supported!");
 	}
 
 	@Override

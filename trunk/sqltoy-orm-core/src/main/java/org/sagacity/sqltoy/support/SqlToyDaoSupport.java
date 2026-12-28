@@ -1799,8 +1799,7 @@ public class SqlToyDaoSupport {
 			}
 			return result;
 		}
-		return (List<T>) BeanUtil.reflectListToBean(sqlToyContext.getTypeHandler(), cacheRows, props, null,
-				reusltType);
+		return (List<T>) BeanUtil.reflectListToBean(sqlToyContext.getTypeHandler(), cacheRows, props, null, reusltType);
 	}
 
 	/**
@@ -2040,8 +2039,8 @@ public class SqlToyDaoSupport {
 	}
 
 	/**
-	 * 动态缓存原地回写后失效 cache-arg 等值倒排:新增行不会进入旧倒排,若不失效,
-	 * 后续等值匹配在下次 clear/检测/淘汰前都查不到这些 key(只漏不误含)。
+	 * 动态缓存原地回写后失效 cache-arg 等值倒排:新增行不会进入旧倒排,若不失效, 后续等值匹配在下次 clear/检测/淘汰前都查不到这些
+	 * key(只漏不误含)。
 	 *
 	 * @param cacheName 缓存名
 	 * @param cacheType 缓存分类(可为 null,表示该缓存下全部分类)

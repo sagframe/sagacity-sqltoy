@@ -269,7 +269,8 @@ public class Instr extends IFunction {
 				}
 				return result.append(")").toString();
 			}
-			// TiDB 的 position(needle in haystack) 转 locate(needle,haystack) 保持原序(不进入下方 instr 对调)
+			// TiDB 的 position(needle in haystack) 转 locate(needle,haystack) 保持原序(不进入下方
+			// instr 对调)
 			if ("position".equals(funLow) && dialect == DBType.TIDB && swapsPositionalArgs(dialect, realArgs)) {
 				return "locate(" + realArgs[0] + "," + realArgs[1] + ")";
 			}
@@ -421,9 +422,8 @@ public class Instr extends IFunction {
 	}
 
 	/**
-	 * 两个以上位置参数且目标函数需要反转前后顺序时,在派生表列中按源顺序绑定,表达式引用列名,
-	 * 避免生成的 instr(?,?) 两个占位符文本相同、JDBC 仍按源顺序赋值导致静默返回 0。
-	 * 边界:实参中混有外层查询的列(如 charindex(?, concat(name,?)))时该列随实参移入派生表,
+	 * 两个以上位置参数且目标函数需要反转前后顺序时,在派生表列中按源顺序绑定,表达式引用列名, 避免生成的 instr(?,?) 两个占位符文本相同、JDBC
+	 * 仍按源顺序赋值导致静默返回 0。 边界:实参中混有外层查询的列(如 charindex(?, concat(name,?)))时该列随实参移入派生表,
 	 * Oracle/DM/MySQL系/SQLite 等支持关联引用仍可执行;ClickHouse 不支持关联列会报错(优于原先的静默错值)。
 	 */
 	private String nestedOrdered(int dialect, String[] args, String expression) {
@@ -448,7 +448,8 @@ public class Instr extends IFunction {
 		String source = args[needleFirst ? 1 : 0];
 		String needle = args[needleFirst ? 0 : 1];
 		String start = args[2];
-		if (hasPositionalArg(dialect, source) || hasPositionalArg(dialect, needle) || hasPositionalArg(dialect, start)) {
+		if (hasPositionalArg(dialect, source) || hasPositionalArg(dialect, needle)
+				|| hasPositionalArg(dialect, start)) {
 			// 计算起点偏移时会重复引用实参。
 			return super.IGNORE;
 		}

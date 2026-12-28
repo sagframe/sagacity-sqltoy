@@ -37,7 +37,8 @@ public class RedisIdGenerator implements IdGenerator {
 		if (distributeIdGenerator == null) {
 			// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
 			DistributeIdGenerator generator = (DistributeIdGenerator) BeanUtil
-					.loadClass(sqlToyContext.getDistributeIdGeneratorClass(), null).getDeclaredConstructor().newInstance();
+					.loadClass(sqlToyContext.getDistributeIdGeneratorClass(), null).getDeclaredConstructor()
+					.newInstance();
 			generator.initialize(sqlToyContext.getAppContext());
 			// 初始化成功后再发布:失败时保持null,后续initialize可重试而不是复用半初始化实例
 			distributeIdGenerator = generator;

@@ -227,7 +227,8 @@ public class Query extends BaseLink {
 	 * @return 查询结果第一行第一列的值，无记录时返回null，多于一行的查询结果会抛出异常
 	 */
 	public Object getValue() {
-		// update 2026-12-27 改为与getOne/find同口径复用build():此前直接new QueryExecutor(sql).names(names).values(values),
+		// update 2026-12-27 改为与getOne/find同口径复用build():此前直接new
+		// QueryExecutor(sql).names(names).values(values),
 		// 绕过了build(),导致.entity(params)传入的条件参数(以及humpMapLabel/timeout/fetchSize等)被静默忽略;
 		// LambdaQuery的max/min/sum/avg聚合终端通过entity(params)+getValue执行,带条件的聚合会把条件参数丢成null
 		// (生成col is null / in (null));build(true)同时覆盖编程式缓存翻译

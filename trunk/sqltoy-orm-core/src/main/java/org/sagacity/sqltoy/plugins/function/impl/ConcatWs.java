@@ -107,7 +107,8 @@ public class ConcatWs extends IFunction {
 			boolean guardSeparator = isColumnReference(split) || isNamedParameter(split);
 			if (dialect == DBType.IOTDB) {
 				// IoTDB CASE 的 NULL 分支不能与 STRING 分支混用无类型 NULL,须显式 CAST。
-				return guardSeparator ? IoTDBDialectUtils.nullSeparatorGuard(split, result.toString()) : result.toString();
+				return guardSeparator ? IoTDBDialectUtils.nullSeparatorGuard(split, result.toString())
+						: result.toString();
 			}
 			return guardSeparator ? nullSeparatorGuard(split, result.toString()) : result.toString();
 		} else if (dialect == DBType.DM) {
@@ -137,8 +138,8 @@ public class ConcatWs extends IFunction {
 			return 0;
 		}
 		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
-		String masked = SqlConfigParseUtils.maskLiterals(
-				SqlUtil.maskSqlComments(expression, backslashEscape, dbType), backslashEscape);
+		String masked = SqlConfigParseUtils.maskLiterals(SqlUtil.maskSqlComments(expression, backslashEscape, dbType),
+				backslashEscape);
 		return StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(masked), "\\?");
 	}
 
@@ -166,8 +167,8 @@ public class ConcatWs extends IFunction {
 						columns.add(references[i]);
 					}
 				}
-				return selectFromArgumentValues(nativeConcatWs(references[0], references), values.toArray(new String[0]),
-						columns.toArray(new String[0]));
+				return selectFromArgumentValues(nativeConcatWs(references[0], references),
+						values.toArray(new String[0]), columns.toArray(new String[0]));
 			}
 			// H2派生表不能引用外层列:其余实参无位置参数时,只把分隔符放进values,
 			// 其余实参(列/表达式)留在标量子查询的select列表,分隔符?仍只绑定一次。

@@ -80,7 +80,8 @@ public final class LambdaDelete<T> extends AbstractWhere<T, LambdaDelete<T>> {
 			joinContext.assemble(metaLoader);
 		}
 		super.assemble(metaLoader);
-		// update 2026-12-28 守卫移至super.assemble之后:先消费pending的orderBy/groupBy assembler再判定,
+		// update 2026-12-28 守卫移至super.assemble之后:先消费pending的orderBy/groupBy
+		// assembler再判定,
 		// 否则首次装配漏判生成非法DELETE...ORDER BY;与join侧首次即拒对齐
 		if (expression.hasAggregatePartitions()) {
 			throw new DataAccessException("groupBy/having/orderBy are only supported by LambdaQuery, not by delete");

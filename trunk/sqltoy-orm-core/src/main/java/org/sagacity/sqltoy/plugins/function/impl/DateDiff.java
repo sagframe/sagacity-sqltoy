@@ -69,8 +69,8 @@ public class DateDiff extends IFunction {
 			return 0;
 		}
 		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
-		String masked = SqlConfigParseUtils.maskLiterals(
-				SqlUtil.maskSqlComments(expression, backslashEscape, dbType), backslashEscape);
+		String masked = SqlConfigParseUtils.maskLiterals(SqlUtil.maskSqlComments(expression, backslashEscape, dbType),
+				backslashEscape);
 		return StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(masked), "\\?");
 	}
 
@@ -280,8 +280,8 @@ public class DateDiff extends IFunction {
 			if (unit.equals("WEEK")) {
 				return "TRUNC(DATEDIFF(DAY," + d1 + "," + d2 + ")/7)";
 			}
-			return "DATEDIFF(" + unit + "," + h2Cast(realArgs[1], "TIMESTAMP") + ","
-					+ h2Cast(realArgs[2], "TIMESTAMP") + ")";
+			return "DATEDIFF(" + unit + "," + h2Cast(realArgs[1], "TIMESTAMP") + "," + h2Cast(realArgs[2], "TIMESTAMP")
+					+ ")";
 		}
 		if (dbType == DBType.DB2) {
 			// update 2026-9-10 DB2 无 DATEDIFF/TIMESTAMPDIFF(SQLCODE=-440),以
@@ -372,8 +372,8 @@ public class DateDiff extends IFunction {
 				return "intDiv((" + d2 + " - " + d1 + "), 7)";
 			}
 			// 时/分/秒用 epoch 秒差整数截断（dateDiff 按边界计数且二次转换不幂等）
-			String seconds = "(toInt64(toUnixTimestamp(toDateTime(" + realArgs[2] + "))) - toInt64(toUnixTimestamp(toDateTime("
-					+ realArgs[1] + "))))";
+			String seconds = "(toInt64(toUnixTimestamp(toDateTime(" + realArgs[2]
+					+ "))) - toInt64(toUnixTimestamp(toDateTime(" + realArgs[1] + "))))";
 			if (unitType.equals("HOUR") || unitType.equals("HH")) {
 				return "intDiv(" + seconds + ",3600)";
 			}

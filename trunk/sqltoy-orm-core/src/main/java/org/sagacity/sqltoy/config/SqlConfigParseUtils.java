@@ -133,8 +133,8 @@ public class SqlConfigParseUtils {
 	 */
 	private final static Pattern IS_PREDICATE_EXCLUDE_PATTERN = Pattern.compile("(?i)\\bis\\s+(not\\s+)?:");
 	/**
-	 * 带下标的命名参数(如 {@code :ids[0]})可能由调用方按基名传值:presence 签名只记录基名参数是否为空,
-	 * 但结构裁剪还取决于元素是否为 null/空;保守策略:含此类参数的 SQL 整句不走结构缓存,避免同签名错命中。
+	 * 带下标的命名参数(如 {@code :ids[0]})可能由调用方按基名传值:presence 签名只记录基名参数是否为空, 但结构裁剪还取决于元素是否为
+	 * null/空;保守策略:含此类参数的 SQL 整句不走结构缓存,避免同签名错命中。
 	 */
 	private final static Pattern INDEXED_NAMED_PARAM_PATTERN = Pattern.compile(
 			":[a-zA-Z\\u4e00-\\u9fa5][a-zA-Z0-9_\\u4e00-\\u9fa5]*(\\.[\\w\\u4e00-\\u9fa5]+)*\\s*\\[\\s*\\d+\\s*\\]");
@@ -196,8 +196,7 @@ public class SqlConfigParseUtils {
 	// JDK21+下与isWordChar的Unicode判定不一致,清理全局执行时字符串字面量内CJK紧邻的"(and中)"会被误清,
 	// 故改用显式Unicode字符类锁定口径,跨JDK稳定
 	private final static String WORD_CHAR = "[_\\p{L}\\p{Nd}]";
-	private final static Pattern DANGLING_CONNECTOR_LEFT = Pattern
-			.compile("(?i)\\(\\s*(and|or)(?!" + WORD_CHAR + ")");
+	private final static Pattern DANGLING_CONNECTOR_LEFT = Pattern.compile("(?i)\\(\\s*(and|or)(?!" + WORD_CHAR + ")");
 	private final static Pattern DANGLING_CONNECTOR_RIGHT = Pattern
 			.compile("(?i)(?<!" + WORD_CHAR + ")(and|or)\\s*\\)");
 	// update 2026-11-11 大小写不敏感的起始匹配版本:WHERE_CLOSE_PATTERN需先toLowerCase整串再匹配,
@@ -2255,8 +2254,8 @@ public class SqlConfigParseUtils {
 	public static String parseCountSql(String sql, String dialect) {
 		int dbType = resolveDbType(dialect);
 		boolean backslashEscape = isBackslashEscapeDialect(dbType);
-		String cleaned = SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape, dbType), BLANK, backslashEscape)
-				.concat(BLANK);
+		String cleaned = SqlUtil
+				.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape, dbType), BLANK, backslashEscape).concat(BLANK);
 		// count-sql与主sql保持同一虚表宏展开口径(按目标方言生成from dual或剔除from)
 		cleaned = expandVirtualTable(cleaned, dialect);
 		cleaned = ReservedWordsUtil.convertSql(FunctionUtils.getDialectSql(cleaned, dialect),

@@ -239,8 +239,9 @@ public class DDLUtils {
 	}
 
 	/**
-	 * 文本LOB列的目标库DDL类型:quickvo按源库元数据生成的 @Column(type=VARCHAR, nativeType=LONGTEXT/TEXT)
-	 * 等映射(或 type=OTHER + nativeType 文本LOB)按目标库翻译——mysql协议系保源text系类型精度
+	 * 文本LOB列的目标库DDL类型:quickvo按源库元数据生成的 @Column(type=VARCHAR,
+	 * nativeType=LONGTEXT/TEXT) 等映射(或 type=OTHER + nativeType
+	 * 文本LOB)按目标库翻译——mysql协议系保源text系类型精度
 	 * (longtext/mediumtext/tinytext,避免降级TEXT截断大文本);oracle系(含dm/ob)/H2/DB2→CLOB;
 	 * HANA→NCLOB;其余→TEXT(与LONGVARCHAR/CLOB分支口径一致)
 	 */
@@ -272,8 +273,8 @@ public class DDLUtils {
 	}
 
 	/**
-	 * 二进制LOB列的目标库DDL类型:quickvo按源库元数据生成的 nativeType=LONGBLOB/MEDIUMBLOB/TINYBLOB
-	 * (或 type=OTHER + nativeType blob族)按目标库翻译——mysql协议系保留源blob精度(避免LONGBLOB降级
+	 * 二进制LOB列的目标库DDL类型:quickvo按源库元数据生成的 nativeType=LONGBLOB/MEDIUMBLOB/TINYBLOB (或
+	 * type=OTHER + nativeType blob族)按目标库翻译——mysql协议系保留源blob精度(避免LONGBLOB降级
 	 * BLOB丢4GB能力);pg内核系→BYTEA;sqlserver→VARBINARY(MAX);doris→STRING;starrocks→VARBINARY;
 	 * 其余→BLOB(与case BLOB分支口径一致)
 	 */
@@ -454,13 +455,15 @@ public class DDLUtils {
 					"ddl convertType: array component type [{}] has no mapped element type on dbType [{}], fallback to a scalar column; declare @Column(nativeType=..) explicitly if an array column is required",
 					colMeta.getArrayComponentType(), dbType);
 		}
-		// update 2026-12-23 二进制LOB nativeType映射(quickvo按源库元数据生成 nativeType=LONGBLOB/MEDIUMBLOB/
+		// update 2026-12-23 二进制LOB nativeType映射(quickvo按源库元数据生成
+		// nativeType=LONGBLOB/MEDIUMBLOB/
 		// TINYBLOB):此前 mysql 目标忽略nativeType按BLOB输出(LONGBLOB 4GB降级64KB),OTHER目标原样透传
 		// longblob到oracle/dm/pg等非法;按目标库翻译二进制LOB类型
 		if (NativeTypeUtils.isBinaryLob(colMeta.getNativeType(), null)) {
 			return binaryLobDdlType(dbType, colMeta.getNativeType());
 		}
-		// update 2026-12-23 文本LOB映射(quickvo按源库元数据生成 @Column(type=VARCHAR, nativeType=LONGTEXT/TEXT),
+		// update 2026-12-23 文本LOB映射(quickvo按源库元数据生成 @Column(type=VARCHAR,
+		// nativeType=LONGTEXT/TEXT),
 		// 目标库实际列为TEXT/CLOB):此前 VARCHAR 分支按VARCHAR/长度输出(Oracle/DM下无长度或 VARCHAR(10485760)
 		// 非法/截断长文本),OTHER分支原样透传LONGTEXT(非mysql库非法);非CLOB族jdbcType按文本LOB翻译到目标列类型
 		Integer declaredJdbcType = colMeta.getDataType();
@@ -865,17 +868,17 @@ public class DDLUtils {
 	}
 
 	/**
-	 * update 2026-12-05 DDL 列名大小写折叠(保留字场景专用):保留字列名经 wrapTableMeta 的 convertWord 已按方言
-	 * 加引号并保留原始大小写,引号内大小写敏感,折叠会破坏与 DML 的一致性,故首尾配对闭合的引号标识符原样返回;
-	 * 其余普通列名走通用 StringUtil.toLowerOrUpper。引号判断只属 DDL 场景,不渗入通用字符串工具
+	 * update 2026-12-05 DDL 列名大小写折叠(保留字场景专用):保留字列名经 wrapTableMeta 的 convertWord
+	 * 已按方言 加引号并保留原始大小写,引号内大小写敏感,折叠会破坏与 DML 的一致性,故首尾配对闭合的引号标识符原样返回; 其余普通列名走通用
+	 * StringUtil.toLowerOrUpper。引号判断只属 DDL 场景,不渗入通用字符串工具
 	 */
 	public static String foldColName(ColumnMeta colMeta, String upperOrLower) {
 		return foldColumnName(colMeta.getColName(), upperOrLower);
 	}
 
 	/**
-	 * 列名折叠(String 版):首尾配对闭合的引号标识符(保留字引用)原样返回,其余走通用 StringUtil.toLowerOrUpper。
-	 * 供外键等非 ColumnMeta 的列名场景复用
+	 * 列名折叠(String 版):首尾配对闭合的引号标识符(保留字引用)原样返回,其余走通用 StringUtil.toLowerOrUpper。 供外键等非
+	 * ColumnMeta 的列名场景复用
 	 */
 	public static String foldColumnName(String colName, String upperOrLower) {
 		if (isQuotedIdentifier(colName)) {
@@ -907,9 +910,10 @@ public class DDLUtils {
 	}
 
 	/**
-	 * update 2026-12-05 autoDDL 文本的保留字引用符转换:口径同 {@link ReservedWordsUtil#convertSql}(被引用符括起的保留字
-	 * 按方言换引用符),但单引号字面量内部不参与转换。整段DDL直接经convertSql会把与保留字同名的字符串字面量当成标识符——
-	 * sqlserver 扩展属性的列名参数 N'comment' 被改成 N[comment] 致整批语法错,列注释、默认值里的同类字面量同样被改写。
+	 * update 2026-12-05 autoDDL 文本的保留字引用符转换:口径同
+	 * {@link ReservedWordsUtil#convertSql}(被引用符括起的保留字
+	 * 按方言换引用符),但单引号字面量内部不参与转换。整段DDL直接经convertSql会把与保留字同名的字符串字面量当成标识符—— sqlserver
+	 * 扩展属性的列名参数 N'comment' 被改成 N[comment] 致整批语法错,列注释、默认值里的同类字面量同样被改写。
 	 * 注解预引用的保留字列名([comment] 等,convertWord 对其原样返回)仍经此转换成方言引用符
 	 * 
 	 * @param ddl    生成的建表DDL文本
@@ -990,8 +994,8 @@ public class DDLUtils {
 
 	/**
 	 * update 2026-12-05 按顶层分号把整段DDL拆成单条语句:字符串字面量(''转义)、引号标识符、-- 行注释与块注释内部的分号
-	 * 不是语句边界。供拒绝一次调用多语句的服务器逐条执行(Oracle 26ai 起,ORA-03405);空语句跳过,各条不含首尾分号。
-	 * sqltoy 内置生成器只产出建表(含分区)、COMMENT ON、CREATE INDEX、ALTER TABLE ADD CONSTRAINT 四类普通SQL语句;
+	 * 不是语句边界。供拒绝一次调用多语句的服务器逐条执行(Oracle 26ai 起,ORA-03405);空语句跳过,各条不含首尾分号。 sqltoy
+	 * 内置生成器只产出建表(含分区)、COMMENT ON、CREATE INDEX、ALTER TABLE ADD CONSTRAINT 四类普通SQL语句;
 	 * 自定义生成器若产出PL/SQL块,该语句及其后文本不拆(块内分号无法按顶层规则界定),整体作为一条返回
 	 * 
 	 * @param sql 整段DDL文本
@@ -1303,7 +1307,8 @@ public class DDLUtils {
 			if (colMeta.isPK()) {
 				// update 2026-12-05 逐列折叠(与列定义同口径):列名已是方言引号形态(保留字经wrapTableMeta的
 				// convertWord加引号),拼接后整体toLowerOrUpper会把引号内大小写也折叠掉,主键引用到不存在的列
-				// (如列定义"comment"、主键"COMMENT",oracle ORA-00904/pg column named in key does not exist)
+				// (如列定义"comment"、主键"COMMENT",oracle ORA-00904/pg column named in key does not
+				// exist)
 				if (primaryKeys.equals("")) {
 					primaryKeys = foldColName(colMeta, toUpperOrLower);
 				} else {

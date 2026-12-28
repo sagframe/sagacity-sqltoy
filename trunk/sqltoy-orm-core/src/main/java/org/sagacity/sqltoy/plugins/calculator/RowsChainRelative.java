@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public class RowsChainRelative {
 	private final static Logger logger = LoggerFactory.getLogger(RowsChainRelative.class);
+
 	// |月份 | 产品 |交易笔数 | 环比 | 金额 | 环比 | 收入 | 环比 |
 	// | 5月 | 香蕉 | 2000 | 环比 | 金额 | 环比 | 收入 | 环比 |
 	// | 5月 | 苹果 | 2000 | 环比 | 金额 | 环比 | 收入 | 环比 |
@@ -53,7 +54,8 @@ public class RowsChainRelative {
 			start = 0;
 		}
 		int end = rowsRelative.getEndRow() == null ? dataSize - 1 : rowsRelative.getEndRow();
-		// update 2026-11-24 负数endRow按python式从末尾计:dataSize+end(-1指最后一行);原dataSize-1+end会差1
+		// update 2026-11-24
+		// 负数endRow按python式从末尾计:dataSize+end(-1指最后一行);原dataSize-1+end会差1
 		if (end < 0) {
 			end = dataSize + end;
 		}
@@ -80,7 +82,8 @@ public class RowsChainRelative {
 				groupSize = map.size();
 			}
 		}
-		// update 2026-11-24 起止行之间没有数据时(如start-row比end-row大1、负数end-row恰好超出末尾1行、start-row超出最后一行)，
+		// update 2026-11-24
+		// 起止行之间没有数据时(如start-row比end-row大1、负数end-row恰好超出末尾1行、start-row超出最后一行)，
 		// 上面提取不到任何分组值，groupSize为0会让下面两个循环的步长变成0从而死循环
 		// (原边界i>start/i<end这种情况下不会进入循环)，这里钳到1，与ColsChainRelative的处理一致
 		if (groupSize < 1) {

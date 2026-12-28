@@ -71,7 +71,7 @@ public class DataSourceUtils {
 		// 10.x
 		public final static String DB2 = "db2";
 
-	// sqlserver2016或以上版本
+		// sqlserver2016或以上版本
 		public final static String SQLSERVER = "sqlserver";
 		public final static String MSSQL = "mssql";
 
@@ -219,7 +219,8 @@ public class DataSourceUtils {
 		DBNameTypeMap.put(Dialect.INNOSQL, DBType.MYSQL);
 		DBNameTypeMap.put(Dialect.POSTGRESQL, DBType.POSTGRESQL);
 		// postgres/pgsql 别名归 postgresql 家族(与 mssql→sqlserver、mariadb→mysql 同口径),
-		// 使 getDBType("postgres"/"pgsql") 可识别,且 include 方言变体判定(DIALECTS)天然覆盖 frag_postgres/frag_pgsql 命名
+		// 使 getDBType("postgres"/"pgsql") 可识别,且 include 方言变体判定(DIALECTS)天然覆盖
+		// frag_postgres/frag_pgsql 命名
 		DBNameTypeMap.put(Dialect.POSTGRES, DBType.POSTGRESQL);
 		DBNameTypeMap.put(Dialect.PGSQL, DBType.POSTGRESQL);
 		// DBNameTypeMap.put(Dialect.POSTGRESQL15, DBType.POSTGRESQL15);
@@ -615,7 +616,8 @@ public class DataSourceUtils {
 		// URL schema为jdbc:starrocks:(FE的9030 MySQL协议端口),产品名依旧伪装MySQL,URL特征优先
 		// 直命中starrocks方言;resolveDialect的引擎探测仅对mysql方言触发,URL命中后自动跳过
 		URL_SCHEMA_DIALECT.put("starrocks", Dialect.STARROCKS);
-		// 金仓(kingbase)URL schema带产品代际号(jdbc:kingbase8:,老驱动jdbc:kingbase:,未来可能kingbase9等),
+		// 金仓(kingbase)URL
+		// schema带产品代际号(jdbc:kingbase8:,老驱动jdbc:kingbase:,未来可能kingbase9等),
 		// 精确表难以穷举版本号,统一在getDBDialectByUrl按"kingbase"前缀兜底识别,不在此逐版本登记
 	}
 
@@ -653,9 +655,9 @@ public class DataSourceUtils {
 	}
 
 	/**
-	 * update 2026-12-15 判断 IoTDB JDBC URL 是否显式声明表模型(sql_dialect=table):
-	 * 树模型与表模型共用 jdbc:iotdb: 协议,仅表模型有完整的表/列语义可供 ORM 方言使用;
-	 * 按 URL 查询参数完整匹配参数名与值,避免把 sql_dialect=tableX 或其它参数值误判为表模型
+	 * update 2026-12-15 判断 IoTDB JDBC URL 是否显式声明表模型(sql_dialect=table): 树模型与表模型共用
+	 * jdbc:iotdb: 协议,仅表模型有完整的表/列语义可供 ORM 方言使用; 按 URL 查询参数完整匹配参数名与值,避免把
+	 * sql_dialect=tableX 或其它参数值误判为表模型
 	 *
 	 * @param jdbcUrl JDBC URL
 	 * @return true 表示表模型
@@ -1310,12 +1312,11 @@ public class DataSourceUtils {
 		if (SqlToyConstants.closeMultiFieldIn()) {
 			return false;
 		}
-		if (dbType == DBType.MYSQL || dbType == DBType.POSTGRESQL || dbType == DBType.GAUSSDB
-				|| dbType == DBType.ORACLE || dbType == DBType.DM || dbType == DBType.TIDB
-				|| dbType == DBType.KINGBASE || dbType == DBType.MOGDB || dbType == DBType.STARDB
-				|| dbType == DBType.OSCAR || dbType == DBType.OPENGAUSS || dbType == DBType.VASTBASE
-				|| dbType == DBType.POSTGRESQL14 || dbType == DBType.CLICKHOUSE || dbType == DBType.H2
-				|| dbType == DBType.SQLITE || dbType == DBType.ORACLE11) {
+		if (dbType == DBType.MYSQL || dbType == DBType.POSTGRESQL || dbType == DBType.GAUSSDB || dbType == DBType.ORACLE
+				|| dbType == DBType.DM || dbType == DBType.TIDB || dbType == DBType.KINGBASE || dbType == DBType.MOGDB
+				|| dbType == DBType.STARDB || dbType == DBType.OSCAR || dbType == DBType.OPENGAUSS
+				|| dbType == DBType.VASTBASE || dbType == DBType.POSTGRESQL14 || dbType == DBType.CLICKHOUSE
+				|| dbType == DBType.H2 || dbType == DBType.SQLITE || dbType == DBType.ORACLE11) {
 			return true;
 		}
 		// update 2025-10-13 starrocks不支持

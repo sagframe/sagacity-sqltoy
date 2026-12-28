@@ -673,8 +673,9 @@ public class EntityManager {
 			}
 			for (String marked : markedFields) {
 				if (!partitionColumns.contains(marked)) {
-					logger.warn("entity {}: field {} is annotated with @PartitionKey but missing from @Partition columns; please check configuration consistency!", entityClass.getName(),
-							marked);
+					logger.warn(
+							"entity {}: field {} is annotated with @PartitionKey but missing from @Partition columns; please check configuration consistency!",
+							entityClass.getName(), marked);
 				}
 			}
 		}
@@ -1070,8 +1071,8 @@ public class EntityManager {
 			return classNames;
 		}
 		// 与运行期 parseAllFields 同口径:沿父类链收集,漏登记才是问题
-		for (Class<?> classType = entityClass; classType != null && !classType.equals(Object.class); classType = classType
-				.getSuperclass()) {
+		for (Class<?> classType = entityClass; classType != null
+				&& !classType.equals(Object.class); classType = classType.getSuperclass()) {
 			for (Field field : classType.getDeclaredFields()) {
 				Id id = field.getAnnotation(Id.class);
 				if (id != null) {

@@ -162,8 +162,8 @@ public class UnixTimestamp extends IFunction {
 		// 此处改用 COALESCE 会使 GROUP BY 后的 ORDER BY 1 报 -4013。
 		String utc = "sys_extract_utc(from_tz(nvl(" + wallClock + ",timestamp '1970-01-01'), sessiontimezone))";
 		return "(case when " + wallClock + " is null then null else cast(cast(" + utc
-				+ " as date) - cast(timestamp '1970-01-01' as date) as bigint)*86400"
-				+ " + cast(to_char(" + utc + ",'SSSSS') as int) end)";
+				+ " as date) - cast(timestamp '1970-01-01' as date) as bigint)*86400" + " + cast(to_char(" + utc
+				+ ",'SSSSS') as int) end)";
 	}
 
 	/**

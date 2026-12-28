@@ -160,7 +160,8 @@ public final class LambdaUpdate<T> extends AbstractWhere<T, LambdaUpdate<T>> {
 						FieldNature nature = LambdaUtils.extractNature(setOp.column);
 						if (!getEntityClass().equals(nature.entityClass())) {
 							throw new DataAccessException("Lambda update set column must belong to the update entity ["
-									+ getEntityClass().getSimpleName() + "] but got [" + nature.entityClass().getSimpleName() + "]");
+									+ getEntityClass().getSimpleName() + "] but got ["
+									+ nature.entityClass().getSimpleName() + "]");
 						}
 						if (metaLoader.apply(getEntityClass()).getColumnName(nature.fieldName()) == null) {
 							throw new DataAccessException("Property [" + nature.fieldName() + "] of entity ["
@@ -191,7 +192,8 @@ public final class LambdaUpdate<T> extends AbstractWhere<T, LambdaUpdate<T>> {
 			setOps.clear();
 		}
 		super.assemble(metaLoader);
-		// update 2026-12-28 守卫移至super.assemble之后:先消费pending的orderBy/groupBy assembler再判定。
+		// update 2026-12-28 守卫移至super.assemble之后:先消费pending的orderBy/groupBy
+		// assembler再判定。
 		// 此前守卫先于super.assemble,首次装配时orderBy尚pending(hasAggregatePartitions=false)漏判,
 		// 单表getSqlSegment把ORDER BY当WHERE生成非法UPDATE...ORDER BY(靠库报错才暴露);与join侧首次即拒对齐
 		if (expression.hasAggregatePartitions()) {

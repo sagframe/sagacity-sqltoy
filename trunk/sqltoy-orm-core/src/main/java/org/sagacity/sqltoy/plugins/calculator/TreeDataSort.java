@@ -111,13 +111,13 @@ public class TreeDataSort {
 		// 树形结构与逐层汇总实际不会发生却不报错，这里给出提示(不改变结果)。
 		// 用debug而非warn:按条件过滤后的树形查询(如只查顶层)本来就会"所有行都是根",属正常用法,
 		// 若每次查询都告警,大结果集场景会持续刷日志
-		if (result.size() == totalRows && totalRows > 1
-				&& hasIncompatibleIdPidTypes(result, idColIndex, pidColIndex)) {
+		if (result.size() == totalRows && totalRows > 1 && hasIncompatibleIdPidTypes(result, idColIndex, pidColIndex)) {
 			logger.debug(
 					"TreeDataSort: no pid value matches any id value (rows={}, id column index={}, pid column index={}), every row is treated as a root node and the tree roll-up will not happen, please check that pid really references id",
 					totalRows, idColIndex, pidColIndex);
 		}
-		// update 2026-11-24 原实现对result中的每个节点都全量扫描剩余节点(O(n²))，改为按pid分组后前序挂接一次(O(n))，挂接顺序与原先一致
+		// update 2026-11-24
+		// 原实现对result中的每个节点都全量扫描剩余节点(O(n²))，改为按pid分组后前序挂接一次(O(n))，挂接顺序与原先一致
 		CollectionUtil.appendTreeChildren(result, treeList,
 				(item) -> new Object[] { ((List) item).get(idColIndex), ((List) item).get(pidColIndex) });
 		// update 2026-11-24 环上的行挂不到任何根上，原先被丢弃且没有任何提示，这里给出告警(丢弃是既有行为，不变)
@@ -132,11 +132,11 @@ public class TreeDataSort {
 	}
 
 	/**
-	 * id 列与 pid 列的取值类型是否完全无法匹配：两组类型之间既不相同，也无法相互赋值。
-	 * 仅用于诊断提示——类型不相交时任何 pid 都不会等于任何 id，所有行都会被当作根节点
+	 * id 列与 pid 列的取值类型是否完全无法匹配：两组类型之间既不相同，也无法相互赋值。 仅用于诊断提示——类型不相交时任何 pid 都不会等于任何
+	 * id，所有行都会被当作根节点
 	 * 
-	 * @param treeList   树形数据集合(取值不为null的行参与判断)
-	 * @param idColIndex id列序号
+	 * @param treeList    树形数据集合(取值不为null的行参与判断)
+	 * @param idColIndex  id列序号
 	 * @param pidColIndex pid列序号
 	 * @return true表示两组取值类型完全无法匹配；任一侧没有非null取值时返回false
 	 */
@@ -333,8 +333,8 @@ public class TreeDataSort {
 								// 取当前行之前最近的那个，且需通过宽松比较校验(文本相同的不同取值，如毫秒不同的日期)
 								for (int p = positions.size() - 1; p >= 0; p--) {
 									int candidate = positions.get(p);
-									if (candidate < i && BeanUtil
-											.equalsIgnoreType(((List) treeList.get(candidate)).get(idColIndex), pid, false)) {
+									if (candidate < i && BeanUtil.equalsIgnoreType(
+											((List) treeList.get(candidate)).get(idColIndex), pid, false)) {
 										parentIndex = candidate;
 										break;
 									}
@@ -356,10 +356,10 @@ public class TreeDataSort {
 	/**
 	 * 从当前行的上一行起逐行向前查找父节点(第一个id与当前行pid相等的行)
 	 * 
-	 * @param treeList    树形数据集合(已按树形前序排列)
+	 * @param treeList     树形数据集合(已按树形前序排列)
 	 * @param currentIndex 当前行序号
-	 * @param idColIndex  id列序号
-	 * @param pid         当前行的pid
+	 * @param idColIndex   id列序号
+	 * @param pid          当前行的pid
 	 * @return 父节点的行序号，没有找到返回-1
 	 */
 	private static int findParentIndex(List treeList, int currentIndex, Integer idColIndex, Object pid) {
@@ -399,8 +399,8 @@ public class TreeDataSort {
 			} else if (pidCellValue instanceof BigDecimal) {
 				// 子节点值+ 父节点值
 				if (idCellValue != null) {
-					pidRow.set(sumIndex, ((BigDecimal) pidCellValue)
-							.add(new BigDecimal(idCellValue.toString().replace(",", ""))));
+					pidRow.set(sumIndex,
+							((BigDecimal) pidCellValue).add(new BigDecimal(idCellValue.toString().replace(",", ""))));
 				}
 			} else if (idCellValue != null) {
 				// 子节点值+ 父节点值

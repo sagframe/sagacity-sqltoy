@@ -69,7 +69,8 @@ public class NormalSegmentList extends SegmentList {
 		boolean changed = true;
 		while (changed) {
 			changed = filterFirst(target, MatchSegment.AND_OR::match);
-			changed |= filterLast(target, segment -> MatchSegment.AND_OR.match(segment) || MatchSegment.NOT.match(segment));
+			changed |= filterLast(target,
+					segment -> MatchSegment.AND_OR.match(segment) || MatchSegment.NOT.match(segment));
 		}
 	}
 

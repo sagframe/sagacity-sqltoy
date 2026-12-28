@@ -90,7 +90,8 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 			tableSql.append(" ").append(mppType(colMeta, dbType));
 			if (!colMeta.isNullable()
 					// 保留字列名已加引号,比较时去引号(否则与裸键列名匹配不上,键列 NOT NULL 漏加)
-					|| keyColumnSet.contains(DDLUtils.unquoteIdentifier(colMeta.getColName()).toLowerCase(java.util.Locale.ROOT))) {
+					|| keyColumnSet.contains(
+							DDLUtils.unquoteIdentifier(colMeta.getColName()).toLowerCase(java.util.Locale.ROOT))) {
 				tableSql.append(" NOT NULL");
 			}
 			// 默认值(计算列场景defaultValue为表达式)
@@ -123,8 +124,8 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 		}
 		// 键模型(UNIQUE/PRIMARY/DUPLICATE/AGGREGATE KEY)
 		if (keyModel != null && keyColumns != null) {
-			tableSql.append(NEWLINE).append(keyModel).append(" KEY(").append(joinColumns(keyColumns, upperOrLower, dbType))
-					.append(")");
+			tableSql.append(NEWLINE).append(keyModel).append(" KEY(")
+					.append(joinColumns(keyColumns, upperOrLower, dbType)).append(")");
 		}
 		// 表注释(Doris/SR语法:COMMENT须在partition子句之前)
 		if (StringUtil.isNotBlank(tableMeta.getRemarks())) {
@@ -146,8 +147,8 @@ public abstract class AbstractDorisStarRocksDDLGenerator implements DialectDDLGe
 			distributedBy = keyColumns;
 		}
 		if (distributedBy != null) {
-			tableSql.append(NEWLINE).append("DISTRIBUTED BY HASH(").append(joinColumns(distributedBy, upperOrLower, dbType))
-					.append(")");
+			tableSql.append(NEWLINE).append("DISTRIBUTED BY HASH(")
+					.append(joinColumns(distributedBy, upperOrLower, dbType)).append(")");
 			if (mpp != null && mpp.getBuckets() > 0) {
 				tableSql.append(" BUCKETS ").append(mpp.getBuckets());
 			}

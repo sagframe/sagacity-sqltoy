@@ -556,7 +556,8 @@ public class DialectExtUtils {
 	 * MySQL与按mysql方言配置的OceanBase共存、DB2 11.5与12.1共存等),属"静态缓存key未覆盖全部依赖"的缺陷
 	 * </p>
 	 * <p>
-	 * update 2026-11-29 再补实体schema维度(ignoreEntitySchema开关使同JVM多context的实体schema状态不同,
+	 * update 2026-11-29
+	 * 再补实体schema维度(ignoreEntitySchema开关使同JVM多context的实体schema状态不同,
 	 * 而sql文本经由getSchemaTable取决于schema),null以"-"占位
 	 * </p>
 	 * 
@@ -586,8 +587,9 @@ public class DialectExtUtils {
 				+ "|pf=" + profile.getRealDBType() + "," + (profile.isOceanBase() ? 1 : 0) + ","
 				+ profile.getMajorVersion() + "," + profile.getHasGseSchema() + "|uf="
 				+ unifyFieldsSqlToken(unifyFieldsHandler) + "|seq=" + ((sequence == null) ? "-" : sequence) + "|asg="
-				+ (isAssignPK ? 1 : 0) + "|nf=" + ((profile.getNullFunction() == null) ? "-" : profile.getNullFunction())
-				+ "|rw=" + ReservedWordsUtil.getVersion() + "|sch="
+				+ (isAssignPK ? 1 : 0) + "|nf="
+				+ ((profile.getNullFunction() == null) ? "-" : profile.getNullFunction()) + "|rw="
+				+ ReservedWordsUtil.getVersion() + "|sch="
 				+ ((entityMeta.getSchema() == null) ? "-" : entityMeta.getSchema());
 	}
 

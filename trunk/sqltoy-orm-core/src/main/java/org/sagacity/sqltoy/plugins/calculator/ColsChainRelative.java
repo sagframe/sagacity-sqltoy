@@ -86,7 +86,8 @@ public class ColsChainRelative {
 				end = new BigDecimal(ExpressionUtil.calculate(endCol).toString()).intValue();
 			}
 		}
-		// update 2026-11-24 负数等同于${dataWidth}-x:dataWidth+end(-1即最后一列,与表达式路径一致);原dataWidth-1+end差1
+		// update 2026-11-24
+		// 负数等同于${dataWidth}-x:dataWidth+end(-1即最后一列,与表达式路径一致);原dataWidth-1+end差1
 		if (end < 0) {
 			end = dataWidth + end;
 		}

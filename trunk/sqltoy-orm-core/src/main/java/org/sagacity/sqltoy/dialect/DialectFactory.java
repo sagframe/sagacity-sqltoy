@@ -1915,7 +1915,7 @@ public class DialectFactory {
 	 *
 	 * @param sqlToyContext
 	 * @param entity
-	 * @param shardingModel 已解析的目标数据源与表名
+	 * @param shardingModel            已解析的目标数据源与表名
 	 * @param checkSaveOrUpdateSupport 为 true 时在目标连接上按实际方言核对 UPSERT 能力后再 save
 	 * @return
 	 */
@@ -1933,7 +1933,8 @@ public class DialectFactory {
 						}
 						if (dialect.rejectEmptyPKOnSave() && DialectUtils.isEmptyPK(sqlToyContext, entity)) {
 							// 进入本方法前主键策略产号已完成,主键仍为空说明不会再有任何机制为其赋值
-							throw new UnsupportedOperationException(rejectEmptyPKMessage(sqlToyContext, entity, profile));
+							throw new UnsupportedOperationException(
+									rejectEmptyPKMessage(sqlToyContext, entity, profile));
 						}
 						if (checkSaveOrUpdateSupport) {
 							logger.debug(
@@ -1954,17 +1955,20 @@ public class DialectFactory {
 	/**
 	 * 不校验主键约束的方言在保存前发现主键仍为空时的拒绝原因(按实体主键策略区分)
 	 */
-	private static String rejectEmptyPKMessage(SqlToyContext sqlToyContext, Serializable entity,
-			DBProfile profile) {
+	private static String rejectEmptyPKMessage(SqlToyContext sqlToyContext, Serializable entity, DBProfile profile) {
 		PKStrategy pkStrategy = sqlToyContext.getEntityMeta(entity.getClass()).getIdStrategy();
-		StringBuilder message = new StringBuilder("current database dialect [").append(profile.getDialect()).append("]");
+		StringBuilder message = new StringBuilder("current database dialect [").append(profile.getDialect())
+				.append("]");
 		if (PKStrategy.IDENTITY.equals(pkStrategy) || PKStrategy.SEQUENCE.equals(pkStrategy)) {
-			message.append(" does not support the ").append(pkStrategy.getValue())
-					.append(" primary key strategy (no auto-increment column or sequence, and the driver cannot fetch generated keys)");
+			message.append(" does not support the ").append(pkStrategy.getValue()).append(
+					" primary key strategy (no auto-increment column or sequence, and the driver cannot fetch generated keys)");
 		} else {
-			message.append("does not enforce primary key constraints; the primary key is empty and was not assigned by any primary key strategy");
+			message.append(
+					"does not enforce primary key constraints; the primary key is empty and was not assigned by any primary key strategy");
 		}
-		return message.append("; save is not executed (to avoid writing rows with an empty primary key); please assign the primary key or configure a primary key generator!").toString();
+		return message.append(
+				"; save is not executed (to avoid writing rows with an empty primary key); please assign the primary key or configure a primary key generator!")
+				.toString();
 	}
 
 	/**

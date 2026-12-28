@@ -36,7 +36,8 @@ public class DB2DialectUtils {
 		if (StringUtil.isNotBlank(specialCast)) {
 			sql.append("cast(? as " + specialCast + ")");
 		} else if (NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), jdbcType)) {
-			// update 2026-12-23 文本LOB(尤其jdbcType=OTHER+nativeType=LONGTEXT/TEXT)与CLOB同族裸?绑定,
+			// update 2026-12-23
+			// 文本LOB(尤其jdbcType=OTHER+nativeType=LONGTEXT/TEXT)与CLOB同族裸?绑定,
 			// 与DDL→CLOB同口径;否则落else原样cast(? as LONGTEXT/TEXT)报SQLCODE=-204
 			sql.append("?");
 		} else if (jdbcType == java.sql.Types.VARCHAR || jdbcType == java.sql.Types.NVARCHAR
@@ -81,12 +82,11 @@ public class DB2DialectUtils {
 			sql.append("cast(? as TIME)");
 		} else if (jdbcType == java.sql.Types.BOOLEAN) {
 			sql.append("cast(? as BOOLEAN)");
-		} else if (jdbcType == java.sql.Types.BINARY
-				&& !NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
+		} else if (jdbcType == java.sql.Types.BINARY && !NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
 			sql.append("cast(? as BINARY LARGE OBJECT(" + length + "))");
-		} else if (jdbcType == java.sql.Types.BLOB
-				|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
-			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY)与BLOB同族裸?绑定,与DDL→BLOB
+		} else if (jdbcType == java.sql.Types.BLOB || NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
+			// update 2026-12-23 二进制LOB(nativeType
+			// blob族,jdbcType常VARBINARY)与BLOB同族裸?绑定,与DDL→BLOB
 			// 同口径;否则落else原样cast(? as LONGBLOB)报SQLCODE=-204(真库实证)。jdbcType=BINARY+
 			// nativeType blob族须先命中本分支,否则cast BINARY LARGE OBJECT(0)报SQLCODE=-604
 			sql.append("?");

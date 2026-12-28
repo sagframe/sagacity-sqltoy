@@ -284,8 +284,7 @@ public class BeanUtil {
 	}
 
 	/**
-	 * 同包及测试可见:取已缓存的无参构造器(避免反射ClassValue内部结构)；
-	 * MapperUtils用它判断"类型与字段相同的值能否经递归映射产生副本"
+	 * 同包及测试可见:取已缓存的无参构造器(避免反射ClassValue内部结构)； MapperUtils用它判断"类型与字段相同的值能否经递归映射产生副本"
 	 * 
 	 * @param voClass
 	 * @return
@@ -2638,11 +2637,12 @@ public class BeanUtil {
 		} catch (Exception e) {
 			String errorMsg = "";
 			if (propertyName == null) {
-				errorMsg = "error mapping collection data to class:" + voClass.getName() + "; please check the class! " + e.getMessage();
+				errorMsg = "error mapping collection data to class:" + voClass.getName() + "; please check the class! "
+						+ e.getMessage();
 				logger.error(errorMsg);
 			} else {
-				errorMsg = "error mapping collection data:[" + cellData + "] to property:" + propertyName + " of class:" + voClass.getName() + " failed! "
-						+ e.getMessage();
+				errorMsg = "error mapping collection data:[" + cellData + "] to property:" + propertyName + " of class:"
+						+ voClass.getName() + " failed! " + e.getMessage();
 				logger.error(errorMsg);
 			}
 			throw new RuntimeException(errorMsg, e);
@@ -2781,7 +2781,8 @@ public class BeanUtil {
 				index++;
 			}
 		} catch (Exception e) {
-			String errorMsg = "error mapping collection data:[" + cellData + "] to Record:" + voClass.getName() + "! " + e.getMessage();
+			String errorMsg = "error mapping collection data:[" + cellData + "] to Record:" + voClass.getName() + "! "
+					+ e.getMessage();
 			logger.error(errorMsg);
 			throw new RuntimeException(errorMsg, e);
 		}
@@ -2835,11 +2836,12 @@ public class BeanUtil {
 		} catch (Exception e) {
 			String errorMsg = "";
 			if (propertyName == null) {
-				errorMsg = "error mapping collection data to class:" + voClass.getName() + "; please check the class! " + e.getMessage();
+				errorMsg = "error mapping collection data to class:" + voClass.getName() + "; please check the class! "
+						+ e.getMessage();
 				logger.error(errorMsg);
 			} else {
-				errorMsg = "error mapping collection data:[" + cellData + "] to property:" + propertyName + " of class:" + voClass.getName() + " failed! "
-						+ e.getMessage();
+				errorMsg = "error mapping collection data:[" + cellData + "] to property:" + propertyName + " of class:"
+						+ voClass.getName() + " failed! " + e.getMessage();
 				logger.error(errorMsg);
 			}
 			throw new RuntimeException(errorMsg, e);
@@ -3881,10 +3883,10 @@ public class BeanUtil {
 	 * 按类名称加载Class,依次尝试优先classloader、线程上下文classloader、BeanUtil自身classloader与系统classloader;
 	 * lambda元信息解析(SerializedLambda的instantiatedMethodType)等"类必然存在"的场景使用
 	 * <p>
-	 * 注意:线程上下文classloader 优先,是为了适配应用类位于子加载器的容器(Quarkus/Spring Boot 可执行 jar
-	 * 等,单一运行期 classloader 下结果与 Class.forName 一致)。代价是在同一类加载器层级中存在多份 sqltoy
-	 * 制品的部署(如 OSGi、共享 lib 目录)下,可能命中另一份 sqltoy 的同名类,使自定义 IdGenerator/JsonProvider
-	 * 等接口实现抛 ClassCastException。sqltoy 不支持此类部署形态,出现该异常时请先消除重复制品
+	 * 注意:线程上下文classloader 优先,是为了适配应用类位于子加载器的容器(Quarkus/Spring Boot 可执行 jar 等,单一运行期
+	 * classloader 下结果与 Class.forName 一致)。代价是在同一类加载器层级中存在多份 sqltoy 制品的部署(如 OSGi、共享
+	 * lib 目录)下,可能命中另一份 sqltoy 的同名类,使自定义 IdGenerator/JsonProvider 等接口实现抛
+	 * ClassCastException。sqltoy 不支持此类部署形态,出现该异常时请先消除重复制品
 	 *
 	 * @param className   类名称
 	 * @param classLoader 优先尝试的classloader,可为null

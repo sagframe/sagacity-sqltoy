@@ -942,12 +942,14 @@ public abstract class AbstractWhere<T, Self extends AbstractWhere<T, Self>>
 						rawSegment(compare.getInlineMetaSql(columnName, outerRefSql((OuterRef<?>) val)), null));
 				return;
 			}
-			appendSqlSegments(new SegmentMeta(compare, columnName, nextParamName(), normalizeConditionValue(column, val)));
+			appendSqlSegments(
+					new SegmentMeta(compare, columnName, nextParamName(), normalizeConditionValue(column, val)));
 		});
 	}
 
 	/**
-	 * update 2026-12-28 BOOLEAN列绑Integer 0/1归一为Boolean(M7):where条件参数按jdbcType=OTHER绑定、
+	 * update 2026-12-28 BOOLEAN列绑Integer
+	 * 0/1归一为Boolean(M7):where条件参数按jdbcType=OTHER绑定、
 	 * 不下发列JDBC类型,Integer落setInt而非setBoolean,PostgreSQL严格类型报"boolean = integer"不存在
 	 * (MySQL/SQLServer/H2隐式转换掩盖)。装配期按列元信息把Integer归一为Boolean(==1→true,
 	 * 与SET路径SqlUtil.setNumberParam的int→boolean同口径),使绑定走setBoolean,三库一致;in/notIn集合元素同归一。

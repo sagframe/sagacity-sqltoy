@@ -45,8 +45,8 @@ public class Pad extends IFunction {
 				boolean singlePad = FunctionUtils.isQuotedLiteral(padLiteral)
 						&& padLiteral.codePointCount(0, padLiteral.length()) == 3;
 				if (singlePad && !hasPositionalArg(dialect, width)) {
-					return "RIGHT(REPLICATE(" + pad + "," + width + ")+LEFT(" + args[0] + "," + width + "),"
-							+ width + ")";
+					return "RIGHT(REPLICATE(" + pad + "," + width + ")+LEFT(" + args[0] + "," + width + ")," + width
+							+ ")";
 				}
 				if (hasPositionalArg(dialect, args[0]) || hasPositionalArg(dialect, width)) {
 					return selectFromArgumentValues(leftPad("pad_source", "pad_width", "pad_text"),

@@ -171,7 +171,8 @@ public class SqlScriptLoader {
 							"if a .sql.xml file is not in the following list, it is probably not in the compile path (bin, classes, etc.), please check carefully!");
 				} else {
 					out.println("total number of .sql.xml files to be loaded:" + realSqlList.size());
-					out.println("if a .sql.xml file is not in the following list, it is probably not in the compile path (bin, classes, etc.), please check carefully!");
+					out.println(
+							"if a .sql.xml file is not in the following list, it is probably not in the compile path (bin, classes, etc.), please check carefully!");
 				}
 				List<String> repeatSql = new ArrayList<String>();
 				Object sqlFile;
@@ -190,7 +191,8 @@ public class SqlScriptLoader {
 					repeatSqlIds.append(repeatSqlSize);
 					repeatSqlIds.append(" duplicate sqlIds, please check and resolve---------------\n");
 					if (breakWhenSqlRepeat) {
-						repeatSqlIds.append("/*--Tip: set spring.sqltoy.breakWhenSqlRepeat=false to allow duplicate sqlIds and override them!-------\n");
+						repeatSqlIds.append(
+								"/*--Tip: set spring.sqltoy.breakWhenSqlRepeat=false to allow duplicate sqlIds and override them!-------\n");
 					}
 					for (String repeat : repeatSql) {
 						repeatSqlIds.append("/*--").append(repeat).append("\n");
@@ -211,8 +213,8 @@ public class SqlScriptLoader {
 							sqlResourcesDir);
 				} else {
 					out.println("total number of loaded *.sql.xml files is:0 !");
-					out.println(
-							"please check whether the config item sqlResourcesDir=[" + sqlResourcesDir + "] is correct (such as spelling), or the files are not in the compile path (bin, classes, etc.)!");
+					out.println("please check whether the config item sqlResourcesDir=[" + sqlResourcesDir
+							+ "] is correct (such as spelling), or the files are not in the compile path (bin, classes, etc.)!");
 				}
 			}
 		} catch (Exception e) {
@@ -330,7 +332,8 @@ public class SqlScriptLoader {
 				String countSqlSource = result.getSourceCountSql() == null ? result.getCountSql(null)
 						: result.getSourceCountSql();
 				String countSql = SqlConfigParseUtils.clearCountSql(countSqlSource, originalDialect);
-				boolean hasCountInclude = countSql != null && StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN);
+				boolean hasCountInclude = countSql != null
+						&& StringUtil.matches(countSql, SqlToyConstants.INCLUDE_PATTERN);
 				// update 2024-09-19 @fast(@include(「sqlId」)) 场景:result.getSql()
 				// 已经剔除了@fast,导致再次解析时无法判断是@fast语句,需拼接上@fast还原原本的sql
 				// (SqlToyConfig.setSql(fastPreSql.concat(「(」).concat(fastSql).concat(「)」).concat(fastTailSql))已剔除@fast)

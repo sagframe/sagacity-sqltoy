@@ -35,14 +35,16 @@ public class ReverseList {
 			return;
 		}
 		int end = (reverseModel.getEndRow() == null) ? dataSize - 1 : reverseModel.getEndRow();
-		// update 2026-11-24 负数endRow按python式从末尾计:dataSize+end(-1指最后一行);原dataSize-1+end会差1指向倒数第二行
+		// update 2026-11-24
+		// 负数endRow按python式从末尾计:dataSize+end(-1指最后一行);原dataSize-1+end会差1指向倒数第二行
 		if (end < 0) {
 			end = dataSize + end;
 		}
 		if (end > dataSize - 1) {
 			end = dataSize - 1;
 		}
-		// update 2026-11-24 交换次数取区间长度的一半:(end-start+1)/2;原(end-start)/2在偶数长度时少交换最中间一对(2行时loopCnt=0完全不反转)
+		// update 2026-11-24
+		// 交换次数取区间长度的一半:(end-start+1)/2;原(end-start)/2在偶数长度时少交换最中间一对(2行时loopCnt=0完全不反转)
 		int loopCnt = (end - start + 1) / 2;
 		Object row;
 		for (int i = 0; i < loopCnt; i++) {

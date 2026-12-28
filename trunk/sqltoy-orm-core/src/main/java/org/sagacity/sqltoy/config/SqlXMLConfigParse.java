@@ -255,8 +255,9 @@ public class SqlXMLConfigParse {
 								// 重复id校验需同时看缓存与本次已解析结果(同文件内的重复id同样提示覆盖)
 								if (cache.containsKey(sqlToyConfig.getId())
 										|| parsedConfigs.containsKey(sqlToyConfig.getId())) {
-									repeatSql.add(StringUtil.fillArgs("sql file:{} contains a duplicate SQL id={} which has been overridden!", sqlFile,
-											sqlToyConfig.getId()));
+									repeatSql.add(StringUtil.fillArgs(
+											"sql file:{} contains a duplicate SQL id={} which has been overridden!",
+											sqlFile, sqlToyConfig.getId()));
 									// 移除分页优化缓存
 									if (isReload) {
 										PageOptimizeUtils.remove(sqlToyConfig.getId());
@@ -423,7 +424,9 @@ public class SqlXMLConfigParse {
 			String specDialect = sqlElt.getAttribute("dialect").trim().toLowerCase(Locale.ROOT);
 			if (StringUtil.isNotBlank(specDialect)) {
 				if (DataSourceUtils.getDBType(specDialect) == DataSourceUtils.DBType.UNDEFINE) {
-					logger.warn("sql id={} dialect attribute [{}] is not in the sqltoy dialect list; parsing with the global dialect [{}]!", id, specDialect, realDialect);
+					logger.warn(
+							"sql id={} dialect attribute [{}] is not in the sqltoy dialect list; parsing with the global dialect [{}]!",
+							id, specDialect, realDialect);
 				} else {
 					realDialect = specDialect;
 				}
@@ -903,7 +906,8 @@ public class SqlXMLConfigParse {
 							filterType = "sql-injection";
 						} else if ("escapeLike".equalsIgnoreCase(filterType)) {
 							filterType = "escapeLike";
-						} else if ("date-diff".equalsIgnoreCase(filterType) || "dateDiff".equalsIgnoreCase(filterType)) {
+						} else if ("date-diff".equalsIgnoreCase(filterType)
+								|| "dateDiff".equalsIgnoreCase(filterType)) {
 							// update 2026-12-24 两日期参数差值filter:Java侧算差绑定单个int,替代datediff(?,?)双?
 							filterType = "date_diff";
 						}
@@ -1151,7 +1155,8 @@ public class SqlXMLConfigParse {
 			if (filter.hasAttribute("alias-name")) {
 				filterModel.setAliasName(filter.getAttribute("alias-name").toLowerCase(Locale.ROOT));
 				// 并入全参名只为给匹配结果留出参数位;别名是否为 sql 自身声明的参数在执行期由
-				// ParamFilterProcessor.filterCache 按 sqlToyConfig.getParamsName() 校验(2026-12-17)
+				// ParamFilterProcessor.filterCache 按 sqlToyConfig.getParamsName()
+				// 校验(2026-12-17)
 				sqlToyConfig.addCacheArgParam(filterModel.getAliasName());
 			}
 			// 缓存过滤未匹配上赋予的默认值

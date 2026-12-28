@@ -194,9 +194,9 @@ public class SqlUtil {
 	}
 
 	/**
-	 * 替换注入关键字 Pattern 表(防御拷贝写入,拒绝 null/空表/含 null 槽位)。
-	 * SqlToyContext 的 sqlInjectionRegexes 首占路径经此写入;本方法本身是公开扩展点,
-	 * 直接调用会绕过 SqlToyContext 的"首个 context 生效"守卫,应用侧定制请优先走 sqlInjectionRegexes 配置
+	 * 替换注入关键字 Pattern 表(防御拷贝写入,拒绝 null/空表/含 null 槽位)。 SqlToyContext 的
+	 * sqlInjectionRegexes 首占路径经此写入;本方法本身是公开扩展点, 直接调用会绕过 SqlToyContext 的"首个 context
+	 * 生效"守卫,应用侧定制请优先走 sqlInjectionRegexes 配置
 	 */
 	public static void setSqlInjectionKeyWords(Pattern[] patterns) {
 		if (patterns == null || patterns.length == 0) {
@@ -211,12 +211,11 @@ public class SqlUtil {
 	}
 
 	/**
-	 * 恢复内置默认注入关键字表;供测试 tearDown 清理,产品路径勿调用。
-	 * 与 setter 一样是公开方法,直接调用同样绕过 SqlToyContext 的首占守卫
+	 * 恢复内置默认注入关键字表;供测试 tearDown 清理,产品路径勿调用。 与 setter 一样是公开方法,直接调用同样绕过 SqlToyContext
+	 * 的首占守卫
 	 */
 	public static void restoreDefaultSqlInjectionKeyWords() {
-		sqlInjectionKeyWords = Arrays.copyOf(DEFAULT_SQL_INJECTION_KEY_WORDS,
-				DEFAULT_SQL_INJECTION_KEY_WORDS.length);
+		sqlInjectionKeyWords = Arrays.copyOf(DEFAULT_SQL_INJECTION_KEY_WORDS, DEFAULT_SQL_INJECTION_KEY_WORDS.length);
 	}
 
 	// pg 类型转化表达式
@@ -596,8 +595,7 @@ public class SqlUtil {
 			} else if (jdbcType == java.sql.Types.TIMESTAMP) {
 				pst.setTimestamp(paramIndex, DateUtil.getTimestamp(parseTextDateParam(tmpStr, jdbcType)));
 			} else if (jdbcType == java.sql.Types.TIME) {
-				pst.setTime(paramIndex,
-						DateUtil.asTime(DateUtil.asLocalTime(parseTextDateParam(tmpStr, jdbcType))));
+				pst.setTime(paramIndex, DateUtil.asTime(DateUtil.asLocalTime(parseTextDateParam(tmpStr, jdbcType))));
 			} else {
 				if (jdbcType == java.sql.Types.BOOLEAN) {
 					if (tmpStr.equalsIgnoreCase("true") || tmpStr.equals("1")) {
@@ -789,8 +787,8 @@ public class SqlUtil {
 			// 带时区的日期类型
 			if (jdbcType == java.sql.Types.TIMESTAMP_WITH_TIMEZONE) {
 				// 带时区列按瞬时保留(不受墙钟口径影响)
-				pst.setObject(paramIndex, ((Date) paramValue).toInstant().atZone(SqlToyConstants.getZoneId())
-						.toOffsetDateTime());
+				pst.setObject(paramIndex,
+						((Date) paramValue).toInstant().atZone(SqlToyConstants.getZoneId()).toOffsetDateTime());
 			} else if (jdbcType == java.sql.Types.VARCHAR || jdbcType == java.sql.Types.NCHAR
 					|| jdbcType == java.sql.Types.NVARCHAR) {
 				pst.setString(paramIndex, DateUtil.formatDate(paramValue, DateUtil.FORMAT.DATETIME_HORIZONTAL));
@@ -802,14 +800,15 @@ public class SqlUtil {
 		if (paramValue instanceof java.util.Date) {
 			// 带时区的日期类型
 			if (jdbcType == java.sql.Types.TIMESTAMP_WITH_TIMEZONE) {
-				// update 2026-12-25 sql.Date/sql.Time重写toInstant抛UnsupportedOperationException且仅承载墙钟字段,
+				// update 2026-12-25
+				// sql.Date/sql.Time重写toInstant抛UnsupportedOperationException且仅承载墙钟字段,
 				// 按框架时区取LocalDateTime墙钟后再带偏移;util.Date/Timestamp按瞬时保留(不受墙钟口径影响)
 				if (paramValue instanceof java.sql.Date || paramValue instanceof java.sql.Time) {
 					pst.setObject(paramIndex, DateUtil.asLocalDateTime((Date) paramValue)
 							.atZone(SqlToyConstants.getZoneId()).toOffsetDateTime());
 				} else {
-					pst.setObject(paramIndex, ((Date) paramValue).toInstant().atZone(SqlToyConstants.getZoneId())
-							.toOffsetDateTime());
+					pst.setObject(paramIndex,
+							((Date) paramValue).toInstant().atZone(SqlToyConstants.getZoneId()).toOffsetDateTime());
 				}
 			} else if (jdbcType == java.sql.Types.VARCHAR || jdbcType == java.sql.Types.NCHAR
 					|| jdbcType == java.sql.Types.NVARCHAR) {
@@ -1879,7 +1878,6 @@ public class SqlUtil {
 		return callableStatementResultHandler.getResult();
 	}
 
-
 	/**
 	 * 剔除sql中的注释(提供三种形态的注释剔除)
 	 * 
@@ -1891,8 +1889,7 @@ public class SqlUtil {
 	}
 
 	/**
-	 * @description 按出现顺序剔除行、块和HTML注释，保留hint与可执行注释。
-	 *              单引号、双引号和反引号内的内容原样保留。
+	 * @description 按出现顺序剔除行、块和HTML注释，保留hint与可执行注释。 单引号、双引号和反引号内的内容原样保留。
 	 *              末尾空白、分号和逗号仅在整句入口清理。
 	 * @param sql             原始sql
 	 * @param backslashEscape true时单引号内的\'为转义(mysql系)
@@ -1905,8 +1902,7 @@ public class SqlUtil {
 	/**
 	 * 按已知方言的块注释规则剔除注释，SQL Server和PostgreSQL支持嵌套块注释。
 	 * <p>
-	 * 字符串、注释和动态段的正确闭合由使用方负责。行注释处理至行尾，
-	 * 与注释同行的动态段结束符也会被清理。动态段内的标点保留，由使用方组织完整SQL。
+	 * 字符串、注释和动态段的正确闭合由使用方负责。行注释处理至行尾， 与注释同行的动态段结束符也会被清理。动态段内的标点保留，由使用方组织完整SQL。
 	 *
 	 * @param sql             原始sql
 	 * @param backslashEscape 是否按反斜杠识别引号转义
@@ -1943,8 +1939,7 @@ public class SqlUtil {
 			return sql;
 		}
 		StringBuilder result = new StringBuilder(sql.length());
-		boolean nested = dbType == DBType.SQLSERVER || dbType == DBType.POSTGRESQL
-				|| dbType == DBType.POSTGRESQL14;
+		boolean nested = dbType == DBType.SQLSERVER || dbType == DBType.POSTGRESQL || dbType == DBType.POSTGRESQL14;
 		int index = 0;
 		while (index < sql.length()) {
 			char current = sql.charAt(index);
@@ -2094,8 +2089,8 @@ public class SqlUtil {
 
 	/**
 	 * @description 估算向sql尾部追加子句(limit/offset、top、随机、原始sql结束标记等)前所需的分隔符:
-	 *              末行存在未被引号/方括号包裹的--行注释时返回"\n",避免追加内容被行注释吞掉
-	 *              (典型:旁路new SqlToyConfig(id, rawSql)未经过clearMark);其余情况返回" ",
+	 *              末行存在未被引号/方括号包裹的--行注释时返回"\n",避免追加内容被行注释吞掉 (典型:旁路new
+	 *              SqlToyConfig(id, rawSql)未经过clearMark);其余情况返回" ",
 	 *              与历史拼接文本保持一致。只影响空白,不改变sql语义
 	 *              <p>
 	 *              对mysql \'转义、PostgreSQL $tag$、Oracle q'...'等本方法无法精确解析的方言字面量,
@@ -2780,10 +2775,9 @@ public class SqlUtil {
 	}
 
 	/**
-	 * update 2026-12-15 统计批量执行影响行数(IoTDB 专用口径):
-	 * IoTDB JDBC executeBatch 返回的是 TSStatusCode(成功为 200,重定向建议为其它正数)而非
-	 * 每条语句影响行数,框架每次 addBatch 绑定一行,成功时数组长度即批内行数;若不纠正会
-	 * 把 200 当行数累计(saveAll 返回 200*行数)
+	 * update 2026-12-15 统计批量执行影响行数(IoTDB 专用口径): IoTDB JDBC executeBatch 返回的是
+	 * TSStatusCode(成功为 200,重定向建议为其它正数)而非 每条语句影响行数,框架每次 addBatch
+	 * 绑定一行,成功时数组长度即批内行数;若不纠正会 把 200 当行数累计(saveAll 返回 200*行数)
 	 *
 	 * @param updateRows executeBatch 返回数组
 	 * @param profile    连接档案
@@ -3424,7 +3418,8 @@ public class SqlUtil {
 			final Boolean autoCommit, boolean processWord) throws Exception {
 		int dbType = profile.getDbType();
 		// update 2026-12-18 IoTDB 表模型没有自增/序列主键与生成键回填(INSERT 不自动生成 time 与 TAG 列),
-		// 且其 JDBC 仅实现 prepareStatement(String),列名数组重载直接抛 "Does not support prepareStatement";
+		// 且其 JDBC 仅实现 prepareStatement(String),列名数组重载直接抛 "Does not support
+		// prepareStatement";
 		// 明确拒绝而非暴露驱动原文
 		if (dbType == DBType.IOTDB) {
 			throw new UnsupportedOperationException(

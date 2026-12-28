@@ -81,7 +81,8 @@ public class ClickHouseDDLGenerator implements DialectDDLGenerator {
 				tableSql.append("(").append(mpp.getEngineArgs()).append(")");
 			}
 			if (mpp.getOrderBy() != null && mpp.getOrderBy().length > 0) {
-				tableSql.append(NEWLINE).append("ORDER BY (").append(quoteColumns(mpp.getOrderBy(), dbType)).append(")");
+				tableSql.append(NEWLINE).append("ORDER BY (").append(quoteColumns(mpp.getOrderBy(), dbType))
+						.append(")");
 			}
 		}
 		// 分区子句:CK直接PARTITION BY expression(无RANGE/LIST关键字),列名保持原文

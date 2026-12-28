@@ -159,8 +159,8 @@ public class FunctionUtils {
 			if (matchDialect(function.dialects(), dialectLow)) {
 				if (preCheckMask == null) {
 					boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
-					preCheckMask = SqlUtil.maskSqlQuotes(
-							SqlUtil.maskSqlComments(dialectSql, backslashEscape, dbType), backslashEscape, dbType);
+					preCheckMask = SqlUtil.maskSqlQuotes(SqlUtil.maskSqlComments(dialectSql, backslashEscape, dbType),
+							backslashEscape, dbType);
 				}
 				hasMatch = function.regex().matcher(preCheckMask).find();
 			}
@@ -185,12 +185,11 @@ public class FunctionUtils {
 	}
 
 	private static final Pattern CAST_CALL = Pattern.compile("(?i)(?<![A-Za-z0-9_])CAST\\s*\\(");
-	private static final Pattern TIMESTAMP_CAST = Pattern
-			.compile("(?is)^CAST\\s*\\((.*)\\s+AS\\s+TIMESTAMP\\s*\\)$");
+	private static final Pattern TIMESTAMP_CAST = Pattern.compile("(?is)^CAST\\s*\\((.*)\\s+AS\\s+TIMESTAMP\\s*\\)$");
 
 	/**
-	 * 折叠函数适配产出的相邻同型 CAST: CAST(CAST(expr AS TIMESTAMP) AS TIMESTAMP) → CAST(expr AS TIMESTAMP)。
-	 * 只扫描掩码后的 CAST 调用,不触碰字面量/注释中的文本;仅做 expr 本身也是顶层 TIMESTAMP CAST 的情形。
+	 * 折叠函数适配产出的相邻同型 CAST: CAST(CAST(expr AS TIMESTAMP) AS TIMESTAMP) → CAST(expr AS
+	 * TIMESTAMP)。 只扫描掩码后的 CAST 调用,不触碰字面量/注释中的文本;仅做 expr 本身也是顶层 TIMESTAMP CAST 的情形。
 	 */
 	private static String collapseRepeatedTimestampCasts(String sql, int dbType) {
 		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dbType);
@@ -335,7 +334,8 @@ public class FunctionUtils {
 				continue;
 			}
 			// 表名/CTE/别名结构守卫:insert into X(、create table X(、WITH [RECURSIVE] X(col)、AS 裸别名、
-			// IF NOT EXISTS X(、REFERENCES X(、CREATE FUNCTION X(、CREATE [MATERIALIZED] VIEW X(col) 是标识符
+			// IF NOT EXISTS X(、REFERENCES X(、CREATE FUNCTION X(、CREATE [MATERIALIZED] VIEW
+			// X(col) 是标识符
 			// 定义而非函数调用,改写产生非法SQL。START WITH year(...)为Oracle层次查询真函数,须放行
 			String precedingWord = wordBefore(maskSql, matchedIndex);
 			if ("into".equalsIgnoreCase(precedingWord) || "table".equalsIgnoreCase(precedingWord)
@@ -562,8 +562,8 @@ public class FunctionUtils {
 	}
 
 	/**
-	 * CREATE [UNIQUE|BITMAP|FULLTEXT|SPATIAL|CLUSTERED|NONCLUSTERED|...] INDEX ... ON [ONLY] 判定:
-	 * 用于区分DDL目标表名与JOIN ... ON后的真实函数调用。自匹配点反向按词校验,只有最近一个ON(或ON ONLY)
+	 * CREATE [UNIQUE|BITMAP|FULLTEXT|SPATIAL|CLUSTERED|NONCLUSTERED|...] INDEX ...
+	 * ON [ONLY] 判定: 用于区分DDL目标表名与JOIN ... ON后的真实函数调用。自匹配点反向按词校验,只有最近一个ON(或ON ONLY)
 	 * 就是某条CREATE INDEX的目标表、且函数名位置恰好是该表名时才认定。反向扫描遇到分号或其他语句关键字
 	 * 即结束,因此分号分隔与仅换行分隔的批处理均逐句独立,JOIN ... ON后的函数不会被误伤。
 	 */
@@ -657,20 +657,18 @@ public class FunctionUtils {
 				|| "declare".equalsIgnoreCase(word) || "set".equalsIgnoreCase(word) || "begin".equalsIgnoreCase(word)
 				|| "if".equalsIgnoreCase(word) || "with".equalsIgnoreCase(word) || "return".equalsIgnoreCase(word)
 				|| "exec".equalsIgnoreCase(word) || "execute".equalsIgnoreCase(word) || "use".equalsIgnoreCase(word)
-				|| "grant".equalsIgnoreCase(word) || "revoke".equalsIgnoreCase(word)
-				|| "commit".equalsIgnoreCase(word) || "rollback".equalsIgnoreCase(word)
-				|| "print".equalsIgnoreCase(word);
+				|| "grant".equalsIgnoreCase(word) || "revoke".equalsIgnoreCase(word) || "commit".equalsIgnoreCase(word)
+				|| "rollback".equalsIgnoreCase(word) || "print".equalsIgnoreCase(word);
 	}
 
 	/**
 	 * CREATE与INDEX之间的索引类型修饰词
 	 */
 	private static boolean isIndexModifier(String word) {
-		return "unique".equalsIgnoreCase(word) || "bitmap".equalsIgnoreCase(word)
-				|| "fulltext".equalsIgnoreCase(word) || "spatial".equalsIgnoreCase(word)
-				|| "clustered".equalsIgnoreCase(word) || "nonclustered".equalsIgnoreCase(word)
-				|| "columnstore".equalsIgnoreCase(word) || "or".equalsIgnoreCase(word)
-				|| "replace".equalsIgnoreCase(word);
+		return "unique".equalsIgnoreCase(word) || "bitmap".equalsIgnoreCase(word) || "fulltext".equalsIgnoreCase(word)
+				|| "spatial".equalsIgnoreCase(word) || "clustered".equalsIgnoreCase(word)
+				|| "nonclustered".equalsIgnoreCase(word) || "columnstore".equalsIgnoreCase(word)
+				|| "or".equalsIgnoreCase(word) || "replace".equalsIgnoreCase(word);
 	}
 
 	/**
@@ -809,7 +807,8 @@ public class FunctionUtils {
 		try {
 			for (String functionName : resolveFunctionClassNames(functionAry)) {
 				// 经多加载器解析(优先TCCL),适配应用类在子加载器的环境
-				converts.add((IFunction) (BeanUtil.loadClass(functionName, null).getDeclaredConstructor().newInstance()));
+				converts.add(
+						(IFunction) (BeanUtil.loadClass(functionName, null).getDeclaredConstructor().newInstance()));
 			}
 		} catch (Exception e) {
 			logger.error("setFunctionConverts method execution failed", e);
@@ -922,10 +921,9 @@ public class FunctionUtils {
 	}
 
 	/**
-	 * 判断 value 是否整个 SQL 片段就是一个顶层 CAST(... AS type) 表达式。
-	 * 用于避免日期函数转换器对已经显式定型的实参再次套同类型 CAST(如
-	 * datediff(day, CAST(ts AS TIMESTAMP), ...) → CAST(CAST(ts AS TIMESTAMP) AS TIMESTAMP)),
-	 * 以及 getDialectSql 二次处理时反复堆叠 CAST。括号/引号不配对或 CAST 只是
+	 * 判断 value 是否整个 SQL 片段就是一个顶层 CAST(... AS type) 表达式。 用于避免日期函数转换器对已经显式定型的实参再次套同类型
+	 * CAST(如 datediff(day, CAST(ts AS TIMESTAMP), ...) → CAST(CAST(ts AS TIMESTAMP)
+	 * AS TIMESTAMP)), 以及 getDialectSql 二次处理时反复堆叠 CAST。括号/引号不配对或 CAST 只是
 	 * 复合表达式的一部分时保守返回 false。
 	 */
 	public static boolean isTopLevelCastTo(String value, String type) {
@@ -962,19 +960,19 @@ public class FunctionUtils {
 		return false;
 	}
 
-	private static final Pattern PG_DATE_ARGUMENT = Pattern.compile("(?i)(?:"
-			+ "(extract)\\(\\s*\\w+\\s+from\\s+"
-			+ "|date_trunc\\(\\s*'\\w+'\\s*,\\s*)(\\?)\\s*\\)");
-	private static final Pattern ISO_DATE_TIME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}(?:[ T]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)?");
+	private static final Pattern PG_DATE_ARGUMENT = Pattern
+			.compile("(?i)(?:" + "(extract)\\(\\s*\\w+\\s+from\\s+" + "|date_trunc\\(\\s*'\\w+'\\s*,\\s*)(\\?)\\s*\\)");
+	private static final Pattern ISO_DATE_TIME = Pattern
+			.compile("\\d{4}-\\d{2}-\\d{2}(?:[ T]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)?");
 	/**
-	 * openGauss 系(含 Vastbase 等)的原生 add_months/last_day 只声明 timestamp without time zone
-	 * 重载,OffsetDateTime/ZonedDateTime 绑定为 timestamptz 时报 function does not exist
-	 * (Vastbase G100 真库实测); HighGo 上 ISO String 参数也没有隐式 varchar→timestamp 转换
+	 * openGauss 系(含 Vastbase 等)的原生 add_months/last_day 只声明 timestamp without time
+	 * zone 重载,OffsetDateTime/ZonedDateTime 绑定为 timestamptz 时报 function does not
+	 * exist (Vastbase G100 真库实测); HighGo 上 ISO String 参数也没有隐式 varchar→timestamp 转换
 	 * (真库实测 function add_months(character varying, integer) does not exist)。
 	 * 只在实参确为带时区对象或 ISO 日期字符串时补 cast, LocalDate/Timestamp 保持原生调用不变。
 	 */
-	private static final Pattern PG_TIMESTAMP_ONLY_ARGUMENT = Pattern.compile(
-			"(?i)(?:add_months|last_day)\\(\\s*(\\?)\\s*(?=[,)])");
+	private static final Pattern PG_TIMESTAMP_ONLY_ARGUMENT = Pattern
+			.compile("(?i)(?:add_months|last_day)\\(\\s*(\\?)\\s*(?=[,)])");
 
 	private static boolean isDateArgument(Object value) {
 		return value instanceof LocalDate || value instanceof LocalDateTime
@@ -1029,8 +1027,8 @@ public class FunctionUtils {
 
 	/**
 	 * 仅 PG/openGauss 系原生 add_months/last_day 的带时区实参或 ISO 日期字符串需要降为 timestamp
-	 * (无时区重载/无隐式 varchar 转换)。已显式 cast 的形态不匹配, 因而重复解析幂等;
-	 * LocalDate/Timestamp 保持原生调用不变(与既有断言一致)。
+	 * (无时区重载/无隐式 varchar 转换)。已显式 cast 的形态不匹配, 因而重复解析幂等; LocalDate/Timestamp
+	 * 保持原生调用不变(与既有断言一致)。
 	 */
 	private static void resolvePgTimestampOnlyArguments(SqlToyResult result) {
 		Object[] values = result.getParamsValue();
@@ -1062,8 +1060,8 @@ public class FunctionUtils {
 				return;
 			}
 			Object value = values[index];
-			if (value instanceof OffsetDateTime || value instanceof ZonedDateTime || (value instanceof String text
-					&& ISO_DATE_TIME.matcher(text).matches())) {
+			if (value instanceof OffsetDateTime || value instanceof ZonedDateTime
+					|| (value instanceof String text && ISO_DATE_TIME.matcher(text).matches())) {
 				if (typed == null) {
 					typed = new StringBuilder(sql.length());
 				}

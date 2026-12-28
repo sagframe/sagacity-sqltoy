@@ -64,8 +64,8 @@ public class DateTrunc extends IFunction {
 			return 0;
 		}
 		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dialect);
-		String masked = SqlConfigParseUtils.maskLiterals(
-				SqlUtil.maskSqlComments(expression, backslashEscape, dialect), backslashEscape);
+		String masked = SqlConfigParseUtils.maskLiterals(SqlUtil.maskSqlComments(expression, backslashEscape, dialect),
+				backslashEscape);
 		return StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(masked), "\\?");
 	}
 
@@ -88,15 +88,14 @@ public class DateTrunc extends IFunction {
 		}
 		String unit = normalizeUnit(unitWord);
 		String timeUnit = unitWord.toLowerCase(Locale.ROOT);
-		if ("date_trunc".equals(funLow) && ("hour".equals(timeUnit) || "minute".equals(timeUnit)
-				|| "second".equals(timeUnit)) && (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14
-						|| dialect == DBType.KINGBASE || dialect == DBType.OPENGAUSS || dialect == DBType.DB2
-						|| dialect == DBType.H2)) {
+		if ("date_trunc".equals(funLow)
+				&& ("hour".equals(timeUnit) || "minute".equals(timeUnit) || "second".equals(timeUnit))
+				&& (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.KINGBASE
+						|| dialect == DBType.OPENGAUSS || dialect == DBType.DB2 || dialect == DBType.H2)) {
 			String typedBase = (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14)
 					? FunctionUtils.castLiteralTimestamp(base)
 					: FunctionUtils.castTimestampArg(base);
-			return typedBase.equals(base) ? super.IGNORE
-					: "date_trunc('" + timeUnit + "'," + typedBase + ")";
+			return typedBase.equals(base) ? super.IGNORE : "date_trunc('" + timeUnit + "'," + typedBase + ")";
 		}
 		if (unit == null) {
 			// update 2026-11-10 数值截断trunc(123.45,2):转发数值映射(Oracle/PG系用户写法在

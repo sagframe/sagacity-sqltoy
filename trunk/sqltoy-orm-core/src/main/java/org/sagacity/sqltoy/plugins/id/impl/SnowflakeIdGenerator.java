@@ -52,8 +52,7 @@ public class SnowflakeIdGenerator implements IdGenerator {
 
 	/**
 	 * 重置懒创建的 SnowflakeIdWorker:SqlToyContext 持有者 destroy /
-	 * {@code setWorkerAndDataCenterId} 失败回滚常量后必须调用,否则常量已回到默认而生成器仍固化旧
-	 * workerId
+	 * {@code setWorkerAndDataCenterId} 失败回滚常量后必须调用,否则常量已回到默认而生成器仍固化旧 workerId
 	 */
 	public static void resetWorker() {
 		synchronized (SnowflakeIdGenerator.class) {

@@ -56,8 +56,8 @@ public class NativeTypeUtils {
 	public static final String FAMILY_UUID = "uuid";
 
 	/** 文本LOB族nativeType基础名(quickvo按源库元数据生成实体时带入) */
-	private static final Set<String> TEXT_LOB_NATIVE_TYPES = new HashSet<String>(
-			Arrays.asList("text", "longtext", "mediumtext", "tinytext", "clob", "nclob", "longvarchar", "longnvarchar"));
+	private static final Set<String> TEXT_LOB_NATIVE_TYPES = new HashSet<String>(Arrays.asList("text", "longtext",
+			"mediumtext", "tinytext", "clob", "nclob", "longvarchar", "longnvarchar"));
 
 	/** 二进制LOB族nativeType基础名(quickvo按源库元数据生成实体时带入) */
 	private static final Set<String> BINARY_LOB_NATIVE_TYPES = new HashSet<String>(
@@ -118,8 +118,8 @@ public class NativeTypeUtils {
 	/**
 	 * 文本LOB字段的JDBC绑定类型:声明jdbcType=VARCHAR/OTHER/LONGVARCHAR但实际为CLOB/NCLOB列时,
 	 * 按字段元数据切换为CLOB/NCLOB绑定。Oracle 11g对超4000字节的setString按LONG发送并报
-	 * ORA-01461(真库实证),setClob/setNClob正常(CLOB裸?无需to_clob;NCLOB的Oracle23ai NULL仍须to_nclob)。
-	 * 非文本LOB字段与原本已声明CLOB/NCLOB的字段保持原类型。
+	 * ORA-01461(真库实证),setClob/setNClob正常(CLOB裸?无需to_clob;NCLOB的Oracle23ai
+	 * NULL仍须to_nclob)。 非文本LOB字段与原本已声明CLOB/NCLOB的字段保持原类型。
 	 *
 	 * @param nativeType @Column(nativeType=..)原值,可null
 	 * @param jdbcType   @Column(type=..)原绑定类型,可null

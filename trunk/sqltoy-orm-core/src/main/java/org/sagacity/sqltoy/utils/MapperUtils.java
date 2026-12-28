@@ -593,7 +593,8 @@ public class MapperUtils {
 	 * 
 	 * @param voClass     目标类(仅用于缓存归属)
 	 * @param realMethods setter方法数组
-	 * @return [参数类型名数组, 类型分类数组, 泛型目标类型数组, 是否List数组, List<T>中T是否非基本类型数组, setter原始参数类型数组]
+	 * @return [参数类型名数组, 类型分类数组, 泛型目标类型数组, 是否List数组, List<T>中T是否非基本类型数组,
+	 *         setter原始参数类型数组]
 	 */
 	private static Object[] getSetterMeta(Class voClass, Method[] realMethods) {
 		ConcurrentHashMap<List<Method>, Object[]> cache = SETTER_META.get(voClass);
@@ -617,7 +618,8 @@ public class MapperUtils {
 		Boolean[] isList = new Boolean[indexSize];
 		// 判断List<T> 场景泛型是否是基本类型
 		Boolean[] notListBaseType = new Boolean[indexSize];
-		// update 2026-11-24 缓存setter原始参数类型,热路径直接读数组,避免每单元格多次getParameterTypes()clone整个数组
+		// update 2026-11-24
+		// 缓存setter原始参数类型,热路径直接读数组,避免每单元格多次getParameterTypes()clone整个数组
 		Class[] methodParamTypes = new Class[indexSize];
 		Class methodType;
 		// 自动适配属性的数据类型
@@ -652,7 +654,8 @@ public class MapperUtils {
 				}
 			}
 		}
-		return new Object[] { methodTypes, methodTypeValues, methodGenTypes, isList, notListBaseType, methodParamTypes };
+		return new Object[] { methodTypes, methodTypeValues, methodGenTypes, isList, notListBaseType,
+				methodParamTypes };
 	}
 
 	// 提取映射对应的methods
@@ -719,10 +722,11 @@ public class MapperUtils {
 								}
 							}
 						} // update 2026-11-24 值已是字段类型的子类/实现(IS-A)时直接赋值,保留子类实例;
-						// 修复Map<-HashMap、Number<-Integer、Object<-String、raw List<-ArrayList等被静默丢弃或递归映射接口NPE。
-						// 值的类型与字段类型相同时不在这里赋值,仍走下面的DTO->DTO递归映射产生副本(保持原有行为:
-						// 映射结果不与源对象共用嵌套对象)；但字段类型没有无参构造(如不可变对象、非静态内部类)时递归映射
-						// 必然失败(原先整个映射抛异常或属性被丢弃),同样直接赋值
+							// 修复Map<-HashMap、Number<-Integer、Object<-String、raw
+							// List<-ArrayList等被静默丢弃或递归映射接口NPE。
+							// 值的类型与字段类型相同时不在这里赋值,仍走下面的DTO->DTO递归映射产生副本(保持原有行为:
+							// 映射结果不与源对象共用嵌套对象)；但字段类型没有无参构造(如不可变对象、非静态内部类)时递归映射
+							// 必然失败(原先整个映射抛异常或属性被丢弃),同样直接赋值
 						else if (methodParamTypes[j].isAssignableFrom(cellData.getClass())
 								&& (!methodParamTypes[j].equals(cellData.getClass())
 										|| BeanUtil.cachedNoArgConstructor(methodParamTypes[j]) == null)) {
@@ -735,7 +739,7 @@ public class MapperUtils {
 							if (convertData != null) {
 								realMethods[j].invoke(bean, convertData);
 							} // update 2026-11-24 递归映射不出结果(如集合类、Locale等没有成对get/set属性的类,原先属性被静默丢弃),
-							// 而值本身可以赋给字段类型时,直接赋值
+								// 而值本身可以赋给字段类型时,直接赋值
 							else if (methodParamTypes[j].isAssignableFrom(cellData.getClass())) {
 								realMethods[j].invoke(bean, cellData);
 							}

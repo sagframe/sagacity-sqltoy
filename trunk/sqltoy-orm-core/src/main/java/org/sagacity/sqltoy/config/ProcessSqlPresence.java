@@ -11,12 +11,12 @@ import org.sagacity.sqltoy.utils.StringUtil;
  * processSql 结构缓存的参数 presence 分类与签名。
  * <p>
  * 结构段({@code #[]} / {@code @blank} 裁剪)仅随「参数是否缺失」变化: {@code null}、空集合、空数组
- * 均剔除片段;空白串与其它非空值均保留片段。故签名将 NULL/EMPTY 塌缩为 missing({@code 0}),
- * 将 BLANK/PRESENT 塌缩为 present({@code 1})。{@code @loop} 参数额外编码集合 size。
+ * 均剔除片段;空白串与其它非空值均保留片段。故签名将 NULL/EMPTY 塌缩为 missing({@code 0}), 将 BLANK/PRESENT
+ * 塌缩为 present({@code 1})。{@code @loop} 参数额外编码集合 size。
  * </p>
  * <p>
- * 注意:本二分<strong>不</strong>覆盖 {@code #[… is :x]} / {@code is not :x}(null 保留、空集合剔除等)。
- * 含此类谓词的 SQL 由 {@code SqlConfigParseUtils} 整句排除出结构缓存。
+ * 注意:本二分<strong>不</strong>覆盖 {@code #[… is :x]} / {@code is not :x}(null
+ * 保留、空集合剔除等)。 含此类谓词的 SQL 由 {@code SqlConfigParseUtils} 整句排除出结构缓存。
  * </p>
  */
 public final class ProcessSqlPresence {
@@ -55,8 +55,8 @@ public final class ProcessSqlPresence {
 	/**
 	 * 生成结构缓存用 presence 签名(不含 sqlKey;调用方自行拼接)。
 	 *
-	 * @param paramsNamed  参数名(与值一一对应)
-	 * @param paramsValue  参数值
+	 * @param paramsNamed    参数名(与值一一对应)
+	 * @param paramsValue    参数值
 	 * @param loopParamNames 需要附加 size 的 {@code @loop} 参数名(小写);null 表示无
 	 * @return 稳定签名字符串
 	 */

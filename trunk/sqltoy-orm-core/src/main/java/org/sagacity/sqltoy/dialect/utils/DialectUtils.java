@@ -671,7 +671,8 @@ public class DialectUtils {
 				resolved = resolved.clone();
 				// 直接传入的 count 按真实方言从原文适配，@include 沿用入口已展开的 SQL。
 				if (sqlToyConfig.getSourceCountSql() != null) {
-					SqlConfigParseUtils.configureCountSql(resolved, sqlToyConfig.getSourceCountSql(), profile.getRealDialect());
+					SqlConfigParseUtils.configureCountSql(resolved, sqlToyConfig.getSourceCountSql(),
+							profile.getRealDialect());
 				} else {
 					resolved.setCountSql(attachedCountSql);
 				}
@@ -721,7 +722,8 @@ public class DialectUtils {
 		}
 		// XML 位置参数分页先编号，再按执行方言适配函数。
 		String pagingSource = wrapNamed && extend.wrappedParamNames && !result.isNamedParam()
-				? result.getPagingSourceSql() : null;
+				? result.getPagingSourceSql()
+				: null;
 		if (pagingSource != null) {
 			preparePositionalPageSql(result, pagingSource, dialect);
 		} else if (!isNamed && wrapNamed) {
@@ -1464,8 +1466,8 @@ public class DialectUtils {
 		// sql 缓存，避免每次重复产生
 		// update 2026-11-15
 		// key同步纳入unifyFieldsHandler与DBProfile维度(与insert/insertIgnore一致)
-		String sqlCacheKey = DialectExtUtils.getCacheKey(entityMeta, tableName, profile, pkStrategy,
-				unifyFieldsHandler, sequence, isAssignPK);
+		String sqlCacheKey = DialectExtUtils.getCacheKey(entityMeta, tableName, profile, pkStrategy, unifyFieldsHandler,
+				sequence, isAssignPK);
 		// mergeIgnore SQL还拼接了fromTable作为数据源,必须进入key,避免不同来源表复用同一merge语句
 		sqlCacheKey = sqlCacheKey + "|from=" + ((fromTable == null) ? "-" : fromTable);
 		String mergeIgnoreSql = mergeIgnoreSqlCache.get(sqlCacheKey);
@@ -1786,21 +1788,21 @@ public class DialectUtils {
 							// 其余数据库裸?绑定(json参数经JSONTypeUtil按json类型绑定)
 							sql.append("?");
 						}
-				} // 2020-6-13 修复postgresql\kingbase bytea类型处理错误
-				else if (fieldMeta.getType() == JdbcTypes.BLOB) {
-					if (convertBlob && "byte[]".equals(fieldMeta.getFieldType())) {
-						sql.append("cast(? as bytea)");
-					} else if (dbType == DBType.DM) {
-						// update 2026-12-25 DM BLOB列弹性修改与文本LOB对称:null参数裸?被定型后
-						// coalesce(?,BLOB列)报"无效的数据类型"(真库实证update/updateAll均失败);
-						// cast(? as BLOB)定型后两端同型,null保留原值/非null赋值均正常
-						sql.append("cast(? as BLOB)");
-					} else {
-						// starrocks VARBINARY经上方directAssign直赋col=?+setBytes(真库实证可行),
-						// 不可cast(? as VARBINARY):hex串被推断DECIMAL,cast DECIMAL→VARBINARY失败
-						sql.append("?");
-					}
-				} else if (fieldMeta.getType() == java.sql.Types.BOOLEAN
+					} // 2020-6-13 修复postgresql\kingbase bytea类型处理错误
+					else if (fieldMeta.getType() == JdbcTypes.BLOB) {
+						if (convertBlob && "byte[]".equals(fieldMeta.getFieldType())) {
+							sql.append("cast(? as bytea)");
+						} else if (dbType == DBType.DM) {
+							// update 2026-12-25 DM BLOB列弹性修改与文本LOB对称:null参数裸?被定型后
+							// coalesce(?,BLOB列)报"无效的数据类型"(真库实证update/updateAll均失败);
+							// cast(? as BLOB)定型后两端同型,null保留原值/非null赋值均正常
+							sql.append("cast(? as BLOB)");
+						} else {
+							// starrocks VARBINARY经上方directAssign直赋col=?+setBytes(真库实证可行),
+							// 不可cast(? as VARBINARY):hex串被推断DECIMAL,cast DECIMAL→VARBINARY失败
+							sql.append("?");
+						}
+					} else if (fieldMeta.getType() == java.sql.Types.BOOLEAN
 							&& (dbType == DBType.VASTBASE || dbType == DBType.HANA || dbType == DBType.OPENGAUSS
 									|| dbType == DBType.GAUSSDB || dbType == DBType.MOGDB || dbType == DBType.STARDB)) {
 						// update 2026-11-22 vastbase
@@ -1819,17 +1821,18 @@ public class DialectUtils {
 						// update 2026-12-23 DM TEXT/CLOB列弹性修改:null参数被定型为VARCHAR后coalesce结果类型退化为
 						// VARCHAR(32767),列中已有数据超长时报"-6108 字符串截断"(setNull(CLOB)同样失败,且结果类型
 						// 随该SQL首次执行的参数类型而定,行为不稳定;真库实证);cast(? as CLOB)定型后两端同型,
-					// null保持原值/非null赋值(setString/setClob)均正常
-					sql.append("cast(? as CLOB)");
-				} else if (dbType == DBType.DM && (fieldMeta.getType() == java.sql.Types.BINARY
-						|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null))) {
-					// update 2026-12-25 DM二进制LOB弹性修改与文本分支/merge侧(DMDialectUtils.wrapSelectFields)同口径:
-					// jdbcType=VARBINARY+nativeType=blob族(quickvo按mysql源生成)或BINARY,达梦实际列为BLOB,
-					// 裸?的coalesce报"无效的数据类型"(真库实证);cast(? as BLOB)定型后null保留/长值赋值均正常。
-					// 普通VARBINARY(nativeType非blob族)与merge侧一致保持裸?,不误伤
-					sql.append("cast(? as BLOB)");
-				} else if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
-						&& NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), fieldMeta.getType())) {
+						// null保持原值/非null赋值(setString/setClob)均正常
+						sql.append("cast(? as CLOB)");
+					} else if (dbType == DBType.DM && (fieldMeta.getType() == java.sql.Types.BINARY
+							|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null))) {
+						// update 2026-12-25
+						// DM二进制LOB弹性修改与文本分支/merge侧(DMDialectUtils.wrapSelectFields)同口径:
+						// jdbcType=VARBINARY+nativeType=blob族(quickvo按mysql源生成)或BINARY,达梦实际列为BLOB,
+						// 裸?的coalesce报"无效的数据类型"(真库实证);cast(? as BLOB)定型后null保留/长值赋值均正常。
+						// 普通VARBINARY(nativeType非blob族)与merge侧一致保持裸?,不误伤
+						sql.append("cast(? as BLOB)");
+					} else if ((dbType == DBType.ORACLE || dbType == DBType.ORACLE11)
+							&& NativeTypeUtils.isTextLob(fieldMeta.getNativeType(), fieldMeta.getType())) {
 						// update 2026-12-23 Oracle文本LOB仅NCLOB需SQL定型:绑定阶段已按字段元数据切CLOB/NCLOB,
 						// CLOB绑定下裸?的null保留/超长文本(60000字节)在11g/23ai均通过,无需to_clob。
 						// NCLOB列在Oracle23ai的NULL参数即使setNull(NCLOB),裸?的nvl仍报ORA-12704,须保留to_nclob(?);
@@ -2818,8 +2821,8 @@ public class DialectUtils {
 		// sqlserver的rowversion列在insert语句生成时已排除,绑定参数行与类型数组需按reflectColumns平行剔除,
 		// 保持占位符与参数严格1:1(自SqlServerDialectUtils.saveAll迁入;identity/sequence场景参数本就按rejectId反射,
 		// 类型必须与参数同源,不能直接用fieldsTypeArray)
-		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, reflectColumns,
-				entityMeta.getFieldsTypeArray(true), dbType);
+		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, reflectColumns, entityMeta.getFieldsTypeArray(true),
+				dbType);
 		List<Object[]> bindParams = realParams;
 		if (dbType != null && dbType.intValue() == DBType.SQLSERVER) {
 			int[] keepIndex = new int[reflectColumns.length];
@@ -2992,11 +2995,14 @@ public class DialectUtils {
 	 */
 	private static Integer[] resolveOracleLobBindTypes(EntityMeta entityMeta, String[] fields, Integer[] types,
 			Integer dbType) {
-		// update 2026-12-23 IDENTITY/SEQUENCE 的 save/saveAll 传入 fields=rejectId(去主键)、types=含主键全量,
-		// 主键排末尾(EntityManager fieldList 非主键先入、ID 最后追加),故 types 前 fields.length 项与 fields
+		// update 2026-12-23 IDENTITY/SEQUENCE 的 save/saveAll 传入
+		// fields=rejectId(去主键)、types=含主键全量,
+		// 主键排末尾(EntityManager fieldList 非主键先入、ID 最后追加),故 types 前 fields.length 项与
+		// fields
 		// 前缀对齐;原 types.length!=fields.length 直接返回会整段跳过 LOB 绑定适配(大文本仍按 VARCHAR 绑定,
 		// 旧 ojdbc 有 ORA-01461 风险)。改为仅 types 短于 fields 才退回,调整时按 fields 长度建数组与绑定值
-		// (reflectColumns 同源)严格对齐;匹配案(fields.length==types.length)arraycopy 全量等价原 clone,行为不变
+		// (reflectColumns 同源)严格对齐;匹配案(fields.length==types.length)arraycopy 全量等价原
+		// clone,行为不变
 		if (types == null || fields == null || types.length < fields.length || dbType == null
 				|| (dbType.intValue() != DBType.ORACLE && dbType.intValue() != DBType.ORACLE11)) {
 			return types;
@@ -3076,8 +3082,8 @@ public class DialectUtils {
 				BeanUtil.getUnifyFieldIndex(sqlToyContext.getUnifyFieldsHandler(), paramsName, 2), fieldsValues);
 		// update 2026-9-5 sqlserver的rowversion列在update set生成时被排除,绑定的参数数组需同步剔除,保持占位符对齐
 		Object[] bindValues = fieldsValues;
-		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, paramsName,
-				entityMeta.getFieldsTypeArray(true), dbType);
+		Integer[] bindTypes = resolveOracleLobBindTypes(entityMeta, paramsName, entityMeta.getFieldsTypeArray(true),
+				dbType);
 		if (dbType != null && dbType.intValue() == DBType.SQLSERVER) {
 			String[] fields = entityMeta.getFieldsArray(true);
 			List<String> tmpNames = new ArrayList<String>();
@@ -3751,7 +3757,8 @@ public class DialectUtils {
 				|| !sqlToyContext.hasSqlInterceptors()) {
 			return null;
 		}
-		String sql = ReservedWordsUtil.convertSql("select 1 from " + table + " " + entityMeta.getIdArgWhereSql(), dbType);
+		String sql = ReservedWordsUtil.convertSql("select 1 from " + table + " " + entityMeta.getIdArgWhereSql(),
+				dbType);
 		SqlToyConfig config = new SqlToyConfig(DataSourceUtils.getDialect(dbType));
 		config.setSql(sql);
 		config.setSqlType(SqlType.delete);

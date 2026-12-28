@@ -11,7 +11,8 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
 /**
  * @project sagacity-sqltoy
  * @description 日期区间加减函数族的跨库适配(2026-10-11补齐AddMonths审计时的边界项):
- *              源拼写覆盖mysql的date_add(x, INTERVAL n unit)/date_sub/adddate(x,n天 或 INTERVAL n unit)/
+ *              源拼写覆盖mysql的date_add(x, INTERVAL n unit)/date_sub/adddate(x,n天 或
+ *              INTERVAL n unit)/
  *              subdate与sqlserver的dateadd(unit,n,x)——参数内嵌单位关键字,按尾token解析。
  *              单位支持DAY/MONTH/YEAR/HOUR/MINUTE/SECOND/WEEK(含复数/大小写归一),
  *              QUARTER/MICROSECOND等罕见单位响亮保留。 边界:pg/oracle的表达式形态 x + INTERVAL 'n
@@ -131,7 +132,8 @@ public class DateAdd extends IFunction {
 		// ① INTERVAL 裸数字报语法错,须 INTERVAL 'n' UNIT(真库实测;MySQL对字符串字面量同样兼容);
 		// ② interval WEEK单位不被支持,按7天折算为DAY;
 		// update 2026-12-23 表达式实参:Kingbase mysql模式同样拒绝 INTERVAL 后接列/表达式/括号(真库实测
-		// date_add(dt,INTERVAL n DAY)/DATE_ADD(dt,INTERVAL (n) WEEK)均语法错),改通用TIMESTAMPADD(unit,expr,base);
+		// date_add(dt,INTERVAL n DAY)/DATE_ADD(dt,INTERVAL (n)
+		// WEEK)均语法错),改通用TIMESTAMPADD(unit,expr,base);
 		// 已实测Kingbase mysql模式与MySQL 8.4对日/周/月/时及负数表达式同值,且避免WEEK单位限制
 		if (dialect == DBType.MYSQL || dialect == DBType.MYSQL57) {
 			// 同时识别已带引号的数值区间(AddMonths产物/DATE_ADD源写法二次转换),保持幂等:
@@ -157,7 +159,8 @@ public class DateAdd extends IFunction {
 				}
 				return "DATE_ADD(" + base + ", INTERVAL '" + (negative ? "-" : "") + magnitude + "' " + unit + ")";
 			}
-			// update 2026-12-24 date_add/date_sub/adddate/subdate源参数序为(base,n),动态分支TIMESTAMPADD(n,base)
+			// update 2026-12-24
+			// date_add/date_sub/adddate/subdate源参数序为(base,n),动态分支TIMESTAMPADD(n,base)
 			// 在base与n均含位置占位符时会颠倒绑定顺序,保留源函数(dateadd源序为(unit,n,base),与输出一致)
 			if (!"dateadd".equals(funLow) && hasPositionalArg(dialect, base) && hasPositionalArg(dialect, n)) {
 				return super.IGNORE;
@@ -240,8 +243,8 @@ public class DateAdd extends IFunction {
 			}
 			if (dialect == DBType.ORACLE || dialect == DBType.ORACLE11) {
 				// TIMESTAMP+NUMBER隐式降为DATE丢小数秒;NUMTODSINTERVAL保持类型(仅DAY/HOUR/MINUTE/SECOND/WEEK可达)
-				return "((" + ob + ") + NUMTODSINTERVAL(" + ("WEEK".equals(unit) ? "(" + nn + ")*7" : nn)
-						+ ",'" + ("WEEK".equals(unit) ? "DAY" : unit) + "'))";
+				return "((" + ob + ") + NUMTODSINTERVAL(" + ("WEEK".equals(unit) ? "(" + nn + ")*7" : nn) + ",'"
+						+ ("WEEK".equals(unit) ? "DAY" : unit) + "'))";
 			}
 			String factor = dayFactor(unit);
 			String sign = sub ? " - " : " + ";
@@ -267,13 +270,13 @@ public class DateAdd extends IFunction {
 			if ("YEAR".equals(unit)) {
 				return "add_months(" + base + "," + nn + "*12)";
 			}
-			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ") + (plainNumber(n) ? n : "(" + n + ")") + " * interval '1 "
-					+ unit.toLowerCase(Locale.ROOT) + "')";
+			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ")
+					+ (plainNumber(n) ? n : "(" + n + ")") + " * interval '1 " + unit.toLowerCase(Locale.ROOT) + "')";
 		}
 		// vanilla pg:区间乘法(n * interval '1 unit',全单位钳制语义一致);字面量包::timestamp
 		if (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.HIGHGO) {
-			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ") + (plainNumber(n) ? n : "(" + n + ")") + " * interval '1 "
-					+ unit.toLowerCase(Locale.ROOT) + "')";
+			return "(" + FunctionUtils.castLiteralTimestamp(base) + (sub ? " - " : " + ")
+					+ (plainNumber(n) ? n : "(" + n + ")") + " * interval '1 " + unit.toLowerCase(Locale.ROOT) + "')";
 		}
 		// sqlite:月份修饰符不钳制月末(实测),全单位响亮保留
 		return super.IGNORE;

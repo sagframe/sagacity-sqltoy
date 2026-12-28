@@ -145,9 +145,9 @@ public class TranslateFactory {
 	 * 按目标 service 方法形参类型适配检测时间入参。
 	 * <p>
 	 * 存量实现接收 java.util.Date/Timestamp,直接传 Timestamp;若目标方法声明为
-	 * java.time.LocalDateTime/LocalDate(java.time 迁移后的常见写法),反射调用会因
-	 * Timestamp 与 java.time 无继承关系抛 argument type mismatch,这里按形参类型转换。
-	 * 其它类型或解析失败保持存量 Timestamp 直传,由 getServiceData 统一走原有失败策略。
+	 * java.time.LocalDateTime/LocalDate(java.time 迁移后的常见写法),反射调用会因 Timestamp 与
+	 * java.time 无继承关系抛 argument type mismatch,这里按形参类型转换。 其它类型或解析失败保持存量 Timestamp
+	 * 直传,由 getServiceData 统一走原有失败策略。
 	 * </p>
 	 */
 	private static Object resolveServiceCheckTime(final SqlToyContext sqlToyContext,
@@ -168,9 +168,9 @@ public class TranslateFactory {
 	/**
 	 * 解析 service 回调方法第一个形参类型(仅解析失败/找不到时返回 null,由调用方保持存量语义)。
 	 * <p>
-	 * update 2026-12-25 按首个同名同参个数方法取形参类型,与 BeanUtil.invokeMethod 的首个选取口径一致:
-	 * 实参经 resolveServiceCheckTime 转换后恰与该方法形参匹配,单一签名服务(绝大多数)正常。
-	 * 同名重载属歧义声明,首个签名与实参不符时由 getServiceData 响亮报错(声明即契约,不做运行时重载适配)。
+	 * update 2026-12-25 按首个同名同参个数方法取形参类型,与 BeanUtil.invokeMethod 的首个选取口径一致: 实参经
+	 * resolveServiceCheckTime 转换后恰与该方法形参匹配,单一签名服务(绝大多数)正常。 同名重载属歧义声明,首个签名与实参不符时由
+	 * getServiceData 响亮报错(声明即契约,不做运行时重载适配)。
 	 * </p>
 	 */
 	private static Class<?> resolveServiceFirstParamType(final SqlToyContext sqlToyContext,
@@ -336,8 +336,8 @@ public class TranslateFactory {
 	 * 重新查询获取缓存数据。
 	 * <p>
 	 * 拉取异常按 {@link SqlToyContext#getTranslateFetchFailPolicy()} 处理:默认 fail-fast 抛
-	 * IllegalArgumentException;warn 记完整堆栈后返回 null(与"成功拉取但数据集为空"的返回值一致,
-	 * 本方法不返回空 map)。成功拉取但数据集为空仍仅 warn(与拉取失败区分)。
+	 * IllegalArgumentException;warn 记完整堆栈后返回 null(与"成功拉取但数据集为空"的返回值一致, 本方法不返回空
+	 * map)。成功拉取但数据集为空仍仅 warn(与拉取失败区分)。
 	 * </p>
 	 * 
 	 * @param sqlToyContext
@@ -381,8 +381,7 @@ public class TranslateFactory {
 	private static void handleTranslateFetchFailure(SqlToyContext sqlToyContext, TranslateConfigModel cacheModel,
 			Throwable cause) {
 		String message = "sqltoy: failed to fetch translate cache [" + cacheModel.getCache() + "], type="
-				+ cacheModel.getType()
-				+ " (result should be List<List> / List<Object[]> / Map<String,Object[]>)";
+				+ cacheModel.getType() + " (result should be List<List> / List<Object[]> / Map<String,Object[]>)";
 		if (sqlToyContext != null && sqlToyContext.isTranslateFetchFailFast()) {
 			if (cause instanceof IllegalArgumentException && cause.getMessage() != null
 					&& cause.getMessage().startsWith("sqltoy:")) {

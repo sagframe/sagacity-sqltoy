@@ -243,8 +243,8 @@ public class TranslateConfigParse {
 									sqlId = "s_trans_cache_" + fileIndex + "_0" + index;
 									isShowSql = StringUtil.matches(sql, SqlToyConstants.NOT_PRINT_REGEX);
 									// 翻译sql与主sql解析同口径:清注释与压缩空白用同一反斜杠转义口径(随backslashEscaping开关,未配置时按标准SQL)
-									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId,
-											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape), " ", backslashEscape));
+									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId, SqlUtil.clearMistyChars(
+											SqlUtil.clearMark(sql, backslashEscape), " ", backslashEscape));
 									sqlToyConfig.setShowSql(!isShowSql);
 									sqlToyConfig.setParamsName(
 											SqlConfigParseUtils.getSqlParamsName(sqlToyConfig.getSql(null), true));
@@ -346,8 +346,8 @@ public class TranslateConfigParse {
 									}
 									isShowSql = StringUtil.matches(sql, SqlToyConstants.NOT_PRINT_REGEX);
 									// 翻译sql与主sql解析同口径:清注释与压缩空白用同一反斜杠转义口径(随backslashEscaping开关,未配置时按标准SQL)
-									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId,
-											SqlUtil.clearMistyChars(SqlUtil.clearMark(sql, backslashEscape), " ", backslashEscape));
+									SqlToyConfig sqlToyConfig = new SqlToyConfig(sqlId, SqlUtil.clearMistyChars(
+											SqlUtil.clearMark(sql, backslashEscape), " ", backslashEscape));
 									sqlToyConfig.setShowSql(!isShowSql);
 									sqlToyConfig.setParamsName(
 											SqlConfigParseUtils.getSqlParamsName(sqlToyConfig.getSql(null), true));

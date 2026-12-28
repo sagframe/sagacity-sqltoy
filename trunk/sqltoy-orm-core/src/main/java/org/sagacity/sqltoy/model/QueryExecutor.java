@@ -142,7 +142,8 @@ public class QueryExecutor implements Serializable {
 	}
 
 	/**
-	 * update 2026-12-24 两日期参数差值,指定单位(days/hours/minutes/seconds/milliseconds/months/years)。
+	 * update 2026-12-24
+	 * 两日期参数差值,指定单位(days/hours/minutes/seconds/milliseconds/months/years)。
 	 * MONTHS/YEARS 为日历分量差(与datediff一致)。
 	 *
 	 * @param targetParam     接收差值的目标参数名

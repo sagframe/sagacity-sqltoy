@@ -62,12 +62,12 @@ public class CollectionUtil {
 
 	// update 2026-11-24 可直接用于哈希索引、且"文本相同即相等"的常规取值类型(String、各种数字、日期时间等 JDK 不可变类型)。
 	// 数据旋转的类别索引、树形汇总的父节点索引只对这类取值启用，其它类型保持原先逐个比对的方式
-	private static final Set<Class<?>> INDEX_KEY_CLASSES = Collections.unmodifiableSet(
-			new HashSet<>(Arrays.asList(String.class, Boolean.class, Character.class, Byte.class, Short.class,
-					Integer.class, Long.class, Float.class, Double.class, BigInteger.class, BigDecimal.class,
-					Date.class, java.sql.Date.class, java.sql.Time.class, java.sql.Timestamp.class, LocalDate.class,
-					LocalTime.class, LocalDateTime.class, OffsetDateTime.class, OffsetTime.class, Instant.class,
-					ZonedDateTime.class)));
+	private static final Set<Class<?>> INDEX_KEY_CLASSES = Collections
+			.unmodifiableSet(new HashSet<>(Arrays.asList(String.class, Boolean.class, Character.class, Byte.class,
+					Short.class, Integer.class, Long.class, Float.class, Double.class, BigInteger.class,
+					BigDecimal.class, Date.class, java.sql.Date.class, java.sql.Time.class, java.sql.Timestamp.class,
+					LocalDate.class, LocalTime.class, LocalDateTime.class, OffsetDateTime.class, OffsetTime.class,
+					Instant.class, ZonedDateTime.class)));
 
 	// 静态方法避免实例化和继承
 	private CollectionUtil() {
@@ -353,15 +353,14 @@ public class CollectionUtil {
 
 	/**
 	 * 将 pending 中能挂到 result 节点上的子节点，按"子节点紧靠父节点"的前序顺序追加到 result 末尾，并从 pending 中移除。
-	 * result 初始存放根节点(保持其顺序)；兄弟节点保持它们在 pending 中的先后顺序；同一个 id 出现多次时，子节点只挂到最先处理的那一行；
-	 * 父 id 不存在或成环的节点挂不到树上，留在 pending 中(保持其原有先后顺序)
+	 * result 初始存放根节点(保持其顺序)；兄弟节点保持它们在 pending 中的先后顺序；同一个 id 出现多次时，子节点只挂到最先处理的那一行； 父
+	 * id 不存在或成环的节点挂不到树上，留在 pending 中(保持其原有先后顺序)
 	 * 
-	 * @param result           存放根节点的集合(会被原地修改)，执行完毕后为完整的树形前序序列
-	 * @param pending          待挂接的节点集合(会被原地修改)，执行完毕后只剩挂不到树上的节点
-	 * @param treeIdAndPidGet  获取节点id和pid的回调接口，[0]为id、[1]为pid
+	 * @param result          存放根节点的集合(会被原地修改)，执行完毕后为完整的树形前序序列
+	 * @param pending         待挂接的节点集合(会被原地修改)，执行完毕后只剩挂不到树上的节点
+	 * @param treeIdAndPidGet 获取节点id和pid的回调接口，[0]为id、[1]为pid
 	 */
-	public static <T> void appendTreeChildren(List<T> result, List<T> pending,
-			TreeIdAndPidGet<T> treeIdAndPidGet) {
+	public static <T> void appendTreeChildren(List<T> result, List<T> pending, TreeIdAndPidGet<T> treeIdAndPidGet) {
 		int pendingSize = pending.size();
 		if (pendingSize == 0) {
 			return;
@@ -439,7 +438,8 @@ public class CollectionUtil {
 			linked.add(row);
 			Object idValue = treeIdAndPidGet.getIdAndPid(row)[0];
 			boolean hasPending = allPidIndexable ? !children.isEmpty() : !childGroups.isEmpty();
-			// update 2026-11-24 id为null的节点在还有待挂接节点(分组中尚未取走的行)时被处理：原先会因 idValue.equals(pidValue) 抛空指针，
+			// update 2026-11-24 id为null的节点在还有待挂接节点(分组中尚未取走的行)时被处理：原先会因
+			// idValue.equals(pidValue) 抛空指针，
 			// 改为带说明的异常。注意栈上的行都已随其父节点挂接完毕，不属于待挂接
 			if (idValue == null && hasPending) {
 				throw new IllegalArgumentException(
@@ -1034,7 +1034,8 @@ public class CollectionUtil {
 				for (int j = 0, k = rowAry.length; j < k; j++) {
 					rowList.add(rowAry[j]);
 				}
-				// update 2026-11-24 原先 remove(i) 之后再 add(i, rowList)，每次都要搬动其后的全部元素(O(n²))，改为直接覆盖
+				// update 2026-11-24 原先 remove(i) 之后再 add(i,
+				// rowList)，每次都要搬动其后的全部元素(O(n²))，改为直接覆盖
 				source.set(i, rowList);
 			}
 		}

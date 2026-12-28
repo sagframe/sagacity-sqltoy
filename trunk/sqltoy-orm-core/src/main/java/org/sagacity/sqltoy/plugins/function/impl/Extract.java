@@ -15,7 +15,8 @@ import org.sagacity.sqltoy.utils.StringUtil;
  * @project sagacity-sqltoy
  * @description 标准EXTRACT(分量 FROM x)与pg的date_part('分量',x)作为源形态的跨库适配
  *              (A方案2026-10-11,遵循"不能只认mysql写法"——pg/oracle用户的原生写法)。
- *              支持分量:YEAR/MONTH/DAY/QUARTER/HOUR/MINUTE/SECOND,以及update 2026-12-21补的EPOCH
+ *              支持分量:YEAR/MONTH/DAY/QUARTER/HOUR/MINUTE/SECOND,以及update
+ *              2026-12-21补的EPOCH
  *              (单时间戳=距1970-01-01的秒数,两时间戳相减=耗时秒数,保留小数秒,详见wrapEpoch)。
  *              绝大多数库EXTRACT原生(mysql系/pg系/og族/kingbase/vastbase/ch/hana/h2/
  *              db2/oracle[年月日]);例外:sqlserver转DATEPART;sqlite转cast+strftime;
@@ -29,11 +30,13 @@ public class Extract extends IFunction {
 	private static Pattern regex = Pattern.compile("(?i)\\W(extract|date_part|datepart)\\(");
 
 	// extract(x from y)参数内的分量 FROM 分隔:
-	// update 2026-12-22 兼容紧凑写法 extract(epoch from(x)) 与多行参数(DOTALL + 词边界防误吃 fromage)
+	// update 2026-12-22 兼容紧凑写法 extract(epoch from(x)) 与多行参数(DOTALL + 词边界防误吃
+	// fromage)
 	private static Pattern FROM_PATTERN = Pattern.compile("(?is)^(\\w+)\\s+from\\b\\s*(.+)$");
 
 	private static final Pattern TIMESTAMP_CAST_START = Pattern.compile("(?i)^cast\\s*\\(");
-	private static final Pattern TIMESTAMP_CAST_END = Pattern.compile("(?i)\\s+as\\s+timestamp(?:\\s*\\(\\s*\\d+\\s*\\))?\\s*\\)$");
+	private static final Pattern TIMESTAMP_CAST_END = Pattern
+			.compile("(?i)\\s+as\\s+timestamp(?:\\s*\\(\\s*\\d+\\s*\\))?\\s*\\)$");
 
 	@Override
 	public String dialects() {
@@ -73,14 +76,13 @@ public class Extract extends IFunction {
 		if ("EPOCH".equals(part)) {
 			return wrapEpoch(dialect, base);
 		}
-		if (!isSupported(part) && !(dialect == DBType.DB2
-				&& ("DOW".equals(part) || "DOY".equals(part) || "WEEK".equals(part)))) {
+		if (!isSupported(part)
+				&& !(dialect == DBType.DB2 && ("DOW".equals(part) || "DOY".equals(part) || "WEEK".equals(part)))) {
 			return super.IGNORE;
 		}
 		boolean datePart = !"HOUR".equals(part) && !"MINUTE".equals(part) && !"SECOND".equals(part);
-		if (dialect == DBType.DB2 || (datePart && "datepart".equals(funLow)
-				&& (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14
-						|| dialect == DBType.KINGBASE || dialect == DBType.OPENGAUSS))) {
+		if (dialect == DBType.DB2 || (datePart && "datepart".equals(funLow) && (dialect == DBType.POSTGRESQL
+				|| dialect == DBType.POSTGRESQL14 || dialect == DBType.KINGBASE || dialect == DBType.OPENGAUSS))) {
 			base = FunctionUtils.castTimestampParam(base);
 		}
 		// 原生EXTRACT族(mysql系含OB/tidb/doris/starrocks/pg系含og族/kingbase/vastbase/
@@ -142,11 +144,11 @@ public class Extract extends IFunction {
 
 	/**
 	 * update 2026-12-21 补 pg 的 EPOCH 分量(此前不在支持清单,所有方言原样放行,达梦/oracle/mysql 等报
-	 * 语法错或不认分量)。单时间戳=距 1970-01-01 00:00:00 的秒数,两时间戳相减=耗时秒数,按无时区墙钟差口径
-	 * (与 pg 对 timestamp 的原生语义一致)。pg 系(og 族/kingbase/vastbase/瀚高)原生支持,原样保留;
-	 * 其余库统一改写成"被减数-减数"的差值表达式:达梦时间戳相减折秒、oracle 转日期相减折秒、mysql 系/
-	 * sqlserver/h2 微秒差折秒、hana 秒差、sqlite 儒略日差、db2/clickhouse/doris/starrocks 整秒差。
-	 * 除 db2 外每个实参在产物中只出现一次且保持原序,不影响位置占位符绑定。
+	 * 语法错或不认分量)。单时间戳=距 1970-01-01 00:00:00 的秒数,两时间戳相减=耗时秒数,按无时区墙钟差口径 (与 pg 对
+	 * timestamp 的原生语义一致)。pg 系(og 族/kingbase/vastbase/瀚高)原生支持,原样保留;
+	 * 其余库统一改写成"被减数-减数"的差值表达式:达梦时间戳相减折秒、oracle 转日期相减折秒、mysql 系/ sqlserver/h2
+	 * 微秒差折秒、hana 秒差、sqlite 儒略日差、db2/clickhouse/doris/starrocks 整秒差。 除 db2
+	 * 外每个实参在产物中只出现一次且保持原序,不影响位置占位符绑定。
 	 */
 	private String wrapEpoch(int dialect, String base) {
 		String expr = (base == null) ? "" : base.trim();
@@ -268,7 +270,8 @@ public class Extract extends IFunction {
 					+ ") * 86400.0, 3)";
 		}
 		// db2:以 DAYS()*86400+MIDNIGHT_SECONDS() 换算秒差(整秒精度),实参被引用两次,位置占位符由 wrapEpoch 守卫;
-		// update 2026-12-22 DAYS()/MIDNIGHT_SECONDS()返回INTEGER,乘法前转BIGINT防2038后SQLCODE -803
+		// update 2026-12-22 DAYS()/MIDNIGHT_SECONDS()返回INTEGER,乘法前转BIGINT防2038后SQLCODE
+		// -803
 		if (dialect == DBType.DB2) {
 			String ta = db2Timestamp(left);
 			String tb = db2Timestamp(single ? "TIMESTAMP('1970-01-01-00.00.00')" : right);
@@ -320,7 +323,8 @@ public class Extract extends IFunction {
 	}
 
 	// pg 内核各库原生支持 extract(epoch from 时间戳/interval),原样保留
-	// update 2026-12-22 补OSCAR(同文件extractNative/typedBase及Week/UnixTimestamp等均按PG系归类)
+	// update 2026-12-22
+	// 补OSCAR(同文件extractNative/typedBase及Week/UnixTimestamp等均按PG系归类)
 	private static boolean isPgEpochNative(int dialect) {
 		return dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.OPENGAUSS
 				|| dialect == DBType.GAUSSDB || dialect == DBType.MOGDB || dialect == DBType.VASTBASE
@@ -341,7 +345,8 @@ public class Extract extends IFunction {
 		return "CAST(" + tmp + " AS TIMESTAMP)";
 	}
 
-	// oracle:裸字面量包 to_date(规避 NLS);带小数秒的字面量 to_date 会 ORA-01830,经 to_timestamp('…ff') 定型再转 DATE;
+	// oracle:裸字面量包 to_date(规避 NLS);带小数秒的字面量 to_date 会 ORA-01830,经
+	// to_timestamp('…ff') 定型再转 DATE;
 	// 其余 CAST AS DATE(已定型不再包)。注意 timestamp 字面量/列相减是 interval 不能乘,必须转 DATE
 	private static String oracleDate(String arg) {
 		String tmp = arg.trim();
@@ -414,8 +419,8 @@ public class Extract extends IFunction {
 			return 0;
 		}
 		boolean backslashEscape = SqlConfigParseUtils.isBackslashEscapeDialect(dialect);
-		String masked = SqlConfigParseUtils.maskLiterals(
-				SqlUtil.maskSqlComments(expression, backslashEscape, dialect), backslashEscape);
+		String masked = SqlConfigParseUtils.maskLiterals(SqlUtil.maskSqlComments(expression, backslashEscape, dialect),
+				backslashEscape);
 		return StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(masked), "\\?");
 	}
 

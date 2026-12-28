@@ -14,7 +14,8 @@ import org.sagacity.sqltoy.utils.DataSourceUtils.DBType;
  */
 public class Decode extends IFunction {
 	private static Pattern regex = Pattern.compile("(?i)\\Wdecode\\(");
-	private static final Pattern NUMBER_LITERAL = Pattern.compile("[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
+	private static final Pattern NUMBER_LITERAL = Pattern
+			.compile("[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
 
 	/*
 	 * (non-Javadoc)
@@ -109,8 +110,9 @@ public class Decode extends IFunction {
 			}
 			if (dialect == DBType.SQLSERVER) {
 				if (subqueryAllowed) {
-					return selectFromArgumentValues("case when " + nullSafeEquality("decode_expr", "decode_search")
-							+ " then 1 else 0 end", new String[] { param, search }, "decode_expr", "decode_search") + "=1";
+					return selectFromArgumentValues(
+							"case when " + nullSafeEquality("decode_expr", "decode_search") + " then 1 else 0 end",
+							new String[] { param, search }, "decode_expr", "decode_search") + "=1";
 				}
 				// SQL Server 禁止此位置使用局部子查询，普通等号会静默丢失 NULL=NULL 语义。
 				return super.IGNORE;
@@ -135,7 +137,7 @@ public class Decode extends IFunction {
 	private static boolean isNonNullLiteral(String value) {
 		String trimmed = value.trim();
 		return NUMBER_LITERAL.matcher(trimmed).matches()
-				|| (trimmed.length() > 2 && FunctionUtils.isQuotedLiteral(trimmed))
-				|| "true".equalsIgnoreCase(trimmed) || "false".equalsIgnoreCase(trimmed);
+				|| (trimmed.length() > 2 && FunctionUtils.isQuotedLiteral(trimmed)) || "true".equalsIgnoreCase(trimmed)
+				|| "false".equalsIgnoreCase(trimmed);
 	}
 }

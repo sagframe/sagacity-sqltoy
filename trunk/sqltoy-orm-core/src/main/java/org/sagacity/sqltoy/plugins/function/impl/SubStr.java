@@ -98,22 +98,24 @@ public class SubStr extends IFunction {
 								"case when " + lenFn + "(s)<" + n + " then '' else RIGHT(s," + n + ") end",
 								new String[] { args[0] }, "s");
 					}
-					return "case when " + lenFn + "(" + args[0] + ")<" + n + " then '' else RIGHT(" + args[0] + ","
-							+ n + ") end";
+					return "case when " + lenFn + "(" + args[0] + ")<" + n + " then '' else RIGHT(" + args[0] + "," + n
+							+ ") end";
 				}
 				if (positionalBase && positionalLength) {
-					return selectFromArgumentValues("substring(case when " + lenFn + "(s)<" + n + " then '' else RIGHT(s,"
-							+ n + ") end,1,m)", new String[] { args[0], args[2] }, "s", "m");
+					return selectFromArgumentValues(
+							"substring(case when " + lenFn + "(s)<" + n + " then '' else RIGHT(s," + n + ") end,1,m)",
+							new String[] { args[0], args[2] }, "s", "m");
 				}
 				if (positionalBase) {
-					return selectFromArgumentValues("substring(case when " + lenFn + "(s)<" + n + " then '' else RIGHT(s,"
-							+ n + ") end,1," + args[2] + ")", new String[] { args[0] }, "s");
+					return selectFromArgumentValues("substring(case when " + lenFn + "(s)<" + n
+							+ " then '' else RIGHT(s," + n + ") end,1," + args[2] + ")", new String[] { args[0] }, "s");
 				}
 				return "substring(case when " + lenFn + "(" + args[0] + ")<" + n + " then '' else RIGHT(" + args[0]
 						+ "," + n + ") end,1," + args[2] + ")";
 			}
 			if (dialect == DBType.SQLSERVER && args.length == 2) {
-				// update 2026-12-23 SQLServer两参substr转三参substring(s,n,2147483647):substring长度参数为int,
+				// update 2026-12-23
+				// SQLServer两参substr转三参substring(s,n,2147483647):substring长度参数为int,
 				// int上限常量表达"从n到末尾"(2025真库实测varchar(max)20000->19999,与len(s)等价不截断;>int上限溢出),
 				// 三参全版本2008+恒支持。原len(s)形态二次引用args[0]致?串复制(substr(?,2)1->2、substr(?,?)2->3),
 				// 常量长度不引用args[0],无守卫无复制
@@ -180,9 +182,8 @@ public class SubStr extends IFunction {
 			}
 			return wrapArgs("substr", args);
 		}
-		if (dialect == DBType.ORACLE || dialect == DBType.TIDB || dialect == DBType.DM
-				|| dialect == DBType.OCEANBASE || dialect == DBType.ORACLE11 || dialect == DBType.DORIS
-				|| dialect == DBType.STARROCKS) {
+		if (dialect == DBType.ORACLE || dialect == DBType.TIDB || dialect == DBType.DM || dialect == DBType.OCEANBASE
+				|| dialect == DBType.ORACLE11 || dialect == DBType.DORIS || dialect == DBType.STARROCKS) {
 			return wrapArgs("substr", args);
 		}
 		// update 2026-10-4 表示不做修改
@@ -212,8 +213,9 @@ public class SubStr extends IFunction {
 							+ ") else '' end";
 				}
 				if (positionalBase && positionalLength) {
-					return hanaSingleBind("substring(case when length(s)<" + n + " then '' else RIGHT(s," + n
-							+ ") end,1,m)", new String[] { args[0], args[2] }, "s", "m");
+					return hanaSingleBind(
+							"substring(case when length(s)<" + n + " then '' else RIGHT(s," + n + ") end,1,m)",
+							new String[] { args[0], args[2] }, "s", "m");
 				}
 				if (positionalBase) {
 					return hanaSingleBind("substring(case when length(s)<" + n + " then '' else RIGHT(s," + n

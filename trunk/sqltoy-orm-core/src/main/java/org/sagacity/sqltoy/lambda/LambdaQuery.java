@@ -439,7 +439,8 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 			throw new DataAccessException("fromFast alias [" + alias
 					+ "] collides with the exists sub-query alias namespace (sqN/sqd); choose another alias");
 		}
-		// update 2026-12-28 registerFrom先行(可因from已登记/assembled抛错),成功后才强制内层通道并赋值fastInner(G3):
+		// update 2026-12-28
+		// registerFrom先行(可因from已登记/assembled抛错),成功后才强制内层通道并赋值fastInner(G3):
 		// 此前inner.forceJoinChannel+fastInner赋值先于registerFrom,失败时fastInner已被静默替换,重试渲染错误的内层
 		joinContext.registerFrom(getEntityClass(), alias);
 		// @fast内层必须是完整SELECT..FROM(被分页下推的子查询),强制走join/SQL通道
@@ -1201,8 +1202,7 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 	}
 
 	/**
-	 * 聚合终端:select子句只放一个聚合列,走SQL通道取第一行第一列;
-	 * 注入的聚合列只对本次取数有效,执行后还原,复用构建器不受污染
+	 * 聚合终端:select子句只放一个聚合列,走SQL通道取第一行第一列; 注入的聚合列只对本次取数有效,执行后还原,复用构建器不受污染
 	 */
 	private <R> R aggregate(JoinCol column, Class<R> resultType) {
 		requireDao();
@@ -1221,7 +1221,7 @@ public final class LambdaQuery<T> extends AbstractWhere<T, LambdaQuery<T>> {
 		// update 2026-12-27 先按构建器当前真实通道完成条件装配,再注入聚合列:
 		// 1、groupBy/having/orderBy守卫在注入前判断,被拒绝的路径不留残留
 		// 2、条件片段的列名形态(单表无别名/join别名限定)在装配时固化;单表查询若在注入聚合列后才装配,
-		//    条件会固化成带别名形态,还原聚合列回到单表通道后复用即报列不存在
+		// 条件会固化成带别名形态,还原聚合列回到单表通道后复用即报列不存在
 		assemble(dao::getEntityMeta);
 		// 标量聚合按定义只返回一行;groupBy/having会让结果变成多行,必须在执行前拒绝
 		if (getGroupByColumns() != null || getHavingCondition() != null) {

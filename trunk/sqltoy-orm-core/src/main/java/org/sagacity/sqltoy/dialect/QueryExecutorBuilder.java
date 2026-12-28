@@ -460,15 +460,15 @@ public class QueryExecutorBuilder {
 		String sourceSql = wrapNamedArgs ? sqlToyConfig.getPagingSourceSql() : null;
 		String positionalSql = sourceSql == null ? sqlToyConfig.getSql() : sourceSql;
 		int argCount = sourceSql == null
-				? StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(positionalSql), SqlConfigParseUtils.ARG_REGEX)
+				? StringUtil.matchCnt(SqlConfigParseUtils.clearDblQuestMark(positionalSql),
+						SqlConfigParseUtils.ARG_REGEX)
 				: DialectUtils.namePagingParams(sourceSql).getParamCnt();
 		// 存在?传参
 		if (argCount > 0) {
 			// 验证传参数量合法性
 			int valuesSize = (queryExecutorExtend.paramsValue == null) ? 0 : queryExecutorExtend.paramsValue.length;
 			// update 2022-7-18 增强单参且为in (?) 模式传参兼容性处理
-			if (argCount == 1 && valuesSize > 1
-					&& StringUtil.matches(positionalSql, SqlConfigParseUtils.IN_PATTERN)) {
+			if (argCount == 1 && valuesSize > 1 && StringUtil.matches(positionalSql, SqlConfigParseUtils.IN_PATTERN)) {
 				queryExecutorExtend.paramsValue = new Object[] { queryExecutorExtend.paramsValue };
 				valuesSize = 1;
 			}

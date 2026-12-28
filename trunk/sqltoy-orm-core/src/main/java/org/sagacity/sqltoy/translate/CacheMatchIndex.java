@@ -15,14 +15,13 @@ import java.util.function.Supplier;
 /**
  * 翻译缓存按列倒排索引:小写列值 → mapKey 列表,供 cache-arg / cacheMatchKeys 等值直查。
  * <p>
- * 仅缓存 mapKey,不缓存行内投影;命中后须对 live 行复验列值。按列懒建;
- * 写路径须通过 {@link CacheMatchIndexRegistry#invalidate} 整表丢弃。
+ * 仅缓存 mapKey,不缓存行内投影;命中后须对 live 行复验列值。按列懒建; 写路径须通过
+ * {@link CacheMatchIndexRegistry#invalidate} 整表丢弃。
  * </p>
  * <p>
- * 并发约束:缓存 map 可能在其它线程被原地写入(如 CacheUpdateWatcher 增量更新、动态翻译回写),
- * 构建期遍历属弱一致操作,可能抛 {@link ConcurrentModificationException};此处重试一次,
- * 仍失败则向上抛出,由 {@link CacheArgExactMatcher} 降级成本次查询直接按 map 序扫描,
- * 避免把并发写放大成业务查询失败。
+ * 并发约束:缓存 map 可能在其它线程被原地写入(如 CacheUpdateWatcher 增量更新、动态翻译回写), 构建期遍历属弱一致操作,可能抛
+ * {@link ConcurrentModificationException};此处重试一次, 仍失败则向上抛出,由
+ * {@link CacheArgExactMatcher} 降级成本次查询直接按 map 序扫描, 避免把并发写放大成业务查询失败。
  * </p>
  */
 public final class CacheMatchIndex {
@@ -96,8 +95,8 @@ public final class CacheMatchIndex {
 	}
 
 	/**
-	 * 懒建 mapKey → 迭代序号映射(一次)。索引与缓存 map 身份绑定、写路径整表失效,
-	 * 故构建时的迭代序即当前 map 序;匹配器据此把候选行排回 map 序,复刻旧行外层优先级。
+	 * 懒建 mapKey → 迭代序号映射(一次)。索引与缓存 map 身份绑定、写路径整表失效, 故构建时的迭代序即当前 map 序;匹配器据此把候选行排回
+	 * map 序,复刻旧行外层优先级。
 	 */
 	private void ensureKeyOrder() {
 		if (keyOrder != null) {
@@ -125,8 +124,7 @@ public final class CacheMatchIndex {
 	}
 
 	/**
-	 * 构建动作并发 CME 重试一次:原地增量更新的窗口通常极短,重试即可成功;
-	 * 持续写入场景重试仍失败,交由调用方降级为单次顺序扫描(不缓存半成品)。
+	 * 构建动作并发 CME 重试一次:原地增量更新的窗口通常极短,重试即可成功; 持续写入场景重试仍失败,交由调用方降级为单次顺序扫描(不缓存半成品)。
 	 */
 	private static <T> T buildWithRetry(Supplier<T> builder) {
 		try {

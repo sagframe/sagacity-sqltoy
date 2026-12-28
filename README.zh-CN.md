@@ -1,7 +1,7 @@
 [English](README.md) | 简体中文
 
 <p align="center">
-    <img src="https://img.shields.io/badge/SqlToy-6.0.23-blue" alt="version">
+    <img src="https://img.shields.io/badge/SqlToy-6.0.24-blue" alt="version">
     <a target="_blank" href="LICENSE"><img src="https://img.shields.io/:license-Apache%202.0-blue.svg"></a>
     <a target="_blank" href="https://github.com/sagframe/sagacity-sqltoy"><img src="https://img.shields.io/github/stars/sagframe/sagacity-sqltoy.svg?style=social"/></a>
     <a target="_blank" href="https://gitee.com/sagacity/sagacity-sqltoy"><img src="https://gitee.com/sagacity/sagacity-sqltoy/badge/star.svg?theme=white" /></a>
@@ -36,7 +36,7 @@ SqlToy 是 JPA 式对象操作与 SQL 优先查询的融合体，是简单业务
 
 QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqltoy) ｜ [GitHub](https://github.com/sagframe/sagacity-sqltoy) ｜ [GitCode](https://gitcode.com/sqltoy/sagacity-sqltoy)
 
-## 📦 最新版本 6.0.23
+## 📦 最新版本 6.0.24
 
 ```xml
 <dependency>
@@ -46,7 +46,7 @@ QQ交流群：**531812227** ｜ [Gitee](https://gitee.com/sagacity/sagacity-sqlt
 	<!-- 传统spring项目 <artifactId>sagacity-sqltoy-spring</artifactId> -->
 	<!-- 单纯sqltoy <artifactId>sagacity-sqltoy</artifactId> -->
 	<!-- jdk8 对应版本号为：5.6.104.jre8（独立分支维护，同样支持 quickvo-maven-plugin 插件） -->
-	<version>6.0.23</version>
+	<version>6.0.24</version>
 </dependency>
 ```
 
@@ -64,7 +64,7 @@ Quarkus 项目走独立版本线的正式扩展（需 Java 21+，应用只引 ru
 > 从 5.6.x 升级到 6.0.x 的变更点（`parallQuery→parallelQuery` 更名、连接反调 `DBProfile` 签名、包结构调整等）请参阅[《6.0 升级指南》](https://sagframe.github.io/sqltoy-docs/#/introduction/upgrade_6.0)。
 
 > [!IMPORTANT]
-> **最新版本 6.0.23（2026-12-25）**：新增 `date-diff` 参数过滤器（XML 与 fluent API），Java 侧计算两日期差值并绑定单参数，支持天/时/分/秒/毫秒/月/年；`to-date` 支持季度关键词 `first_of_quarter/last_of_quarter`；日期时区处理统一到 `sqltoy.default_zone` 并对齐 JDBC 墙钟语义，修复跨时区偏移与 1901 年前历史时间戳偏差；`getZoneId` 热路径缓存；达梦 BLOB 弹性更新 `cast(? as BLOB)` 定型；MySQL LOB DDL 去除非法长度修饰。Quarkus 扩展 **1.0.7**（基线 Quarkus 4.0.2.1 / Java 21+）。详见 [6.0.23 发版说明](release-6.0.23.md) 与 [changelog](trunk/sqltoy-orm-core/changelog.md)。
+> **最新版本 6.0.24（2026-12-28）**：lambda 链式 API 正确性修复——聚合终端（max/min/sum/avg）执行后还原注入列可复用、单表聚合不切通道保持 OuterRef 形态；`strict()` 拒绝空 IN 族防扩大 DML；where 装配失败回滚、渲染保留挂起 OR；`inSql/having/last/JoinCol.raw` 统一拒绝裸写 `:pN` 防静默错绑；类型校验对齐绑定层（byte[]/枚举放行、BOOLEAN 列绑 Integer 归一修复 PostgreSQL `boolean=integer`）；`on()` 笛卡尔守卫、`from(异表)` 强制 join 通道、select 别名大小写查重、SQLServer 递归外连接守卫；单表/join set 装配失败内容快照回滚、setExpr 参数唯一防错绑、deleteTables 原子性。lambda 模块 633 测试全绿，MySQL/PG/SQLServer 真库方言矩阵 8 特性三库全绿。Quarkus 扩展仍 **1.0.7**（内部依赖 core 升级至 6.0.24）。详见 [6.0.24 发版说明](release-6.0.24.md) 与 [changelog](trunk/sqltoy-orm-core/changelog.md)。
 
 > [!IMPORTANT]
 > **6.0.19 / 6.0.20（升级需注意）**：合并 6.0.19（2026-12-14 已发布）与 6.0.20。亮点：日期函数参数定型经 PG 家族（openGauss/GaussDB/Vastbase/HighGo/Kingbase）/DB2/DM 真库矩阵验证；自定义 count 统一走方言函数适配；Oracle 原生 identity（12c+）主键回取；修复 `instr/charindex/locate(?,?)` 位置参数静默错绑、DM `dateadd` 整数除法、union-all-count 分组分支计数、租户过滤被子查询绕过（安全级）；Spring Redis 分布式 ID 热路径优化。**行为变更**：SQL Server 支持下限提高到 **2016+**（秒/毫秒差返回 Long）；XML `<count-sql>` 与 `QueryExecutor.countSql()` 并存改为抛异常；含 `UNION/INTERSECT/EXCEPT/MINUS` 的租户 SQL 改为抛异常；cache-arg 无效别名响亮报错；Oracle/DM 日期参数须传 `Date/Timestamp` 或显式 `to_date`。Quarkus 扩展 **1.0.4**（基线 4.0.2，mongo 驱动 5.17.0 四件套对齐）。详见 [6.0.19/6.0.20 合并发布公告](announce-6.0.19-6.0.20.md)。

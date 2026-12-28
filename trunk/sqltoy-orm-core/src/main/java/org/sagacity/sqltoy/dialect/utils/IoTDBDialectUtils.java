@@ -6,9 +6,8 @@ import org.sagacity.sqltoy.plugins.function.FunctionUtils;
  * Apache IoTDB 2.0 表模型方言统一工具类。
  *
  * <p>
- * 集中存放 IoTDB 专属的 SQL 表达式构件(函数适配返回片段、时间区间锚点、格式化 token
- * 映射等),避免把 IoTDB 专属知识散落到通用 Dialect/FunctionUtils 中。仅覆盖经
- * IoTDB 2.0.12 真实库验证过的表模型写法。
+ * 集中存放 IoTDB 专属的 SQL 表达式构件(函数适配返回片段、时间区间锚点、格式化 token 映射等),避免把 IoTDB 专属知识散落到通用
+ * Dialect/FunctionUtils 中。仅覆盖经 IoTDB 2.0.12 真实库验证过的表模型写法。
  * </p>
  */
 public class IoTDBDialectUtils {
@@ -115,8 +114,8 @@ public class IoTDBDialectUtils {
 	}
 
 	/**
-	 * DateFormat/ToChar 的 IoTDB FORMAT 改写:将已归一(或可归一)的 MySQL % 格式模型转成
-	 * Java Formatter 的 %1$tX token,返回 FORMAT(pattern, valueExpr) SQL 表达式。
+	 * DateFormat/ToChar 的 IoTDB FORMAT 改写:将已归一(或可归一)的 MySQL % 格式模型转成 Java Formatter
+	 * 的 %1$tX token,返回 FORMAT(pattern, valueExpr) SQL 表达式。
 	 *
 	 * @return SQL 表达式;非字面量格式、双引号字面量片段或不支持的 token 返回 null
 	 */
@@ -239,10 +238,9 @@ public class IoTDBDialectUtils {
 	}
 
 	/**
-	 * DateDiff: 返回 first-second 的整数差;只生成 IoTDB 有原语可表达的单位,
-	 * 其余返回 null(调用方 IGNORE)。
-	 * DAY/WEEK 基于本地日历日零点(经 ROUND 消除夏令时 23h/25h 偏移);HOUR/MINUTE/SECOND
-	 * 基于 epoch 毫秒向零整数除;YEAR/MONTH 基于 EXTRACT 年月分量差(与 Sqltoy 统一契约一致)。
+	 * DateDiff: 返回 first-second 的整数差;只生成 IoTDB 有原语可表达的单位, 其余返回 null(调用方 IGNORE)。
+	 * DAY/WEEK 基于本地日历日零点(经 ROUND 消除夏令时 23h/25h 偏移);HOUR/MINUTE/SECOND 基于 epoch
+	 * 毫秒向零整数除;YEAR/MONTH 基于 EXTRACT 年月分量差(与 Sqltoy 统一契约一致)。
 	 */
 	public static String dateDiff(String unit, String first, String second) {
 		switch (unit) {
@@ -268,10 +266,9 @@ public class IoTDBDialectUtils {
 	}
 
 	/**
-	 * 自然日差不能直接用 date_bin(1d) 的固定 24h 桶:夏令时切换日两个本地零点相差 23h/25h,
-	 * date_bin 的桶还可能整段偏移 1h。CAST(ts AS DATE) 取会话时区的本地日历日后,先回到该日
-	 * 本地零点(CAST(date AS TIMESTAMP));两个本地零点之差在典型时区只会是整数天 ±1h,故用
-	 * double 除法后 ROUND 取最近整数天,既跨夏令时也不会丢天/多天。
+	 * 自然日差不能直接用 date_bin(1d) 的固定 24h 桶:夏令时切换日两个本地零点相差 23h/25h, date_bin 的桶还可能整段偏移
+	 * 1h。CAST(ts AS DATE) 取会话时区的本地日历日后,先回到该日 本地零点(CAST(date AS
+	 * TIMESTAMP));两个本地零点之差在典型时区只会是整数天 ±1h,故用 double 除法后 ROUND 取最近整数天,既跨夏令时也不会丢天/多天。
 	 */
 	private static String calendarDayDiff(String first, String second) {
 		return "CAST(ROUND((" + localDateStartMillis(first) + "-" + localDateStartMillis(second)
@@ -312,14 +309,12 @@ public class IoTDBDialectUtils {
 		default:
 			return null;
 		}
-		return "CAST(CAST(" + asTimestamp(base) + " AS INT64)+(" + signedAmount + ")*" + factor
-				+ " AS TIMESTAMP)";
+		return "CAST(CAST(" + asTimestamp(base) + " AS INT64)+(" + signedAmount + ")*" + factor + " AS TIMESTAMP)";
 	}
 
 	/**
-	 * Truncate 数值截断:仅接收非负整数位数的字面量(可带单引号),用
-	 * SIGN(x)*FLOOR(ABS(x)*10^d)/10^d 对正负数都向零截断。
-	 * 动态位数、负位数或高精度会放大浮点误差的位数返回 null(调用方 IGNORE)。
+	 * Truncate 数值截断:仅接收非负整数位数的字面量(可带单引号),用 SIGN(x)*FLOOR(ABS(x)*10^d)/10^d
+	 * 对正负数都向零截断。 动态位数、负位数或高精度会放大浮点误差的位数返回 null(调用方 IGNORE)。
 	 */
 	public static String numericTruncate(String value, String scaleArg) {
 		String scale = scaleArg.trim();
@@ -344,16 +339,16 @@ public class IoTDBDialectUtils {
 
 	/**
 	 * LastDay: 夏令时下 date_bin(1mo) 的月桶本身可能偏移(实测 Europe/Berlin 十月回退到九月、
-	 * Australia/Sydney 差一小时),不能再按月桶推算。改由 FORMAT 取会话时区的年/月文本,
-	 * 用月份天数/闰年 CASE 拼出 YYYY-MM-最后一日,再 DATE→TIMESTAMP 得到本地零点。
+	 * Australia/Sydney 差一小时),不能再按月桶推算。改由 FORMAT 取会话时区的年/月文本, 用月份天数/闰年 CASE 拼出
+	 * YYYY-MM-最后一日,再 DATE→TIMESTAMP 得到本地零点。
 	 */
 	public static String lastDay(String valueExpr) {
 		String timestamp = asTimestamp(valueExpr);
 		String month = "EXTRACT(MONTH FROM " + timestamp + ")";
 		String year = "EXTRACT(YEAR FROM " + timestamp + ")";
 		String monthStartPrefix = "substring(format('%1$tY-%1$tm-01'," + timestamp + "),1,8)";
-		String lastDayText = "case when " + month + " in (4,6,9,11) then '30' when " + month
-				+ "=2 then case when (" + year + " % 4=0 and " + year + " % 100<>0) or " + year
+		String lastDayText = "case when " + month + " in (4,6,9,11) then '30' when " + month + "=2 then case when ("
+				+ year + " % 4=0 and " + year + " % 100<>0) or " + year
 				+ " % 400=0 then '29' else '28' end else '31' end";
 		return "CAST(CAST(" + monthStartPrefix + "||(" + lastDayText + ") AS DATE) AS TIMESTAMP)";
 	}
@@ -363,7 +358,6 @@ public class IoTDBDialectUtils {
 	 */
 	private static String asTimestamp(String valueExpr) {
 		String trimmed = valueExpr.trim();
-		return FunctionUtils.isTopLevelCastTo(trimmed, "TIMESTAMP") ? trimmed
-				: "CAST(" + trimmed + " AS TIMESTAMP)";
+		return FunctionUtils.isTopLevelCastTo(trimmed, "TIMESTAMP") ? trimmed : "CAST(" + trimmed + " AS TIMESTAMP)";
 	}
 }

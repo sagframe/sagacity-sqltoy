@@ -326,9 +326,9 @@ public class ParamsFilter implements Serializable {
 	}
 
 	/**
-	 * update 2026-12-24 两日期参数差值(默认自然天):构造时传入恰两个源日期参数,
-	 * 差值=第二源-第一源(带符号),结果写入 targetParam 绑定单个int/long,替代 datediff(?,?)。
-	 * 如:new ParamsFilter("beginDate","endDate").dateDiff("days")
+	 * update 2026-12-24 两日期参数差值(默认自然天):构造时传入恰两个源日期参数, 差值=第二源-第一源(带符号),结果写入
+	 * targetParam 绑定单个int/long,替代 datediff(?,?)。 如:new
+	 * ParamsFilter("beginDate","endDate").dateDiff("days")
 	 *
 	 * @param targetParam 接收差值的目标参数名(须为sql声明参数)
 	 * @return this
@@ -338,7 +338,8 @@ public class ParamsFilter implements Serializable {
 	}
 
 	/**
-	 * update 2026-12-24 两日期参数差值,指定单位(days/hours/minutes/seconds/milliseconds/months/years)。
+	 * update 2026-12-24
+	 * 两日期参数差值,指定单位(days/hours/minutes/seconds/milliseconds/months/years)。
 	 * MONTHS/YEARS 为日历分量差(与datediff一致)。
 	 *
 	 * @param targetParam 接收差值的目标参数名

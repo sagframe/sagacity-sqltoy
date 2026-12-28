@@ -252,7 +252,8 @@ public class JoinContext {
 			requireJoined(setItem.column.entityClass());
 			// update 2026-12-28 set列须为映射列:非@Column属性getColumnName为null,
 			// buildSetSql会渲染"null = :pN"到库才报语法错,此处与columnName()同口径快速失败
-			String setColumnName = metaLoader.apply(setItem.column.entityClass()).getColumnName(setItem.column.fieldName());
+			String setColumnName = metaLoader.apply(setItem.column.entityClass())
+					.getColumnName(setItem.column.fieldName());
 			if (setColumnName == null) {
 				throw new DataAccessException("Property [" + setItem.column.fieldName() + "] of entity ["
 						+ setItem.column.entityClass().getSimpleName()
@@ -440,9 +441,9 @@ public class JoinContext {
 		// on()必须关联新join的实体:两侧都引用其他表时ON恒真/无关联,
 		// 新表退化为笛卡尔积,查询静默出错、join更新/删除经EXISTS改写扩大为全表DML
 		if (!involvesPending) {
-			throw new DataAccessException("on() must correlate the newly joined entity ["
-					+ pendingJoinEntity.getSimpleName()
-					+ "]; columns referencing only other tables leave it uncorrelated (cartesian product)");
+			throw new DataAccessException(
+					"on() must correlate the newly joined entity [" + pendingJoinEntity.getSimpleName()
+							+ "]; columns referencing only other tables leave it uncorrelated (cartesian product)");
 		}
 		// 校验全部通过后才提交OnStep并清pending,保证失败零残留
 		for (FieldNature[] pair : pairs) {
@@ -625,8 +626,8 @@ public class JoinContext {
 
 	/**
 	 * update 2026-12-28 是否曾在单表实体通道下装配过OuterRef(固化为表名限定)。标记置于共享joinContext:
-	 * 嵌套条件实例与根构建器共享本上下文,嵌套内exists(OuterRef)固化单表形态时根构建器亦可见,
-	 * 通道切换守卫不漏 and(n -> n.exists(...OuterRef...)) 等嵌套写法
+	 * 嵌套条件实例与根构建器共享本上下文,嵌套内exists(OuterRef)固化单表形态时根构建器亦可见, 通道切换守卫不漏 and(n ->
+	 * n.exists(...OuterRef...)) 等嵌套写法
 	 */
 	private boolean singleTableOuterRefFrozen;
 
@@ -1004,12 +1005,15 @@ public class JoinContext {
 	 * @description 组装表关联sql:主表 别名 [JOIN 表 别名 ON 条件[ AND 条件]...]...
 	 */
 	private String buildTableSql() {
-		// update 2026-12-28 SQLServer递归CTE递归成员禁止OUTER JOIN(真库报"Outer join is not allowed in the
-		// recursive part of a recursive common table expression"),与DB2的-345限制同类;逗号隐式JOIN表达不了外连接,
+		// update 2026-12-28 SQLServer递归CTE递归成员禁止OUTER JOIN(真库报"Outer join is not
+		// allowed in the
+		// recursive part of a recursive common table
+		// expression"),与DB2的-345限制同类;逗号隐式JOIN表达不了外连接,
 		// 硬守卫友好拦截,避免渲染显式LEFT/RIGHT JOIN交给库才报错
 		if (recursiveMember && dbType == DBType.SQLSERVER && hasOuterJoin()) {
-			throw new DataAccessException("SQL Server does not allow outer joins in the recursive part of a recursive CTE; "
-					+ "use an inner join or move the join outside the recursion");
+			throw new DataAccessException(
+					"SQL Server does not allow outer joins in the recursive part of a recursive CTE; "
+							+ "use an inner join or move the join outside the recursion");
 		}
 		StringBuilder tableSql = new StringBuilder();
 		boolean pendingOn = false;

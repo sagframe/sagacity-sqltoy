@@ -838,8 +838,7 @@ public class ResultUtils {
 	 * 
 	 * @param rs      ResultSet结果集对象(当前行)
 	 * @param columns 分组对比的列名称数组
-	 * @return 单列时为该列值(null转"null"文本)，多列时为各列文本按顺序组成的List
-	 *         (逐列比较，不存在拼接歧义)
+	 * @return 单列时为该列值(null转"null"文本)，多列时为各列文本按顺序组成的List (逐列比较，不存在拼接歧义)
 	 * @throws Exception
 	 */
 	private static Object getLinkColumnsId(ResultSet rs, String[] columns) throws Exception {

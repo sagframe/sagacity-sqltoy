@@ -104,12 +104,11 @@ public class H2DialectUtils {
 			sql.append("cast(? as TIME)");
 		} else if (jdbcType == java.sql.Types.BOOLEAN) {
 			sql.append("cast(? as BOOLEAN)");
-		} else if (jdbcType == java.sql.Types.BINARY
-				&& !NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
+		} else if (jdbcType == java.sql.Types.BINARY && !NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
 			sql.append("cast(? as BINARY)");
-		} else if (jdbcType == java.sql.Types.BLOB
-				|| NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
-			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY)与BLOB同族cast BLOB,与DDL→BLOB
+		} else if (jdbcType == java.sql.Types.BLOB || NativeTypeUtils.isBinaryLob(fieldMeta.getNativeType(), null)) {
+			// update 2026-12-23 二进制LOB(nativeType blob族,jdbcType常VARBINARY)与BLOB同族cast
+			// BLOB,与DDL→BLOB
 			// 同口径(H2虽接受LONGBLOB别名,统一按BLOB避免依赖别名);jdbcType=BINARY+nativeType blob族
 			// 也须先于普通BINARY cast命中,否则cast(? as BINARY)默认长度1静默截成1字节
 			sql.append("cast(? as BLOB)");

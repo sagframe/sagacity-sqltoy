@@ -152,7 +152,8 @@ public class SqlServerDDLGenerator implements DialectDDLGenerator {
 					tableSql.append("N'SCHEMA',").append(nLiteral(realSchema)).append(",");
 					tableSql.append("N'TABLE',").append(nLiteral(tableName)).append(",");
 					// update 2026-12-05 扩展属性按名称匹配列,传不带引用符的列名:保留字列建成后实际列名是comment而非[comment],
-					// 传N'[comment]'时sp_addextendedproperty报"Object is invalid",且整批DDL在此中止,其后的索引/外键不再执行
+					// 传N'[comment]'时sp_addextendedproperty报"Object is
+					// invalid",且整批DDL在此中止,其后的索引/外键不再执行
 					tableSql.append("N'COLUMN',")
 							.append(nLiteral(DDLUtils.unquoteIdentifier(DDLUtils.foldColName(colMeta, upperOrLower))));
 				}

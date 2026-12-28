@@ -668,7 +668,8 @@ public class StringUtil {
 			lastSql.append(sql, pos, start);
 			pos = symMarkEnd + endMarkLength;
 			if (canFormStartMarkAcrossBoundary(lastSql, sql, pos, startMark)) {
-				return clearSymMarkContentByRescan(lastSql.append(sql, pos, sql.length()).toString(), startMark, endMark);
+				return clearSymMarkContentByRescan(lastSql.append(sql, pos, sql.length()).toString(), startMark,
+						endMark);
 			}
 			start = sql.indexOf(startMark, pos);
 		}

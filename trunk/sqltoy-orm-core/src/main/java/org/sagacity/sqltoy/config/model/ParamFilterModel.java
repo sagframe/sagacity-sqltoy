@@ -187,9 +187,8 @@ public class ParamFilterModel implements Serializable {
 	private boolean cacheNotMatchedReturnSelf = true;
 
 	/**
-	 * cache-arg 处理失败策略:fail-fast(默认,抛异常) / tighten(置为单 null 元素哨兵,in 渲染
-	 * in (null) 恒 0 行,收紧查询范围)。
-	 * 不覆盖“未匹配到key”的正常路径(仍走 unmatched-return-self /
+	 * cache-arg 处理失败策略:fail-fast(默认,抛异常) / tighten(置为单 null 元素哨兵,in 渲染 in (null) 恒
+	 * 0 行,收紧查询范围)。 不覆盖“未匹配到key”的正常路径(仍走 unmatched-return-self /
 	 * cache-not-matched-value)。
 	 */
 	private String cacheFailPolicy = CACHE_FAIL_POLICY_FAIL_FAST;
@@ -525,8 +524,8 @@ public class ParamFilterModel implements Serializable {
 	}
 
 	/**
-	 * 设置最大匹配量;<=0 属误配,保持原有上限不覆盖(0 在匹配器里等价于"一个 key 都不匹配",
-	 * 旧实现因先处理首行而返回 1 个,语义不一致)。与 CacheMatchFilter#matchSize 的"<=0 忽略"一致。
+	 * 设置最大匹配量;<=0 属误配,保持原有上限不覆盖(0 在匹配器里等价于"一个 key 都不匹配", 旧实现因先处理首行而返回 1 个,语义不一致)。与
+	 * CacheMatchFilter#matchSize 的"<=0 忽略"一致。
 	 *
 	 * @param cacheMappingMax the cacheMappingMax to set
 	 */
@@ -665,8 +664,7 @@ public class ParamFilterModel implements Serializable {
 			return CACHE_FAIL_POLICY_FAIL_FAST;
 		}
 		String normalized = policy.trim().toLowerCase(Locale.ROOT);
-		if (CACHE_FAIL_POLICY_TIGHTEN.equals(normalized) || "safe".equals(normalized)
-				|| "empty".equals(normalized)) {
+		if (CACHE_FAIL_POLICY_TIGHTEN.equals(normalized) || "safe".equals(normalized) || "empty".equals(normalized)) {
 			return CACHE_FAIL_POLICY_TIGHTEN;
 		}
 		if (CACHE_FAIL_POLICY_FAIL_FAST.equals(normalized) || "failfast".equals(normalized)

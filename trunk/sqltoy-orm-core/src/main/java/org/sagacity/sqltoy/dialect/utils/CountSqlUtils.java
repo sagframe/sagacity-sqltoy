@@ -11,9 +11,8 @@ import org.sagacity.sqltoy.utils.StringUtil;
 /**
  * COUNT SQL 分支优化判定工具。
  * <p>
- * union-all-count 会把每个 UNION ALL 分支改写成单行 row_count 后求和。只有普通 SELECT 分支
- * 才能安全地截掉 SELECT 列表、直接按 FROM 计数；含分组、聚合、集合返回函数、行数限制等结构
- * 的分支必须整体包裹计数，否则会返回底层行数而非分支结果行数。
+ * union-all-count 会把每个 UNION ALL 分支改写成单行 row_count 后求和。只有普通 SELECT 分支 才能安全地截掉
+ * SELECT 列表、直接按 FROM 计数；含分组、聚合、集合返回函数、行数限制等结构 的分支必须整体包裹计数，否则会返回底层行数而非分支结果行数。
  * </p>
  */
 public final class CountSqlUtils {
@@ -44,9 +43,8 @@ public final class CountSqlUtils {
 	 * 判断 union-all-count 的单个分支能否把 SELECT 列表截掉、直接按 FROM 计数。
 	 * <p>
 	 * 仅当分支是普通 SELECT、SELECT 列表不含聚合/集合返回函数、且顶层不存在 GROUP BY/HAVING/
-	 * QUALIFY/LIMIT/OFFSET/FETCH/TOP/DISTINCT 时返回 true。子查询内的这些结构已通过括号深度和
-	 * scalar subquery 掩码排除,避免把它们误判成外层分组/聚合而损失优化;不能确认时返回 false,
-	 * 由调用方按整体包裹 count 处理,保证结果正确。
+	 * QUALIFY/LIMIT/OFFSET/FETCH/TOP/DISTINCT 时返回 true。子查询内的这些结构已通过括号深度和 scalar
+	 * subquery 掩码排除,避免把它们误判成外层分组/聚合而损失优化;不能确认时返回 false, 由调用方按整体包裹 count 处理,保证结果正确。
 	 * </p>
 	 */
 	public static boolean isBranchCountOptimizable(String branch, boolean backslashEscape) {
@@ -55,8 +53,7 @@ public final class CountSqlUtils {
 		}
 		String trimmed = branch.trim().toLowerCase(Locale.ROOT);
 		// 括号包裹的分支(常见于带 order by/limit 的 union 分支)、WITH 分支等不尝试截断
-		if (!trimmed.startsWith("select")
-				|| (trimmed.length() > 6 && Character.isLetterOrDigit(trimmed.charAt(6)))) {
+		if (!trimmed.startsWith("select") || (trimmed.length() > 6 && Character.isLetterOrDigit(trimmed.charAt(6)))) {
 			return false;
 		}
 		String masked = SqlConfigParseUtils.maskLiterals(branch, backslashEscape);
@@ -106,8 +103,7 @@ public final class CountSqlUtils {
 	}
 
 	/**
-	 * 将 SELECT 列表中的标量子查询(以 select/with 开头的括号片段)替换为等长空格,
-	 * 但保留普通函数嵌套参数,供聚合函数判定。
+	 * 将 SELECT 列表中的标量子查询(以 select/with 开头的括号片段)替换为等长空格, 但保留普通函数嵌套参数,供聚合函数判定。
 	 */
 	private static String maskScalarSubqueries(String selectFields) {
 		char[] chars = selectFields.toCharArray();

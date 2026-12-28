@@ -111,8 +111,8 @@ public class SqlToyConstants {
 	private final static String DEFAULT_CONFIG = "org/sagacity/sqltoy/sqltoy-default.properties";
 
 	/**
-	 * 默认 properties 是否已加载:与 dialectConfig 首占解耦——未自定义 dialectConfig 的
-	 * context 不得认领首占权,但仍需保证默认参数可被读取一次
+	 * 默认 properties 是否已加载:与 dialectConfig 首占解耦——未自定义 dialectConfig 的 context
+	 * 不得认领首占权,但仍需保证默认参数可被读取一次
 	 */
 	private static volatile boolean defaultPropertiesLoaded = false;
 
@@ -280,7 +280,8 @@ public class SqlToyConstants {
 
 	/**
 	 * 分布式id(redis)计数key的统一命名空间,多应用/多数据库实例共用同一redis时隔离同名表的计数器。
-	 * 注意:命名空间只改变redis计数key(最终形态 SQLTOY_GL_ID:&lt;namespace&gt;:tableName[:signature];
+	 * 注意:命名空间只改变redis计数key(最终形态
+	 * SQLTOY_GL_ID:&lt;namespace&gt;:tableName[:signature];
 	 * SQLTOY_GL_ID为各Redis实现自带的固定框架标签,命名空间是其内的第二段,不被替代),不进入返回的ID值;
 	 * 同一逻辑库/表的所有实例必须使用相同命名空间,不同命名空间的计数器独立、可能生成相同ID值。
 	 * 存放归一化后的形态("ns:",自动补尾部":"),由initialize阶段经normalizeDistributeIdKeyNamespace加工一次,运行期直读
@@ -609,8 +610,8 @@ public class SqlToyConstants {
 	}
 
 	/**
-	 * 懒推算 worker/dataCenter/serverId:未显式配置时由雪花等路径首次按需调用,
-	 * 不经过 SqlToyContext 的 workerAndDataCenterId 首占锁
+	 * 懒推算 worker/dataCenter/serverId:未显式配置时由雪花等路径首次按需调用, 不经过 SqlToyContext 的
+	 * workerAndDataCenterId 首占锁
 	 */
 	public static void ensureWorkerAndDataCenterId() {
 		if (workerIdsInitialized) {
@@ -713,10 +714,10 @@ public class SqlToyConstants {
 	 * 针对主键策略提前设置或计算雪花算法的worker_id,dataCenterId以及22位和26位主键对应的应用id。
 	 * <p>
 	 * 失败时还原为框架默认(WORKER_ID/DATA_CENTER_ID=0、SERVER_ID=null)、保持
-	 * {@code workerIdsInitialized=false} 以便重试,并清空已懒创建的
-	 * {@code SnowflakeIdGenerator} 缓存 worker(避免常量已回滚而 idWorker
-	 * 仍固化旧 workerId),再抛 {@link IllegalArgumentException} (带完整
-	 * cause)——旧行为仅打 message 且可能留下半初始化常量,雪花路径易静默撞号。
+	 * {@code workerIdsInitialized=false} 以便重试,并清空已懒创建的 {@code SnowflakeIdGenerator}
+	 * 缓存 worker(避免常量已回滚而 idWorker 仍固化旧 workerId),再抛
+	 * {@link IllegalArgumentException} (带完整 cause)——旧行为仅打 message
+	 * 且可能留下半初始化常量,雪花路径易静默撞号。
 	 * </p>
 	 * 
 	 * @param workerId
@@ -729,8 +730,9 @@ public class SqlToyConstants {
 
 	/**
 	 * @param resetCachedWorkerOnFailure true 时在当前调用线程清理 Snowflake worker;
-	 *                                   ensureWorkerAndDataCenterId 在 SqlToyConstants 锁内调用时传 false,
-	 *                                   由调用方出锁后清理,避免与 getWorker 的锁序形成 ABBA 死锁
+	 *                                   ensureWorkerAndDataCenterId 在
+	 *                                   SqlToyConstants 锁内调用时传 false, 由调用方出锁后清理,避免与
+	 *                                   getWorker 的锁序形成 ABBA 死锁
 	 */
 	private static void setWorkerAndDataCenterId(Integer workerId, Integer dataCenterId, Integer serverId,
 			boolean resetCachedWorkerOnFailure) {

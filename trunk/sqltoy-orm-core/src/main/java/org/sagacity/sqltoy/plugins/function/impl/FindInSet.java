@@ -180,8 +180,8 @@ public class FindInSet extends IFunction {
 	}
 
 	private String searchList(int dialect, String list, String paddedList) {
-		return "(case when (" + list + ") is null then null when " + emptyList(dialect, paddedList)
-				+ " then ',' else " + paddedList + " end)";
+		return "(case when (" + list + ") is null then null when " + emptyList(dialect, paddedList) + " then ',' else "
+				+ paddedList + " end)";
 	}
 
 	private String guardedOrdinal(int dialect, String str, String list, String position) {
@@ -294,9 +294,9 @@ public class FindInSet extends IFunction {
 	}
 
 	private String substringExpr(int dialect, String source, String lengthExpr) {
-			if (dialect == DBType.SQLSERVER || dialect == DBType.CLICKHOUSE || dialect == DBType.IOTDB) {
-				return "substring(" + source + ",1," + lengthExpr + ")";
-			}
+		if (dialect == DBType.SQLSERVER || dialect == DBType.CLICKHOUSE || dialect == DBType.IOTDB) {
+			return "substring(" + source + ",1," + lengthExpr + ")";
+		}
 		return "substr(" + source + ",1," + lengthExpr + ")";
 	}
 
@@ -325,9 +325,9 @@ public class FindInSet extends IFunction {
 		if (isPgFamily(dialect) || dialect == DBType.IOTDB) {
 			return "strpos(" + haystack + ", " + needle + ")";
 		}
-		if (dialect == DBType.H2 || dialect == DBType.DORIS || dialect == DBType.STARROCKS
-				|| dialect == DBType.ORACLE || dialect == DBType.ORACLE11 || dialect == DBType.DM
-				|| dialect == DBType.OCEANBASE || dialect == DBType.SQLITE) {
+		if (dialect == DBType.H2 || dialect == DBType.DORIS || dialect == DBType.STARROCKS || dialect == DBType.ORACLE
+				|| dialect == DBType.ORACLE11 || dialect == DBType.DM || dialect == DBType.OCEANBASE
+				|| dialect == DBType.SQLITE) {
 			return "instr(" + haystack + ", " + needle + ")";
 		}
 		if (dialect == DBType.SQLSERVER) {

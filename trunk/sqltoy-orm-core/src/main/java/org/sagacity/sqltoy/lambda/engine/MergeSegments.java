@@ -194,8 +194,7 @@ public class MergeSegments implements SqlSegment {
 
 	/**
 	 * update 2026-12-28 装配快照:供where装配失败回滚已固化的片段(与set通道D1/D3回滚对称)。
-	 * 快照各分区片段列表浅拷贝(片段本身不可变,仅列表增删)与lastSql;失败回滚后保留assemblers供干净重试,
-	 * 避免重试重复追加已消费片段
+	 * 快照各分区片段列表浅拷贝(片段本身不可变,仅列表增删)与lastSql;失败回滚后保留assemblers供干净重试, 避免重试重复追加已消费片段
 	 */
 	public Object snapshot() {
 		List<Object> snap = new ArrayList<>(5);

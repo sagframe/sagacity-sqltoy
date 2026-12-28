@@ -48,7 +48,8 @@ public class YearMonthDay extends IFunction {
 				return functionName + "(" + typed + ")";
 			}
 		}
-		// update 2026-12-22 KingbaseES V9 mysql兼容模式无year(timestamp)函数重载(month/day/hour/quarter正常),
+		// update 2026-12-22 KingbaseES V9
+		// mysql兼容模式无year(timestamp)函数重载(month/day/hour/quarter正常),
 		// mysql/mysql57的year改EXTRACT(YEAR FROM ...):MySQL原生支持且Kingbase mysql模式真库实测可执行
 		if ((dialect == DBType.MYSQL || dialect == DBType.MYSQL57) && "year".equals(part)) {
 			return "EXTRACT(YEAR FROM " + args[0] + ")";
@@ -115,8 +116,8 @@ public class YearMonthDay extends IFunction {
 		// unknown字面量与EXTRACT组合被按interval解析而报错);vanilla pg的extract
 		// 返回int,og系返回numeric,数值语义一致
 		String base = FunctionUtils.castLiteralTimestamp(args[0]);
-		if (!hms && (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14
-				|| dialect == DBType.KINGBASE || dialect == DBType.OPENGAUSS)) {
+		if (!hms && (dialect == DBType.POSTGRESQL || dialect == DBType.POSTGRESQL14 || dialect == DBType.KINGBASE
+				|| dialect == DBType.OPENGAUSS)) {
 			base = FunctionUtils.castTimestampParam(base);
 		}
 		return "EXTRACT(" + part.toUpperCase(Locale.ROOT) + " FROM " + base + ")";

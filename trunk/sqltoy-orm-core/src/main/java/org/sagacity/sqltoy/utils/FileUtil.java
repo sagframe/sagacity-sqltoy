@@ -271,9 +271,9 @@ public class FileUtil {
 	}
 
 	/**
-	 * 按 URL 开流,缓存策略与 SqlXMLConfigParse.openUrlStream 一致:嵌套 jar(Spring Boot)的 JarFile
-	 * 由加载器缓存共享,禁用缓存会让流关闭时连带关闭共享 JarFile、后续读取报 zip file closed;
-	 * 普通 jar 禁用缓存安全释放句柄(Windows 热部署/临时目录清理不锁定 jar)
+	 * 按 URL 开流,缓存策略与 SqlXMLConfigParse.openUrlStream 一致:嵌套 jar(Spring Boot)的
+	 * JarFile 由加载器缓存共享,禁用缓存会让流关闭时连带关闭共享 JarFile、后续读取报 zip file closed; 普通 jar
+	 * 禁用缓存安全释放句柄(Windows 热部署/临时目录清理不锁定 jar)
 	 */
 	private static InputStream openUrlStream(URL url) throws IOException {
 		URLConnection connection = url.openConnection();

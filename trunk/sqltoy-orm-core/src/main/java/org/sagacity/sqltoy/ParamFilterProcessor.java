@@ -196,14 +196,14 @@ public class ParamFilterProcessor {
 	/**
 	 * 从缓存中过滤提取值作为实际查询语句的条件。
 	 * <p>
-	 * 缓存缺失或匹配过程异常时按 fail-policy 处理:默认 fail-fast 抛
-	 * IllegalArgumentException;tighten 将匹配结果置为单 null 元素哨兵(见 {@link #emptyMatchSentinel()}),
-	 * 渲染为 {@code in (null)} 恒 0 行以收紧查询范围。二者均不再保留原参数(旧行为会扩大查询范围)。
+	 * 缓存缺失或匹配过程异常时按 fail-policy 处理:默认 fail-fast 抛 IllegalArgumentException;tighten
+	 * 将匹配结果置为单 null 元素哨兵(见 {@link #emptyMatchSentinel()}), 渲染为 {@code in (null)} 恒
+	 * 0 行以收紧查询范围。二者均不再保留原参数(旧行为会扩大查询范围)。
 	 * </p>
 	 * <p>
-	 * 已知边界:哨兵只保证"该参数本身非空"。若同一个 {@code #[...]} 动态块内还有其它为 null 的参数,
-	 * 整块仍会被 {@code processMarkContent} 剔除(与 sqltoy 动态段语义一致)。数据权限类 cache-arg
-	 * 应把权限条件单独放在一个 {@code #[...]} 段内,避免与可空业务条件同段。
+	 * 已知边界:哨兵只保证"该参数本身非空"。若同一个 {@code #[...]} 动态块内还有其它为 null 的参数, 整块仍会被
+	 * {@code processMarkContent} 剔除(与 sqltoy 动态段语义一致)。数据权限类 cache-arg 应把权限条件单独放在一个
+	 * {@code #[...]} 段内,避免与可空业务条件同段。
 	 * </p>
 	 * 
 	 * @param sqlToyContext
@@ -240,7 +240,8 @@ public class ParamFilterProcessor {
 			// 配置错误必须先于参数值转换校验:含 null 元素时先转小写会抛 NPE,落入 tighten 分支后
 			// 因别名无效又写不进哨兵,原参数被保留进 SQL(放宽范围)。别名无效一律响亮失败。
 			// update 2026-12-17 校验基准分治:有别名时匹配结果写入 sql 中的 :alias,别名必须是 sql 自身声明的参数——
-			// xml 解析期已把别名并入 cacheArgNames(经 getFullParamNames 进入全参名),按全参名 containsKey 判断恒为真,
+			// xml 解析期已把别名并入 cacheArgNames(经 getFullParamNames 进入全参名),按全参名 containsKey
+			// 判断恒为真,
 			// 拼写错误的别名查不出来(匹配结果写进别名位、sql 中真实参数仍为 null,#[...] 条件段被整段剔除,查询放宽为全表);
 			// 无别名时结果写回源参数,源参数允许只出现在 cache-arg 中,仍按全参名校验
 			String aliasName = paramFilterModel.getAliasName();
@@ -333,9 +334,8 @@ public class ParamFilterProcessor {
 				CacheMatchIndex matchIndex = sqlToyContext.getTranslateManager().getOrCreateMatchIndex(
 						paramFilterModel.getCacheName(), paramFilterModel.getCacheType(), cacheDataMap);
 				CacheArgExactMatcher.matchExact(cacheDataMap, matchIndex, paramValueAry, matchLowAry, cacheKeyIndex,
-						matchIndexes, maxLimit, 0, hasFilter ? (row -> doCacheFilter(cacheFilters, row, filterValues))
-								: null,
-						matchedKeys::add);
+						matchIndexes, maxLimit, 0,
+						hasFilter ? (row -> doCacheFilter(cacheFilters, row, filterValues)) : null, matchedKeys::add);
 			}
 			// 存在未完全相等的条件参数且匹配数量小于最大匹配量，继续进行like匹配
 			if (!matchLowAry.isEmpty() && matchedKeys.size() < maxLimit) {
@@ -410,8 +410,8 @@ public class ParamFilterProcessor {
 	}
 
 	/**
-	 * cache-arg 失败处理:fail-fast 抛 IllegalArgumentException;tighten 将目标参数置为空匹配哨兵
-	 * (单 null 元素数组,见 {@link #emptyMatchSentinel()})并记 error 日志(收紧查询到空结果,不再保留原参数扩大范围)。
+	 * cache-arg 失败处理:fail-fast 抛 IllegalArgumentException;tighten 将目标参数置为空匹配哨兵 (单
+	 * null 元素数组,见 {@link #emptyMatchSentinel()})并记 error 日志(收紧查询到空结果,不再保留原参数扩大范围)。
 	 *
 	 * @param paramIndexMap    参数名→下标
 	 * @param paramFilterModel 过滤模型
@@ -454,8 +454,7 @@ public class ParamFilterProcessor {
 	 * {@code in (null)} 恒 0 行。普通 in 与"只含该参数的 {@code #[...]} 段"两种写法都能收紧到空结果。
 	 * </p>
 	 * <p>
-	 * 注意:同一个 {@code #[...]} 段内若还有其它 null 参数,整段仍会被剔除(动态段既有语义,本方法不改变),
-	 * 因此数据权限条件应单独成段。
+	 * 注意:同一个 {@code #[...]} 段内若还有其它 null 参数,整段仍会被剔除(动态段既有语义,本方法不改变), 因此数据权限条件应单独成段。
 	 * </p>
 	 *
 	 * @return 单 null 元素数组
@@ -511,8 +510,8 @@ public class ParamFilterProcessor {
 
 	/**
 	 * update 2026-11-11 预计算缓存行中参与匹配的列的小写值:每次查询、每行只计算一次, 避免 row×查询参数×比较列 级别的重复
-	 * toString().toLowerCase(); like 阶段仍按行预计算。等值阶段改走 {@link CacheMatchIndex} 倒排
-	 * (只存 mapKey,写路径 invalidate;不在索引中缓存行内可变投影)
+	 * toString().toLowerCase(); like 阶段仍按行预计算。等值阶段改走 {@link CacheMatchIndex} 倒排 (只存
+	 * mapKey,写路径 invalidate;不在索引中缓存行内可变投影)
 	 * 
 	 * @param cacheRow     缓存行
 	 * @param matchIndexes 参与匹配的列下标
@@ -733,8 +732,8 @@ public class ParamFilterProcessor {
 		// update 2026-12-25 目标不得为源之一:否则差值覆盖源值,污染后续filter与装配(解析期/fluent同校验,此处兜底直构model)
 		for (String src : sources) {
 			if (target.equals(src.toLowerCase(Locale.ROOT))) {
-				throw new IllegalArgumentException("the <date-diff> filter target param [" + target
-						+ "] must not be one of its source params!");
+				throw new IllegalArgumentException(
+						"the <date-diff> filter target param [" + target + "] must not be one of its source params!");
 			}
 		}
 		Integer targetIndex = paramIndexMap.get(target);
@@ -1533,12 +1532,14 @@ public class ParamFilterProcessor {
 		} else if ("last_of_quarter".equals(firstString)) {
 			startDate = DateUtil.lastDayOfQuarter(DateUtil.getNowTime());
 		} else if ("first_of_week".equals(firstString)) {
-			LocalDate firstOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+			LocalDate firstOfWeek = LocalDate.now(SqlToyConstants.getZoneId())
+					.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
 			// update 2026-12-24 整条链路统一用框架时区(SqlToyConstants.getZoneId,未配置回退JVM默认):
 			// LocalDate.now/DateUtil解析格式化/asLocalDate/asDate等全部按同一时区,避免跨时区偏移一天
 			startDate = DateUtil.asDate(firstOfWeek);
 		} else if ("last_of_week".equals(firstString)) {
-			LocalDate lastOfWeek = LocalDate.now(SqlToyConstants.getZoneId()).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+			LocalDate lastOfWeek = LocalDate.now(SqlToyConstants.getZoneId())
+					.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
 			// 本周最后一天（周日）;时区同first_of_week统一框架时区
 			startDate = DateUtil.asDate(lastOfWeek);
 		} else {
@@ -1848,7 +1849,8 @@ public class ParamFilterProcessor {
 			return DateUtil.asLocalDateTime((Date) result);
 		}
 		if ("timestamp".equals(type)) {
-			// update 2026-12-24 JDBC墙钟口径:先按框架时区取LocalDateTime墙钟,再经valueOf(JVM默认时区)编码为java.sql值
+			// update 2026-12-24
+			// JDBC墙钟口径:先按框架时区取LocalDateTime墙钟,再经valueOf(JVM默认时区)编码为java.sql值
 			return java.sql.Timestamp.valueOf(DateUtil.asLocalDateTime((Date) result));
 		}
 		if ("localtime".equals(type)) {

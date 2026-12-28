@@ -31,7 +31,8 @@ import org.sagacity.sqltoy.utils.StringUtil;
  * @modify Date:2022-05-10 支持@if(1==1)无参数模式
  * @modify Date:2023-05-06 支持@if(:param1==:param2 || 1==:param3) 左右参数可都是变量的场景
  * @modify Date:2024-10-05 增加sqlParamType参数,支持?、:name、@(:name) 三种场景
- * @modify Date:2026-12-06 求值失败(异常/不支持的&&与||混用)改为抛 IllegalArgumentException,不再静默回退
+ * @modify Date:2026-12-06 求值失败(异常/不支持的&&与||混用)改为抛
+ *         IllegalArgumentException,不再静默回退
  */
 @SuppressWarnings("rawtypes")
 public class MacroIfLogic {
@@ -67,7 +68,8 @@ public class MacroIfLogic {
 		// 表达式合法性先于空集合短路校验,避免写错的混用表达式被静默剔除
 		if (evalExpression.indexOf("||") != -1 && evalExpression.indexOf("&&") != -1) {
 			throw new IllegalArgumentException(
-					"sqltoy: @if expression cannot mix && with ||, please split or rewrite the expression: " + evalExpression);
+					"sqltoy: @if expression cannot mix && with ||, please split or rewrite the expression: "
+							+ evalExpression);
 		}
 		Object value;
 		for (int i = 0; i < logicParamCnt; i++) {
@@ -83,8 +85,8 @@ public class MacroIfLogic {
 		// 先通过简单表达式进行计算,格式如:@if(:name>=xxx || :name<=xxx)
 		// 求值失败(表达式/参数不可求值)由 evalSimpleExpress 抛出明确异常,
 		// 不再静默回退:静默保留或静默剔除都会产出与编写者意图不符的 SQL
-		return Boolean.parseBoolean(evalSimpleExpress(evalExpression, (logicParamCnt == 0) ? null : paramValues, preCount,
-				sqlParamType));
+		return Boolean.parseBoolean(
+				evalSimpleExpress(evalExpression, (logicParamCnt == 0) ? null : paramValues, preCount, sqlParamType));
 	}
 
 	/**
@@ -234,7 +236,10 @@ public class MacroIfLogic {
 			return "false";
 		} catch (Exception e) {
 			// 表达式或参数不可求值(如日期/数字比较遇到脏值):响亮报错,不静默产出可能错误的 SQL
-			throw new IllegalArgumentException("sqltoy: @if expression evaluation failed, please check the expression and params: " + evalExpression, e);
+			throw new IllegalArgumentException(
+					"sqltoy: @if expression evaluation failed, please check the expression and params: "
+							+ evalExpression,
+					e);
 		}
 	}
 
@@ -504,8 +509,8 @@ public class MacroIfLogic {
 	}
 
 	/**
-	 * 字面量比较语境的算术求值:先尝试整式求值(覆盖 (1+2)-3 这类复合括号算术),
-	 * 求值失败说明是 HR-01/1-A 这类编码字面量,回落原字面量比较(对齐 calculate 旧契约)。
+	 * 字面量比较语境的算术求值:先尝试整式求值(覆盖 (1+2)-3 这类复合括号算术), 求值失败说明是 HR-01/1-A
+	 * 这类编码字面量,回落原字面量比较(对齐 calculate 旧契约)。
 	 * 仅限右侧为写死字面量(compareValueObj==null)的语境;真·参数算术失败仍应抛错,不走此方法。
 	 *
 	 * @param expr 原始比较字面量
